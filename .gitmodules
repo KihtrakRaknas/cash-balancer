@@ -1,0 +1,9 @@
+[submodule "spec/reference-repos/debt-balance-app"]
+	path = spec/reference-repos/debt-balance-app
+	url = https://github.com/KihtrakRaknas/debt-balance-app.git
+[submodule "spec/reference-repos/debt-balance-createPhoneGroup"]
+	path = spec/reference-repos/debt-balance-createPhoneGroup
+	url = https://github.com/Yin4TheWin/debt-balance-createPhoneGroup.git
+[submodule "spec/reference-repos/balanceCloudFunc"]
+	path = spec/reference-repos/balanceCloudFunc
+	url = https://github.com/Yin4TheWin/balanceCloudFunc.git
