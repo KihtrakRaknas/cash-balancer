@@ -8,5 +8,6 @@ Cash Balancer uses **Spring Boot** with **hexagonal architecture**, organized by
 - Repositories share a `PersistentStore` interface. Firestore is the proposed first implementation.
 
 ## More
-[Code structure](structure.md)
-[Endpoints](endpoints.md)
+- [Code structure](structure.md)
+- [Endpoints](endpoints.md)
+- [Acceptance tests](acceptance-tests.md)
