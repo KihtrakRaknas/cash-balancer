@@ -12,8 +12,10 @@
 | AT-08 | All participants review but remaining item is explicitly assigned later | Receipt becomes resolved upon saving that assignment. |
 | AT-09 | Last unassigned item is deleted | Receipt becomes resolved, provided remaining data passes whatever financial reconciliation rules are approved. |
 | AT-10 | Split a receipt with tax, tip and discounts | Allocate proportionally and ensure rounded participant totals equal the receipt total. |
-| AT-11 | Share receipt with someone without a Cash Balancer account/app | Guest can start participating without creating an account or installing full app. |
+| AT-11 | Share receipt with someone without a Cash Balancer account/app | Include the placeholder in a transaction before acceptance. Verify a phone number and accept in the App Clip. The user UUID replaces the placeholder UUID. After clearing local data, sign in again and see the same balance without creating a second participant. |
 | AT-12 | Save partial assignments and return later | Explicit assignments and review states persist and provisional shares are calculated from saved data. |
+| AT-13 | Ignore or reject an invitation | The placeholder retains its assignments and balance. |
+| AT-14 | Remove a placeholder from a group | Block removal with a nonzero balance. At zero, remove it from the member list. Past transactions still reference the same UUID and display the same name. |
 
 AT-01's precise OCR/model fallback coverage and AT-11's exact launch behavior need technical design and device verification.
 
