@@ -67,6 +67,12 @@
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<dependency>
+			<groupId>com.tngtech.archunit</groupId>
+			<artifactId>archunit</artifactId>
+			<version>1.5.1</version>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>
@@ -85,8 +91,8 @@
 						<configuration>
 							<inputSpec>${project.baseUri}../api-spec/openapi.yaml</inputSpec>
 							<generatorName>spring</generatorName>
-							<apiPackage>com.kihtrak.backend.generated.api</apiPackage>
-							<modelPackage>com.kihtrak.backend.generated.model</modelPackage>
+							<apiPackage>com.kihtrak.cashbalancer.generated.api</apiPackage>
+							<modelPackage>com.kihtrak.cashbalancer.generated.model</modelPackage>
 							<generateSupportingFiles>false</generateSupportingFiles>
 							<cleanupOutput>true</cleanupOutput>
 							<configOptions>
