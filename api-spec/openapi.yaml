@@ -1,0 +1,3105 @@
+openapi: 3.1.0
+info:
+  title: Cash Balancer API
+  version: 0.2.0
+  description:  Cash Balancer API contract. 
+    All IDs are UUIDs. 
+    Monetary amounts use integer minor units (cents instead of dollars). 
+    Rejected writes leave stored state unchanged.
+servers:
+- url: /api/v1
+security:
+- bearerAuth: []
+paths:
+  /auth/phone/request:
+    post:
+      tags:
+      - Authentication
+      operationId: requestPhoneVerification
+      summary: Request an SMS verification code
+      description: Send a six-digit SMS code without disclosing account existence. Bind the challenge
+        to the phone number and initiating authentication context (including account ID if authenticated).
+        Invalid supplied bearer credentials must not fall back to anonymous access. Expire after 300 seconds;
+        enforce a 60-second resend interval and configurable limits by phone, device and IP. A resend
+        supersedes the previous challenge.
+      security:
+      - bearerAuth: []
+      - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneVerificationRequest'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneVerificationChallenge'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /auth/phone/verify:
+    post:
+      tags:
+      - Authentication
+      operationId: verifyPhoneCode
+      summary: Verify an SMS code
+      description: 'Require the same initiating authentication context. Unauthenticated: sign in if the
+        number belongs to an account, otherwise establish a registration session. Authenticated: link
+        or replace the verified phone number on the current account without changing its ID; verifying
+        its existing number is a successful no-op. If owned by another account return 409, never merge
+        accounts. Verify ownership and update atomically; consume successful challenges once. Allow at
+        most five incorrect attempts; expired, consumed, invalid or exhausted challenges require a new
+        request. Rate limit attempts. Token issuance and refresh contract remains pending.'
+      security:
+      - bearerAuth: []
+      - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhoneVerificationSubmission'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneVerificationResult'
+        '400':
+          $ref: '#/components/responses/Error400'
+          description: Invalid submission, incorrect code or unavailable challenge.
+        '401':
+          $ref: '#/components/responses/Error401'
+          description: Invalid bearer credentials or mismatched authentication context.
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: Another account already owns this phone number.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /users/me:
+    get:
+      tags:
+      - Users
+      operationId: getProfile
+      summary: Get my profile
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    patch:
+      tags:
+      - Users
+      operationId: updateProfile
+      summary: Update my profile
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdate'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The username is already taken, ignoring case.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      tags:
+      - Users
+      operationId: deleteAccount
+      summary: Delete my account
+      description: In each group retain a placeholder named Deleted User.
+      responses:
+        '204':
+          description: Success without a response body
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /users/me/image:
+    put:
+      tags:
+      - Users
+      operationId: putProfileImage
+      summary: Upload or replace the profile image
+      requestBody:
+        $ref: '#/components/requestBodies/ImageUpload'
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+          description: The uploaded file is not a valid JPEG or WebP image.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      tags:
+      - Users
+      operationId: deleteProfileImage
+      summary: Remove the profile image
+      responses:
+        '204':
+          description: Success without a response body
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /users/me/devices/{deviceId}:
+    parameters:
+    - $ref: '#/components/parameters/deviceId'
+    put:
+      tags:
+      - Users
+      operationId: registerDevice
+      summary: Register or replace the installation’s push token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      tags:
+      - Users
+      operationId: unregisterDevice
+      summary: Unregister this installation from push notifications
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /groups:
+    post:
+      tags:
+      - Groups
+      operationId: createGroup
+      summary: Create a group with the caller as a member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '422':
+          $ref: '#/components/responses/Error422'
+          description: The group currency is not a supported ISO 4217 code.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    get:
+      tags:
+      - Groups
+      operationId: listGroups
+      summary: List my groups
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+          default: false
+          description: True lists only archived groups. False lists only active groups.
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GroupSummary'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /groups/{groupId}:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    get:
+      tags:
+      - Groups
+      operationId: getGroup
+      summary: Get group details and members
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    patch:
+      tags:
+      - Groups
+      operationId: updateGroup
+      summary: Edit group details
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/GroupUpdate'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: Changing settings would restore obligations to an inactive member.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /groups/{groupId}/image:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    put:
+      tags:
+      - Groups
+      operationId: putGroupImage
+      summary: Upload or replace the group image
+      requestBody:
+        $ref: '#/components/requestBodies/ImageUpload'
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+          description: The uploaded file is not a valid JPEG or WebP image.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      tags:
+      - Groups
+      operationId: deleteGroupImage
+      summary: Remove the group image
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /groups/{groupId}/members:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    post:
+      operationId: createPlaceholder
+      summary: Create a placeholder
+      tags:
+      - Groups
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceholderCreate'
+  /groups/{groupId}/members/{participantId}:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    - $ref: '#/components/parameters/participantId'
+    patch:
+      tags:
+      - Groups
+      operationId: renamePlaceholder
+      summary: Rename a placeholder
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/RenamePlaceholder'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Participant'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The participant is not a placeholder.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      tags:
+      - Groups
+      operationId: removePlaceholder
+      summary: Remove a placeholder without payment obligations
+      description: Keep the UUID and name in transaction history. Reject removal of registered members.
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The participant is a registered member or has outstanding obligations.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /groups/{groupId}/members/me:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    delete:
+      tags:
+      - Groups
+      operationId: leaveGroup
+      summary: Leave when no payment obligations remain
+      description: Delete the group when the last person leaves.
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The caller has incoming or outgoing obligations.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /groups/{groupId}/members/me/archive:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    put:
+      tags:
+      - Groups
+      operationId: archiveGroup
+      summary: Archive a group for the caller at zero balance
+      description: Automatically unarchive for this member when their balance becomes nonzero.
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The caller has a nonzero net balance.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      tags:
+      - Groups
+      operationId: unarchiveGroup
+      summary: Unarchive a group for the caller
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /group-invitations:
+    get:
+      tags:
+      - Group invitations
+      operationId: listGroupInvitations
+      summary: List my pending invitations with details
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GroupInvitation'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /group-invitations/{invitationId}/accept:
+    parameters:
+    - $ref: '#/components/parameters/invitationId'
+    post:
+      tags:
+      - Group invitations
+      operationId: acceptGroupInvitation
+      summary: Accept my invitation
+      description: 'Create a named placeholder for immediate use. PUT an empty object for a share link
+        or specify one username or E.164 phone number. Optionally include a transactionId in this group
+        to open after acceptance. Every accepted invite grants full group access. Return 201 for creation,
+        200 for identical active parameters and 409 for conflicting parameters. DELETE then PUT to rotate
+        a link. Revocation, rejection and expiry retain the placeholder.
+
+
+        List pending invitations addressed to the caller. Bind usernames to immutable accounts and require
+        verified phone ownership for phone invites. Only the target may redeem those invitations. For
+        an untargeted link, require the secret token from shareUrl in the JSON body on accept or reject.
+        The invitation ID alone grants no access. Establish an account first, including via a phone-free
+        flow. Consume the invitation once, atomically.
+
+
+        Replace the placeholder ID throughout membership and transactions while retaining historical attribution
+        and balances. For an existing member, merge only if no transaction contains both identities, including
+        as payers, participants or settlement parties. Otherwise return 409 without changes.'
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The invitation is no longer active or merging the identities would duplicate a transaction participant.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkProof'
+  /group-invitations/{invitationId}/reject:
+    parameters:
+    - $ref: '#/components/parameters/invitationId'
+    post:
+      tags:
+      - Group invitations
+      operationId: rejectGroupInvitation
+      summary: Reject my invitation
+      description: Remove from pending invitations and preserve the placeholder and its balance.
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The invitation is no longer active.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkProof'
+  /groups/{groupId}/transactions:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    post:
+      tags:
+      - Transactions
+      operationId: createTransaction
+      summary: Create a group transaction
+      description: Create with a client-generated transaction UUID. Duplicate creation returns 409. Fetch
+        that ID and compare the saved transaction before treating a retry as successful. Server timestamps
+        use UTC. occurredAt defaults to now and is editable. Commit the transaction, shares, balance delta
+        and activity atomically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransactionCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+          headers:
+            ETag:
+              required: true
+              description: Strong validator for the transaction representation
+              schema:
+                type: string
+                minLength: 1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The transaction UUID already exists or a participant is inactive.
+        '422':
+          $ref: '#/components/responses/Error422'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    get:
+      tags:
+      - Transactions
+      operationId: listTransactions
+      summary: List group transactions
+      description: Order transactions by occurredAt then transactionId descending. Apply resolved and
+        reviewedByMe together before pagination. Either filter restricts results to allocated expenses.
+        reviewedByMe additionally requires caller participation. Activity uses createdAt then activityId
+        descending. Bind opaque cursors to scope and filters. Omit nextCursor at the end.
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+        required: false
+      - in: query
+        name: cursor
+        schema:
+          type: string
+          minLength: 1
+        required: false
+      - in: query
+        name: resolved
+        schema:
+          type: boolean
+        required: false
+      - in: query
+        name: reviewedByMe
+        schema:
+          type: boolean
+        required: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /groups/{groupId}/transactions/{transactionId}:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    - $ref: '#/components/parameters/transactionId'
+    get:
+      tags:
+      - Transactions
+      operationId: getTransaction
+      summary: Get a transaction and its split
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+          headers:
+            ETag:
+              required: true
+              description: Strong validator for the transaction representation
+              schema:
+                type: string
+                minLength: 1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+    patch:
+      tags:
+      - Transactions
+      operationId: updateTransaction
+      summary: Edit an expense or settlement
+      description: 'PATCH uses JSON Merge Patch. Omitted properties remain unchanged, arrays replace and
+        null removes a key. Reject unknown fields or removal of required fields with 400. Validate the
+        final merged variant, including when changing modes. Replace ratios with amountsMinor by clearing
+        ratios with null in the same patch. Remove one item by setting its UUID key to null. Transaction
+        type and ID are immutable.
+
+
+        Send the strong transaction ETag in If-Match for edits, deletion, review and receipt image changes.
+        Missing returns 428 and stale returns 412. Refetch on 412. Compare touched paths with the original,
+        retry independent changes only if still valid and ask the user about overlapping edits. Treat
+        arrays as one field. A changed signed URL alone can change the ETag. Compare editable data before
+        retrying. Offline access is read-only.'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/TransactionUpdate'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+          headers:
+            ETag:
+              required: true
+              description: Strong validator for the transaction representation
+              schema:
+                type: string
+                minLength: 1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The change would introduce an inactive participant or restore an inactive member’s obligations.
+        '412':
+          $ref: '#/components/responses/Error412'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '428':
+          $ref: '#/components/responses/Error428'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      parameters:
+      - in: header
+        name: If-Match
+        required: true
+        description: Current strong transaction ETag
+        schema:
+          type: string
+          minLength: 1
+    delete:
+      tags:
+      - Transactions
+      operationId: deleteTransaction
+      summary: Delete the transaction and reverse its balance effects
+      responses:
+        '204':
+          description: Success without a response body
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: Deletion would restore an inactive member’s obligations.
+        '412':
+          $ref: '#/components/responses/Error412'
+        '428':
+          $ref: '#/components/responses/Error428'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      parameters:
+      - in: header
+        name: If-Match
+        required: true
+        description: Current strong transaction ETag
+        schema:
+          type: string
+          minLength: 1
+  /groups/{groupId}/transactions/{transactionId}/my-review:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    - $ref: '#/components/parameters/transactionId'
+    put:
+      tags:
+      - Transactions
+      operationId: markReviewed
+      summary: Mark my review complete
+      description: Repeated requests preserve the marker. No manual undo.
+      responses:
+        '204':
+          description: Success without a response body
+          headers:
+            ETag:
+              required: true
+              description: Strong validator for the transaction representation
+              schema:
+                type: string
+                minLength: 1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+          description: The caller is not an active group member participating in the expense.
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The transaction is not an allocated expense or the review would restore obligations to an inactive member.
+        '412':
+          $ref: '#/components/responses/Error412'
+        '428':
+          $ref: '#/components/responses/Error428'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      parameters:
+      - in: header
+        name: If-Match
+        required: true
+        description: Current strong transaction ETag
+        schema:
+          type: string
+          minLength: 1
+  /groups/{groupId}/members/{participantId}/invitation:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    - $ref: '#/components/parameters/participantId'
+    put:
+      operationId: issueInvitation
+      summary: Create or reuse a placeholder invitation
+      tags:
+      - Groups
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The participant is not a placeholder or an active invitation has different parameters.
+        '422':
+          $ref: '#/components/responses/Error422'
+          description: The invitation target or referenced transaction is invalid.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationRequest'
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke the active invitation
+      tags:
+      - Groups
+      responses:
+        '204':
+          description: Success
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /groups/{groupId}/transactions/{transactionId}/image:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    - $ref: '#/components/parameters/transactionId'
+    put:
+      tags:
+      - Transactions
+      operationId: putReceiptImage
+      summary: Upload or replace the receipt image
+      requestBody:
+        $ref: '#/components/requestBodies/ImageUpload'
+      responses:
+        '204':
+          description: Success without a response body
+          headers:
+            ETag:
+              required: true
+              description: Strong validator for the transaction representation
+              schema:
+                type: string
+                minLength: 1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: Only expenses can have receipt images.
+        '412':
+          $ref: '#/components/responses/Error412'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+          description: The uploaded file is not a valid JPEG or WebP image.
+        '428':
+          $ref: '#/components/responses/Error428'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      parameters:
+      - in: header
+        name: If-Match
+        required: true
+        description: Current strong transaction ETag
+        schema:
+          type: string
+          minLength: 1
+    delete:
+      tags:
+      - Transactions
+      operationId: deleteReceiptImage
+      summary: Remove the receipt image
+      responses:
+        '204':
+          description: Success without a response body
+          headers:
+            ETag:
+              required: true
+              description: Strong validator for the transaction representation
+              schema:
+                type: string
+                minLength: 1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: Only expenses can have receipt images.
+        '412':
+          $ref: '#/components/responses/Error412'
+        '428':
+          $ref: '#/components/responses/Error428'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      parameters:
+      - in: header
+        name: If-Match
+        required: true
+        description: Current strong transaction ETag
+        schema:
+          type: string
+          minLength: 1
+  /groups/{groupId}/activity:
+    parameters:
+    - $ref: '#/components/parameters/groupId'
+    get:
+      operationId: listActivity
+      summary: Read group activity
+      tags:
+      - Groups
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+        required: false
+      - in: query
+        name: cursor
+        schema:
+          type: string
+          minLength: 1
+        required: false
+  /exchange-rates:
+    get:
+      operationId: getExchangeRate
+      summary: Look up an exchange rate
+      tags:
+      - Currency
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExchangeRate'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+          description: No rate is available for the currency pair on or before the requested date.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+      parameters:
+      - in: query
+        name: from
+        schema:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        required: true
+      - in: query
+        name: to
+        schema:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        required: true
+      - in: query
+        name: date
+        schema:
+          type: string
+          format: date
+        required: false
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    groupId:
+      name: groupId
+      in: path
+      description: Group UUID
+      required: true
+      schema:
+        type: string
+        format: uuid
+    participantId:
+      name: participantId
+      in: path
+      description: User or placeholder UUID
+      required: true
+      schema:
+        type: string
+        format: uuid
+    transactionId:
+      name: transactionId
+      in: path
+      description: Transaction in this group UUID
+      required: true
+      schema:
+        type: string
+        format: uuid
+    deviceId:
+      name: deviceId
+      in: path
+      description: App installation UUID
+      required: true
+      schema:
+        type: string
+        format: uuid
+    invitationId:
+      name: invitationId
+      in: path
+      description: Group invitation UUID
+      required: true
+      schema:
+        type: string
+        format: uuid
+  requestBodies:
+    ImageUpload:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              image:
+                type: string
+                format: binary
+            required:
+            - image
+      description: One JPEG or WebP file, at most 500000 bytes and 12 megapixels. Validate decoded data
+        and strip metadata.
+  responses:
+    Error400:
+      description: Invalid request or cursor (INVALID_REQUEST)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error401:
+      description: Missing or invalid credentials (UNAUTHENTICATED)
+      headers:
+        WWW-Authenticate:
+          required: true
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error403:
+      description: Access denied (FORBIDDEN)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error404:
+      description: Resource not found in the requested scope (NOT_FOUND)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error409:
+      description: Operation conflicts with current state, such as a nonzero balance or revoked invitation
+        (CONFLICT)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error422:
+      description: Request content failed domain validation (VALIDATION_ERROR)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error500:
+      description: Unexpected server error. Writes are atomic. (INTERNAL_ERROR)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error412:
+      description: Stale transaction ETag (STALE_VERSION)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error413:
+      description: Image exceeds the upload limit (IMAGE_TOO_LARGE)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error428:
+      description: If-Match is required (PRECONDITION_REQUIRED)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error429:
+      description: Rate limit exceeded (RATE_LIMITED)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+      headers:
+        Retry-After:
+          description: Seconds until retry
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+        message:
+          type: string
+          minLength: 1
+      required:
+      - code
+      - message
+    DeviceRegistration:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 1
+        platform:
+          type: string
+          minLength: 1
+      required:
+      - token
+      - platform
+    RenamePlaceholder:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+      required:
+      - name
+    GroupInvitation:
+      type: object
+      additionalProperties: false
+      properties:
+        invitationId:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+        groupName:
+          type: string
+          minLength: 1
+        participantId:
+          type: string
+          format: uuid
+        invitedBy:
+          $ref: '#/components/schemas/Participant'
+        transactionId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - invitationId
+      - groupId
+      - groupName
+      - participantId
+      - invitedBy
+      - expiresAt
+    Profile:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        username:
+          type: string
+          minLength: 1
+        notificationsEnabled:
+          type: boolean
+        phoneNumber:
+          type: string
+          pattern: ^\+[1-9][0-9]{1,14}$
+          description: Recipient phone number in E.164 format.
+        imageUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        imageUrlExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - userId
+      - name
+      - username
+      - notificationsEnabled
+      dependentRequired:
+        imageUrl:
+        - imageUrlExpiresAt
+        imageUrlExpiresAt:
+        - imageUrl
+      description: ' Use a bearer token even for a phone-free account. Usernames are editable and globally
+        unique ignoring case. Collisions return 409. Only the owner sees their verified phone number.
+        SMS verification links a number without changing the user ID and enables recovery and cross-device
+        sign-in. Keep phone verification outside profile PATCH.
+
+
+        Register each installation with its FCM token. One account-wide notificationsEnabled switch controls
+        all pushes. Omit financial details from notifications. Deletion removes personal data, devices
+        and the profile photo. Preserve a Deleted User placeholder in each group with its obligations
+        and history. Group and receipt images stay with their owners.'
+    ProfileUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        username:
+          type: string
+          minLength: 1
+        notificationsEnabled:
+          type: boolean
+      additionalProperties: false
+      minProperties: 1
+    Participant:
+      type: object
+      properties:
+        participantId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        placeholder:
+          type: boolean
+        active:
+          type: boolean
+        imageUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        imageUrlExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - participantId
+      - name
+      - placeholder
+      - active
+      dependentRequired:
+        imageUrl:
+        - imageUrlExpiresAt
+        imageUrlExpiresAt:
+        - imageUrl
+    GroupSettings:
+      type: object
+      properties:
+        simplifyPayments:
+          type: boolean
+          default: true
+      additionalProperties: false
+      required:
+      - simplifyPayments
+    GroupCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        settings:
+          $ref: '#/components/schemas/GroupSettings'
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+      additionalProperties: false
+      required:
+      - name
+      - currency
+    GroupUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+        settings:
+          type: object
+          properties:
+            simplifyPayments:
+              type: boolean
+          additionalProperties: false
+          minProperties: 1
+      additionalProperties: false
+      minProperties: 1
+    GroupSummary:
+      type: object
+      properties:
+        groupId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        archived:
+          type: boolean
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/Participant'
+        myBalanceMinor:
+          type: integer
+          format: int64
+        pendingReviewCount:
+          type: integer
+          format: int64
+          minimum: 0
+        lastActivityAt:
+          type: string
+          format: date-time
+        imageUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        imageUrlExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - groupId
+      - name
+      - archived
+      - currency
+      - members
+      - myBalanceMinor
+      - pendingReviewCount
+      - lastActivityAt
+      dependentRequired:
+        imageUrl:
+        - imageUrlExpiresAt
+        imageUrlExpiresAt:
+        - imageUrl
+    Balance:
+      type: object
+      properties:
+        participantId:
+          type: string
+          format: uuid
+        amountMinor:
+          type: integer
+          format: int64
+          description: Positive is owed to this participant. Negative means they owe.
+      additionalProperties: false
+      required:
+      - participantId
+      - amountMinor
+    PaymentObligation:
+      type: object
+      properties:
+        fromParticipantId:
+          type: string
+          format: uuid
+        toParticipantId:
+          type: string
+          format: uuid
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 1
+      additionalProperties: false
+      required:
+      - fromParticipantId
+      - toParticipantId
+      - amountMinor
+    Group:
+      type: object
+      properties:
+        groupId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        archived:
+          type: boolean
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/Participant'
+        myBalanceMinor:
+          type: integer
+          format: int64
+        pendingReviewCount:
+          type: integer
+          format: int64
+          minimum: 0
+        lastActivityAt:
+          type: string
+          format: date-time
+        description:
+          type: string
+        settings:
+          $ref: '#/components/schemas/GroupSettings'
+        balances:
+          type: array
+          items:
+            $ref: '#/components/schemas/Balance'
+        paymentObligations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentObligation'
+        imageUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        imageUrlExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - groupId
+      - name
+      - archived
+      - currency
+      - members
+      - myBalanceMinor
+      - pendingReviewCount
+      - lastActivityAt
+      - settings
+      - balances
+      - paymentObligations
+      dependentRequired:
+        imageUrl:
+        - imageUrlExpiresAt
+        imageUrlExpiresAt:
+        - imageUrl
+      description: ' Every active account member has equal permissions, including edits to other members’
+        transactions. Group creation fixes the ISO 4217 currency permanently. Default simplifyPayments
+        to true. The group list includes all participants, thumbnails when present, signed caller balance,
+        last activity and pending review count. Count allocated receipts involving the caller that they
+        have yet to review, independently of resolution. archived defaults to false and selects exactly
+        one archive state.
+
+
+        Group details include net balances and payment obligations. Positive balances are owed to the
+        member. With simplification off, net only within each pair. With it on, offset chains across members.
+        If A owes B 10 and B owes C 10, A can pay C 10. Toggling this setting preserves net balances and
+        transaction history. Archive per member at zero net and automatically restore on a nonzero balance.
+
+
+        Leaving or removing a placeholder requires zero incoming and outgoing obligations. Retain inactive
+        identities for history. Reject new participation and any mutation that would restore obligations
+        to inactive members, including edits, deletions and settings changes. Delete the group when its
+        last account member leaves.'
+    PlaceholderCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+      additionalProperties: false
+      required:
+      - name
+    InvitationRequest:
+      type: object
+      properties:
+        phoneNumber:
+          type: string
+          pattern: ^\+[1-9][0-9]{1,14}$
+          description: Recipient phone number in E.164 format.
+        username:
+          type: string
+          minLength: 1
+        transactionId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      minProperties: 0
+      not:
+        required:
+        - phoneNumber
+        - username
+    Invitation:
+      type: object
+      properties:
+        invitationId:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+        participantId:
+          type: string
+          format: uuid
+        shareUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        expiresAt:
+          type: string
+          format: date-time
+        transactionId:
+          type: string
+          format: uuid
+      additionalProperties: false
+      required:
+      - invitationId
+      - groupId
+      - participantId
+      - shareUrl
+      - expiresAt
+      description: ' Create a named placeholder for immediate use. PUT an empty object for a share link
+        or specify one username or E.164 phone number. Optionally include a transactionId in this group
+        to open after acceptance. Every accepted invite grants full group access. Return 201 for creation,
+        200 for identical active parameters and 409 for conflicting parameters. DELETE then PUT to rotate
+        a link. Revocation, rejection and expiry retain the placeholder.
+
+
+        List pending invitations addressed to the caller. Bind usernames to immutable accounts and require
+        verified phone ownership for phone invites. Only the target may redeem those invitations. For
+        an untargeted link, require the secret token from shareUrl in the JSON body on accept or reject.
+        The invitation ID alone grants no access. Establish an account first, including via a phone-free
+        flow. Consume the invitation once, atomically.
+
+
+        Replace the placeholder ID throughout membership and transactions while retaining historical attribution
+        and balances. For an existing member, merge only if no transaction contains both identities, including
+        as payers, participants or settlement parties. Otherwise return 409 without changes.'
+    LinkProof:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 1
+      additionalProperties: false
+      required:
+      - token
+    ExchangeRate:
+      type: object
+      properties:
+        from:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        to:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        rate:
+          type: number
+          exclusiveMinimum: 0
+        effectiveDate:
+          type: string
+          format: date
+        rateTimestamp:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - from
+      - to
+      - rate
+      - effectiveDate
+      - rateTimestamp
+      description: ' Use integer minor units. totalMinor, payers, custom amounts, shares and balances
+        use group currency. For foreign transactions supply both originalCurrency and originalTotalMinor.
+        Omit both for domestic transactions. Items and adjustments use original currency when present.
+        Enter either amount and convert the other using the lookup, or enter both and display the implied
+        rate. Store both amounts unchanged until edited.
+
+
+        GET rates returns target major units per source major unit. Use the latest published rate at or
+        before the requested date, or latest available when omitted. Return effectiveDate and rateTimestamp.
+        Cache lookups. Divide the final major-unit amount by the original major-unit amount for the implied
+        rate, accounting for each currency’s decimal places.'
+    Activity:
+      type: object
+      properties:
+        activityId:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        action:
+          type: string
+          minLength: 1
+        targetId:
+          type: string
+          format: uuid
+        changes:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              old: {}
+              new: {}
+            additionalProperties: false
+            required:
+            - old
+            - new
+      additionalProperties: false
+      required:
+      - activityId
+      - actorId
+      - createdAt
+      - action
+      - targetId
+      - changes
+      description: ' Upload a single multipart image through the API. Target 200–300 KB, enforce 500000
+        bytes and 12 megapixels, accept JPEG or WebP and strip EXIF. Keep one optional image per expense
+        indefinitely until replaced, removed or the expense is deleted. Clean up superseded files. Restrict
+        receipt access to active members. Treat signed HTTPS URLs as secrets. Refresh expired URLs by
+        reading the parent resource. Cache using imageUrlExpiresAt.
+
+
+        Activity is append-only and has no undo. Record actor, time, action, target and changed paths
+        with old and new values. Use null for absent values and record image changes without URLs. Exclude
+        contact details, tokens and other private data. Apply configurable rate limits especially to phone-free
+        accounts, invites, images and exchange lookups.'
+    ActivityPage:
+      type: object
+      properties:
+        activities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Activity'
+        nextCursor:
+          type: string
+          minLength: 1
+      additionalProperties: false
+      required:
+      - activities
+    Share:
+      type: object
+      properties:
+        participantId:
+          type: string
+          format: uuid
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 0
+      additionalProperties: false
+      required:
+      - participantId
+      - amountMinor
+    Split:
+      oneOf:
+      - type: object
+        properties:
+          ratios:
+            type: object
+            propertyNames:
+              type: string
+              format: uuid
+            additionalProperties:
+              type: integer
+              format: int64
+              minimum: 1
+            minProperties: 1
+        additionalProperties: false
+        required:
+        - ratios
+      - type: object
+        properties:
+          amountsMinor:
+            type: object
+            propertyNames:
+              type: string
+              format: uuid
+            additionalProperties:
+              type: integer
+              format: int64
+              minimum: 0
+            minProperties: 1
+        additionalProperties: false
+        required:
+        - amountsMinor
+    ItemSplit:
+      type: object
+      properties:
+        ratios:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          minProperties: 0
+      additionalProperties: false
+      required:
+      - ratios
+      description: Empty ratios means unassigned.
+    Item:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 0
+      additionalProperties: false
+      required:
+      - title
+      - amountMinor
+    AllocatedItem:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 0
+        split:
+          $ref: '#/components/schemas/ItemSplit'
+      additionalProperties: false
+      required:
+      - title
+      - amountMinor
+      - split
+    Adjustments:
+      type: object
+      properties:
+        taxMinor:
+          type: integer
+          format: int64
+          minimum: 0
+        tipMinor:
+          type: integer
+          format: int64
+          minimum: 0
+        discountMinor:
+          type: integer
+          format: int64
+          minimum: 0
+      additionalProperties: false
+      minProperties: 1
+    SimpleExpenseCreate:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        originalTotalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - expense
+        title:
+          type: string
+          minLength: 1
+        payers:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          minProperties: 1
+        participantIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          minItems: 1
+        itemizationMode:
+          type: string
+          enum:
+          - none
+        split:
+          $ref: '#/components/schemas/Split'
+      additionalProperties: false
+      required:
+      - transactionId
+      - totalMinor
+      - type
+      - title
+      - payers
+      - participantIds
+      - itemizationMode
+      - split
+      dependentRequired:
+        originalCurrency:
+        - originalTotalMinor
+        originalTotalMinor:
+        - originalCurrency
+    InformationalExpenseCreate:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        originalTotalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - expense
+        title:
+          type: string
+          minLength: 1
+        payers:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          minProperties: 1
+        participantIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          minItems: 1
+        itemizationMode:
+          type: string
+          enum:
+          - informational
+        split:
+          $ref: '#/components/schemas/Split'
+        items:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            $ref: '#/components/schemas/Item'
+          minProperties: 1
+        adjustments:
+          $ref: '#/components/schemas/Adjustments'
+      additionalProperties: false
+      required:
+      - transactionId
+      - totalMinor
+      - type
+      - title
+      - payers
+      - participantIds
+      - itemizationMode
+      - split
+      - items
+      dependentRequired:
+        originalCurrency:
+        - originalTotalMinor
+        originalTotalMinor:
+        - originalCurrency
+    AllocatedExpenseCreate:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        originalTotalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - expense
+        title:
+          type: string
+          minLength: 1
+        payers:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          minProperties: 1
+        participantIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          minItems: 1
+        itemizationMode:
+          type: string
+          enum:
+          - allocated
+        items:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            $ref: '#/components/schemas/AllocatedItem'
+          minProperties: 1
+        adjustments:
+          $ref: '#/components/schemas/Adjustments'
+      additionalProperties: false
+      required:
+      - transactionId
+      - totalMinor
+      - type
+      - title
+      - payers
+      - participantIds
+      - itemizationMode
+      - items
+      dependentRequired:
+        originalCurrency:
+        - originalTotalMinor
+        originalTotalMinor:
+        - originalCurrency
+    SettlementCreate:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        originalTotalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - settlement
+        fromParticipantId:
+          type: string
+          format: uuid
+        toParticipantId:
+          type: string
+          format: uuid
+        paymentMethod:
+          type: string
+          minLength: 1
+      additionalProperties: false
+      required:
+      - transactionId
+      - totalMinor
+      - type
+      - fromParticipantId
+      - toParticipantId
+      - paymentMethod
+      dependentRequired:
+        originalCurrency:
+        - originalTotalMinor
+        originalTotalMinor:
+        - originalCurrency
+    TransactionCreate:
+      oneOf:
+      - $ref: '#/components/schemas/SimpleExpenseCreate'
+      - $ref: '#/components/schemas/InformationalExpenseCreate'
+      - $ref: '#/components/schemas/AllocatedExpenseCreate'
+      - $ref: '#/components/schemas/SettlementCreate'
+      description: ' Create with a client-generated transaction UUID. Duplicate creation returns 409.
+        Fetch that ID and compare the saved transaction before treating a retry as successful. Server
+        timestamps use UTC. occurredAt defaults to now and is editable. Commit the transaction, shares,
+        balance delta and activity atomically.
+
+
+        Payers must be active members and sum to totalMinor. A payer can be outside participantIds. The
+        API accepts multiple payers while the initial UI uses one. Split keys must belong to participantIds.
+        Use all weights of 1 for equal shares. Custom amounts sum to totalMinor. Use exactly one top-level
+        split for none or informational. Informational items describe the bill only. Allocated items each
+        require a ratios split and forbid a top-level split.
+
+
+        Reduce item prices for targeted discounts. Items plus tax and tip minus general discount must
+        reconcile to the original total or domestic total. For allocated bills distribute each adjustment
+        by pre-adjustment subtotal. Require a positive subtotal for proportional allocation. Convert exact
+        shares before rounding. Distribute residual minor units deterministically, rotating ties across
+        transactions and preserving unchanged allocations.
+
+
+        Settlements transfer a positive amount between distinct members. Credit the sender’s net balance
+        and debit the recipient’s. Allow advances and overpayment. paymentMethod is free text such as
+        Cash, Zelle or PayPal.'
+    SimpleExpense:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        originalTotalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - expense
+        title:
+          type: string
+          minLength: 1
+        payers:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          minProperties: 1
+        participantIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          minItems: 1
+        itemizationMode:
+          type: string
+          enum:
+          - none
+        split:
+          $ref: '#/components/schemas/Split'
+        groupId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        shares:
+          type: array
+          items:
+            $ref: '#/components/schemas/Share'
+        resolved:
+          type: boolean
+        reviewedBy:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        imageUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        imageUrlExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - transactionId
+      - totalMinor
+      - occurredAt
+      - type
+      - title
+      - payers
+      - participantIds
+      - itemizationMode
+      - split
+      - groupId
+      - createdAt
+      - updatedAt
+      - shares
+      - resolved
+      - reviewedBy
+      dependentRequired:
+        imageUrl:
+        - imageUrlExpiresAt
+        imageUrlExpiresAt:
+        - imageUrl
+        originalCurrency:
+        - originalTotalMinor
+        originalTotalMinor:
+        - originalCurrency
+    InformationalExpense:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        originalTotalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - expense
+        title:
+          type: string
+          minLength: 1
+        payers:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          minProperties: 1
+        participantIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          minItems: 1
+        itemizationMode:
+          type: string
+          enum:
+          - informational
+        split:
+          $ref: '#/components/schemas/Split'
+        items:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            $ref: '#/components/schemas/Item'
+          minProperties: 1
+        adjustments:
+          $ref: '#/components/schemas/Adjustments'
+        groupId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        shares:
+          type: array
+          items:
+            $ref: '#/components/schemas/Share'
+        resolved:
+          type: boolean
+        reviewedBy:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        imageUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        imageUrlExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - transactionId
+      - totalMinor
+      - occurredAt
+      - type
+      - title
+      - payers
+      - participantIds
+      - itemizationMode
+      - split
+      - items
+      - groupId
+      - createdAt
+      - updatedAt
+      - shares
+      - resolved
+      - reviewedBy
+      dependentRequired:
+        imageUrl:
+        - imageUrlExpiresAt
+        imageUrlExpiresAt:
+        - imageUrl
+        originalCurrency:
+        - originalTotalMinor
+        originalTotalMinor:
+        - originalCurrency
+    AllocatedExpense:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        originalTotalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - expense
+        title:
+          type: string
+          minLength: 1
+        payers:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 1
+          minProperties: 1
+        participantIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          minItems: 1
+        itemizationMode:
+          type: string
+          enum:
+          - allocated
+        items:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            $ref: '#/components/schemas/AllocatedItem'
+          minProperties: 1
+        adjustments:
+          $ref: '#/components/schemas/Adjustments'
+        groupId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        shares:
+          type: array
+          items:
+            $ref: '#/components/schemas/Share'
+        resolved:
+          type: boolean
+        reviewedBy:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        imageUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        imageUrlExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - transactionId
+      - totalMinor
+      - occurredAt
+      - type
+      - title
+      - payers
+      - participantIds
+      - itemizationMode
+      - items
+      - groupId
+      - createdAt
+      - updatedAt
+      - shares
+      - resolved
+      - reviewedBy
+      dependentRequired:
+        imageUrl:
+        - imageUrlExpiresAt
+        imageUrlExpiresAt:
+        - imageUrl
+        originalCurrency:
+        - originalTotalMinor
+        originalTotalMinor:
+        - originalCurrency
+    Settlement:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        originalTotalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          enum:
+          - settlement
+        fromParticipantId:
+          type: string
+          format: uuid
+        toParticipantId:
+          type: string
+          format: uuid
+        paymentMethod:
+          type: string
+          minLength: 1
+        groupId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+      - transactionId
+      - totalMinor
+      - occurredAt
+      - type
+      - fromParticipantId
+      - toParticipantId
+      - paymentMethod
+      - groupId
+      - createdAt
+      - updatedAt
+      dependentRequired:
+        originalCurrency:
+        - originalTotalMinor
+        originalTotalMinor:
+        - originalCurrency
+    Transaction:
+      oneOf:
+      - $ref: '#/components/schemas/SimpleExpense'
+      - $ref: '#/components/schemas/InformationalExpense'
+      - $ref: '#/components/schemas/AllocatedExpense'
+      - $ref: '#/components/schemas/Settlement'
+    TransactionSummary:
+      oneOf:
+      - type: object
+        properties:
+          transactionId:
+            type: string
+            format: uuid
+          totalMinor:
+            type: integer
+            format: int64
+            minimum: 1
+          myBalanceChangeMinor:
+            type: integer
+            format: int64
+          createdAt:
+            type: string
+            format: date-time
+          occurredAt:
+            type: string
+            format: date-time
+          type:
+            type: string
+            enum:
+            - expense
+          title:
+            type: string
+            minLength: 1
+          payers:
+            type: object
+            propertyNames:
+              type: string
+              format: uuid
+            additionalProperties:
+              type: integer
+              format: int64
+              minimum: 1
+            minProperties: 1
+          myShareMinor:
+            type: integer
+            format: int64
+            minimum: 0
+          itemizationMode:
+            type: string
+            enum:
+            - none
+            - informational
+            - allocated
+          resolved:
+            type: boolean
+          reviewedByMe:
+            type: boolean
+        additionalProperties: false
+        required:
+        - transactionId
+        - totalMinor
+        - myBalanceChangeMinor
+        - createdAt
+        - occurredAt
+        - type
+        - title
+        - payers
+        - myShareMinor
+        - itemizationMode
+        - resolved
+        - reviewedByMe
+      - type: object
+        properties:
+          transactionId:
+            type: string
+            format: uuid
+          totalMinor:
+            type: integer
+            format: int64
+            minimum: 1
+          myBalanceChangeMinor:
+            type: integer
+            format: int64
+          createdAt:
+            type: string
+            format: date-time
+          occurredAt:
+            type: string
+            format: date-time
+          type:
+            type: string
+            enum:
+            - settlement
+          fromParticipantId:
+            type: string
+            format: uuid
+          toParticipantId:
+            type: string
+            format: uuid
+          paymentMethod:
+            type: string
+            minLength: 1
+        additionalProperties: false
+        required:
+        - transactionId
+        - totalMinor
+        - myBalanceChangeMinor
+        - createdAt
+        - occurredAt
+        - type
+        - fromParticipantId
+        - toParticipantId
+        - paymentMethod
+    TransactionPage:
+      type: object
+      properties:
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransactionSummary'
+        nextCursor:
+          type: string
+          minLength: 1
+      additionalProperties: false
+      required:
+      - transactions
+      description: ' An allocated item with empty ratios is unassigned. Split it equally among unreviewed
+        participants, falling back to everyone when all have reviewed. Include those shares in balances
+        immediately. Stay unresolved until every unassigned item is assigned or deleted. Review is optional,
+        participant-only and repeatable without manual undo. Recalculate shares on review. Other expense
+        modes are resolved with no reviews.
+
+
+        Reset reviews after changes to amounts, currencies, payers, participants, adjustments or item
+        content including item names, additions and removals. Preserve reviews for assignment or ratio
+        changes, transaction title edits and image changes.
+
+
+        Order transactions by occurredAt then transactionId descending. Apply resolved and reviewedByMe
+        together before pagination. Either filter restricts results to allocated expenses. reviewedByMe
+        additionally requires caller participation. Activity uses createdAt then activityId descending.
+        Bind opaque cursors to scope and filters. Omit nextCursor at the end.'
+    ItemPatch:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+        amountMinor:
+          type: integer
+          format: int64
+          minimum: 0
+        split:
+          anyOf:
+          - type: object
+            properties:
+              ratios:
+                type: object
+                propertyNames:
+                  type: string
+                  format: uuid
+                additionalProperties:
+                  anyOf:
+                  - type: integer
+                    format: int64
+                    minimum: 1
+                  - type: 'null'
+                minProperties: 0
+            additionalProperties: false
+            required:
+            - ratios
+          - type: 'null'
+      additionalProperties: false
+      minProperties: 1
+    ExpensePatch:
+      type: object
+      properties:
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          anyOf:
+          - type: string
+            pattern: ^[A-Z]{3}$
+            example: USD
+          - type: 'null'
+        originalTotalMinor:
+          anyOf:
+          - type: integer
+            format: int64
+            minimum: 1
+          - type: 'null'
+        title:
+          type: string
+          minLength: 1
+        payers:
+          type: object
+          propertyNames:
+            type: string
+            format: uuid
+          additionalProperties:
+            anyOf:
+            - type: integer
+              format: int64
+              minimum: 1
+            - type: 'null'
+          minProperties: 1
+        participantIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          minItems: 1
+        itemizationMode:
+          type: string
+          enum:
+          - none
+          - informational
+          - allocated
+        items:
+          anyOf:
+          - type: object
+            propertyNames:
+              type: string
+              format: uuid
+            additionalProperties:
+              anyOf:
+              - $ref: '#/components/schemas/ItemPatch'
+              - type: 'null'
+            minProperties: 1
+          - type: 'null'
+        adjustments:
+          anyOf:
+          - type: object
+            properties:
+              taxMinor:
+                anyOf:
+                - type: integer
+                  format: int64
+                  minimum: 0
+                - type: 'null'
+              tipMinor:
+                anyOf:
+                - type: integer
+                  format: int64
+                  minimum: 0
+                - type: 'null'
+              discountMinor:
+                anyOf:
+                - type: integer
+                  format: int64
+                  minimum: 0
+                - type: 'null'
+            additionalProperties: false
+            minProperties: 1
+          - type: 'null'
+        split:
+          anyOf:
+          - type: object
+            properties:
+              ratios:
+                anyOf:
+                - type: object
+                  propertyNames:
+                    type: string
+                    format: uuid
+                  additionalProperties:
+                    anyOf:
+                    - type: integer
+                      format: int64
+                      minimum: 1
+                    - type: 'null'
+                  minProperties: 1
+                - type: 'null'
+              amountsMinor:
+                anyOf:
+                - type: object
+                  propertyNames:
+                    type: string
+                    format: uuid
+                  additionalProperties:
+                    anyOf:
+                    - type: integer
+                      format: int64
+                      minimum: 0
+                    - type: 'null'
+                  minProperties: 1
+                - type: 'null'
+            additionalProperties: false
+            minProperties: 1
+          - type: 'null'
+      additionalProperties: false
+      minProperties: 1
+    SettlementPatch:
+      type: object
+      properties:
+        totalMinor:
+          type: integer
+          format: int64
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        originalCurrency:
+          anyOf:
+          - type: string
+            pattern: ^[A-Z]{3}$
+            example: USD
+          - type: 'null'
+        originalTotalMinor:
+          anyOf:
+          - type: integer
+            format: int64
+            minimum: 1
+          - type: 'null'
+        fromParticipantId:
+          type: string
+          format: uuid
+        toParticipantId:
+          type: string
+          format: uuid
+        paymentMethod:
+          type: string
+          minLength: 1
+      additionalProperties: false
+      minProperties: 1
+    TransactionUpdate:
+      anyOf:
+      - $ref: '#/components/schemas/ExpensePatch'
+      - $ref: '#/components/schemas/SettlementPatch'
+      description: 'Use the stored type. Common fields match both patch schemas. Validate the merged resource
+        against its full variant. PATCH uses JSON Merge Patch. Omitted properties remain unchanged, arrays
+        replace and null removes a key. Reject unknown fields or removal of required fields with 400.
+        Validate the final merged variant, including when changing modes. Replace ratios with amountsMinor
+        by clearing ratios with null in the same patch. Remove one item by setting its UUID key to null.
+        Transaction type and ID are immutable.
+
+
+        Send the strong transaction ETag in If-Match for edits, deletion, review and receipt image changes.
+        Missing returns 428 and stale returns 412. Refetch on 412. Compare touched paths with the original,
+        retry independent changes only if still valid and ask the user about overlapping edits. Treat
+        arrays as one field. A changed signed URL alone can change the ETag. Compare editable data before
+        retrying. Offline access is read-only.'
+    PhoneVerificationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        phoneNumber:
+          type: string
+          pattern: ^\+[1-9][0-9]{1,14}$
+      required:
+      - phoneNumber
+    PhoneVerificationChallenge:
+      type: object
+      additionalProperties: false
+      properties:
+        verificationId: &id001
+          type: string
+          format: uuid
+        expiresIn:
+          type: integer
+          const: 300
+          description: Seconds until expiry.
+        resendAfter:
+          type: integer
+          const: 60
+          description: Minimum seconds before requesting another code.
+      required:
+      - verificationId
+      - expiresIn
+      - resendAfter
+    PhoneVerificationSubmission:
+      type: object
+      additionalProperties: false
+      properties:
+        verificationId: *id001
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+      required:
+      - verificationId
+      - code
+    PhoneVerificationResult:
+      type: object
+      description: Draft response envelope. Session issuance, refresh and registration credential fields
+        remain to be specified before implementation.
+      properties:
+        outcome:
+          type: string
+          enum:
+          - signedIn
+          - registrationRequired
+          - linked
+      required:
+      - outcome
+      additionalProperties: true
