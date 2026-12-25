@@ -1,0 +1,16 @@
+{
+  "colorSpace": "sRGB",
+  "colors": {
+    "canvas": "#FDFBF6",
+    "ink": "#061D13",
+    "secondary": "#676565",
+    "action": "#016B3F",
+    "onAction": "#FFFFFF",
+    "field": "#FDFDFE",
+    "outline": "#6B7B7B",
+    "placeholder": "#7D7F81",
+    "logo": "#077246",
+    "mint": "#A0D7AB",
+    "gold": "#EF9C24"
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "fill-specializations" : [
+    {
+      "value" : {
+        "automatic-gradient" : "display-p3:0.00000,0.27059,0.16471,1.00000"
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "display-p3:0.00000,0.14118,0.09020,1.00000",
+          "display-p3:0.00000,0.08235,0.05098,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "04-Gold.svg",
+          "name" : "04-Gold",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -0.7272727272727479,
+              -40
+            ]
+          }
+        },
+        {
+          "image-name" : "03-Coins.svg",
+          "name" : "03-Coins",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -9.852272727272748,
+              -43.5
+            ]
+          }
+        },
+        {
+          "image-name" : "02-Beam.svg",
+          "name" : "02-Beam",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -0.7272727272727479,
+              -40
+            ]
+          }
+        },
+        {
+          "image-name" : "01-Banknote.svg",
+          "name" : "01-Banknote",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              -0.7272727272727479,
+              -40
+            ]
+          }
+        }
+      ],
+      "name" : "Group",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "circles" : [
+      "watchOS"
+    ],
+    "squares" : "shared"
+  }
+}

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<path fill="#FFC20A" d="M136 462C188 494 356 494 408 462V495C408 549 136 549 136 495Z M136 372C188 404 356 404 408 372V407C408 461 136 461 136 407Z"/>
+<path fill="#EC9700" d="M136 302H408V325C408 379 136 379 136 325Z"/>
+<ellipse fill="#FFC20A" cx="272" cy="304" rx="136" ry="41"/>
+</svg>
