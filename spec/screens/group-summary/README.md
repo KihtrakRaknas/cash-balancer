@@ -5,7 +5,7 @@
 Displays a single group's net balance, member breakdown, and unified activity list (both itemized receipts and simple IOU/request transactions) on the pale mint background with cream receipt cards.
 
 - **Owed to you (`01`) / You owe (`02`):** Top bar shows a pill chevron **Dashboard** back button and a **Delete group** trash icon (guarded by zero-balance check). The serrated-top receipt card shows the explicit signed net balance (`+$51.00 owed to you` or `−$5.00 you owe`) and each member's balance. The **Activity** card mixes itemized receipts (with **Unresolved / Resolved** pill and review count) and simple IOUs/requests (with a subtle decline `×` control on eligible requests).
-- **Floating Add pill (`03`):** A bottom-right emerald **+ Add** pill button stays pinned above the home indicator. Tapping it dims the background and expands into two pill choices: **Scan Receipt** and **Add Transaction**.
+- **Floating Add pill (`03`):** A bottom-right **Liquid Glass** tinted emerald **+ Add** pill stays pinned above the home indicator (native SwiftUI `glassEffect` on iOS 26+, with translucent fallback on older OS / Material 3). Tapping it softly blurs the background and expands into two frosted Liquid Glass pill choices: **Scan Receipt** and **Add Transaction**, with a translucent glass `×` close button.
 - **Add Transaction sheet (`04`):** A cream bottom sheet replacing the legacy modal with a clean **I Owe / Request** segmented toggle, integer-cent **Amount** field, **Recipient** picker (no raw phone number clutter), optional **Note**, and **Send IOU** / **Send Request** CTA.
 
 ## Actions leading here
