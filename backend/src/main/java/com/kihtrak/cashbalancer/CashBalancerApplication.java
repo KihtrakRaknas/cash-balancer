@@ -1,4 +1,4 @@
-package com.kihtrak.backend;
+package com.kihtrak.cashbalancer;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
