@@ -22,6 +22,8 @@ All paths use the `/api/v1` prefix. Every transaction belongs to exactly one gro
 
 ## Groups
 
+An archived group automatically returns to a member’s active list when their balance becomes nonzero.
+
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/groups` | Create a group |
@@ -36,7 +38,7 @@ All paths use the `/api/v1` prefix. Every transaction belongs to exactly one gro
 | DELETE | `/groups/{groupId}/members/{participantId}` | Remove only a zero-balance placeholder’s group membership |
 | DELETE | `/groups/{groupId}/members/me` | Leave only if your balance is zero. The group is deleted when the last person leaves. |
 | PUT | `/groups/{groupId}/members/me/archive` | Archive the group for me only if my balance is zero |
-| DELETE | `/groups/{groupId}/members/me/archive` | Unarchive the group for me only if my balance is zero |
+| DELETE | `/groups/{groupId}/members/me/archive` | Unarchive the group for me |
 | GET | `/groups/{groupId}/balances` | Get member balances |
 
 ## Group invitations
