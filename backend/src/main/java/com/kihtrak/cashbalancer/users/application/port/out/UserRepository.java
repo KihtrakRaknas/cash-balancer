@@ -4,6 +4,7 @@ import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordExce
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.users.domain.UserProfile;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -12,25 +13,12 @@ import java.util.UUID;
 public interface UserRepository {
 
 	/**
-	 * Stored account details.
-	 *
-	 * @param userId permanent account ID
-	 * @param name display name
-	 * @param username unique username
-	 * @param notificationsEnabled whether the account allows push notifications
-	 * @param verifiedPhone optional verified phone number
-	 * @param imageKey optional profile image storage key
-	 */
-	record Profile(UUID userId, String name, String username, boolean notificationsEnabled,
-			Optional<String> verifiedPhone, Optional<String> imageKey) {}
-
-	/**
 	 * A profile and its revision read together.
 	 *
 	 * @param profile stored account data
 	 * @param revision version to supply when updating the profile
 	 */
-	record VersionedProfile(Profile profile, long revision) {}
+	record VersionedProfile(UserProfile profile, long revision) {}
 
 	/**
 	 * Looks up an account by its permanent ID.
@@ -66,7 +54,7 @@ public interface UserRepository {
 	 * @throws DuplicateRecordException if the ID, username or verified phone is taken
 	 * @throws WriteFailureException if the repository cannot commit the profile
 	 */
-	void createUser(Profile profile) throws DuplicateRecordException, WriteFailureException;
+	void createUser(UserProfile profile) throws DuplicateRecordException, WriteFailureException;
 
 	/**
 	 * Atomically replaces the profile and advances its revision if the stored revision matches.
@@ -77,7 +65,7 @@ public interface UserRepository {
 	 * @throws DuplicateRecordException if another account owns the username or verified phone
 	 * @throws WriteFailureException if the repository cannot commit the update
 	 */
-	void updateUser(Profile profile, long expectedRevision)
+	void updateUser(UserProfile profile, long expectedRevision)
 			throws StaleRevisionException, DuplicateRecordException, WriteFailureException;
 
 	/**
