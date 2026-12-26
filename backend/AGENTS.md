@@ -3,3 +3,7 @@
 [OpenAPI](../api-spec/openapi.yaml) is the source of truth for the HTTP API. If code, tests or other documentation disagree, follow the spec.
 
 Obtain explicit human approval before editing the OpenAPI spec. After an approved change, regenerate the HTTP interfaces and DTOs and align the implementation and tests.
+
+## Code style
+
+All interfaces and public methods require JavaDoc describing their purpose and behavior. Include `@param` for each parameter and type parameter, and `@return` describing the return type and value for every non-void method.
