@@ -1,0 +1,1124 @@
+package com.cashbalancer.app.state
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.cashbalancer.app.data.CashBalancerApi
+import com.cashbalancer.app.data.MockCashBalancerApi
+import com.cashbalancer.app.data.OnDeviceReceiptSamples
+import com.cashbalancer.app.data.ScannedReceiptSample
+import com.cashbalancer.app.data.generateClientUuid
+import com.cashbalancer.app.data.normalizePhoneE164
+import com.cashbalancer.app.math.AllocationEngine
+import com.cashbalancer.app.model.ActivityRecord
+import com.cashbalancer.app.model.Adjustments
+import com.cashbalancer.app.model.ExpenseItem
+import com.cashbalancer.app.model.FullBillMode
+import com.cashbalancer.app.model.Group
+import com.cashbalancer.app.model.GroupArtworkPreset
+import com.cashbalancer.app.model.GroupInvitation
+import com.cashbalancer.app.model.Invitation
+import com.cashbalancer.app.model.ItemizationMode
+import com.cashbalancer.app.model.OnboardingStep
+import com.cashbalancer.app.model.Participant
+import com.cashbalancer.app.model.PaymentObligation
+import com.cashbalancer.app.model.PhoneVerificationChallenge
+import com.cashbalancer.app.model.PhoneVerificationResult
+import com.cashbalancer.app.model.Profile
+import com.cashbalancer.app.model.ReceiptDraft
+import com.cashbalancer.app.model.Screen
+import com.cashbalancer.app.model.Split
+import com.cashbalancer.app.model.SplitTab
+import com.cashbalancer.app.model.Transaction
+import com.cashbalancer.app.model.VerificationOutcome
+
+data class SettleUpPrefill(
+    val groupId: String,
+    val fromParticipantId: String,
+    val toParticipantId: String,
+    val amountMinor: Long,
+)
+
+class AppStateHolder(
+    private val api: CashBalancerApi = MockCashBalancerApi(),
+) {
+    var currentScreen: Screen by mutableStateOf(Screen.Onboarding(OnboardingStep.WELCOME))
+        private set
+
+    private val backStack = mutableStateListOf<Screen>()
+
+    // Trigger counter incremented on any repository mutation so Compose observes fresh projections
+    var revision by mutableStateOf(0)
+        private set
+
+    private fun bump() {
+        revision++
+    }
+
+    // Active verification challenge during Welcome -> Verify or Settings -> Link Phone
+    var activeChallenge by mutableStateOf<PhoneVerificationChallenge?>(null)
+    var pendingVerifiedPhoneForRegistration by mutableStateOf<String?>(null)
+    var onboardingTearCounter by mutableStateOf(0)
+
+    // Dashboard archive filter
+    var showArchivedOnDashboard by mutableStateOf(false)
+
+    // Camera sample selector index
+    var selectedSampleIndex by mutableStateOf(0)
+
+    // 3-step receipt flow state
+    var receiptDraft by mutableStateOf<ReceiptDraft?>(null)
+    var lastSavedReceiptContext by mutableStateOf<Pair<String, String>?>(null) // groupId to txId
+    var shouldAnimateCheckmark by mutableStateOf(false)
+
+    // Modals & bottom sheets
+    var showCreateGroupModal by mutableStateOf(false)
+    var showAddMenuForGroupId by mutableStateOf<String?>(null)
+    var showAddExpenseForGroupId by mutableStateOf<String?>(null)
+    var addExpenseInitialTab by mutableStateOf(SplitTab.FULL_BILL)
+    var showSettleUpForGroupId by mutableStateOf<String?>(null)
+    var settleUpPrefill by mutableStateOf<SettleUpPrefill?>(null)
+    var showShareSheetContext by mutableStateOf<Pair<String, String>?>(null) // groupId to txId
+    var showInvitationSheet by mutableStateOf<Invitation?>(null)
+    var editingDraftItem by mutableStateOf<ExpenseItem?>(null)
+    var showEditParticipantsSheet by mutableStateOf(false)
+    var showEditProfileSheet by mutableStateOf(false)
+    var showLinkPhoneSheet by mutableStateOf(false)
+    var showReceiptImagePreviewForTitle by mutableStateOf<String?>(null)
+    var showDeleteAccountConfirm by mutableStateOf(false)
+    var showGroupActivitySheetForId by mutableStateOf<String?>(null)
+    var assignItemContext by mutableStateOf<Triple<String, String, String>?>(null) // groupId, txId, itemId
+
+    // Feedback banners/dialogs
+    var alertTitle by mutableStateOf("Unable to complete")
+    var alertMessage by mutableStateOf<String?>(null)
+    var toastMessage by mutableStateOf<String?>(null)
+
+    val profile: Profile?
+        get() {
+            revision
+            return api.getMyProfile()
+        }
+
+    val currentUserId: String
+        get() = api.currentUserId ?: ""
+
+    fun activeGroups(): List<Group> {
+        revision
+        return api.listGroups(archived = false)
+    }
+
+    fun archivedGroups(): List<Group> {
+        revision
+        return api.listGroups(archived = true)
+    }
+
+    fun pendingInvitations(): List<GroupInvitation> {
+        revision
+        return api.listMyInvitations()
+    }
+
+    fun groupById(groupId: String): Group? {
+        revision
+        return api.getGroup(groupId)
+    }
+
+    fun transactionsForGroup(groupId: String): List<Transaction> {
+        revision
+        return api.listTransactions(groupId)
+    }
+
+    fun transactionById(groupId: String, transactionId: String): Transaction? {
+        revision
+        return api.getTransaction(groupId, transactionId)
+    }
+
+    fun activityForGroup(groupId: String): List<ActivityRecord> {
+        revision
+        return api.listGroupActivity(groupId)
+    }
+
+    fun newClientId(): String = generateClientUuid()
+
+    fun exchangeRate(from: String, to: String): Double {
+        if (from.equals(to, ignoreCase = true)) return 1.0
+        return api.getExchangeRate(from, to).getOrNull()?.rate ?: 1.0
+    }
+
+    fun activeInvitationForParticipant(groupId: String, participantId: String): Invitation? {
+        revision
+        return api.getActiveInvitationForParticipant(groupId, participantId)
+    }
+
+    fun directoryContacts(): List<Participant> {
+        revision
+        return api.directoryContactsForPicker()
+    }
+
+    /**
+     * Overall balance summary across active groups sharing the primary currency (or converted to USD).
+     */
+    fun overallBalanceSummary(): Triple<Long, Long, String> {
+        revision
+        val groups = activeGroups()
+        val primaryCurrency = groups.firstOrNull()?.currency ?: "USD"
+        var owedToMe = 0L
+        var iOwe = 0L
+        for (g in groups) {
+            val balInPrimary = if (g.currency == primaryCurrency) {
+                g.myBalanceMinor
+            } else {
+                val rate = api.getExchangeRate(g.currency, primaryCurrency).getOrNull()?.rate ?: 1.0
+                kotlin.math.round(g.myBalanceMinor * rate).toLong()
+            }
+            if (balInPrimary > 0L) owedToMe += balInPrimary
+            else if (balInPrimary < 0L) iOwe += -balInPrimary
+        }
+        return Triple(owedToMe, iOwe, primaryCurrency)
+    }
+
+    /**
+     * Unresolved allocated receipts across all active groups (`Needs Attention`).
+     */
+    fun needsAttentionExpenses(): List<Pair<Group, Transaction.Expense>> {
+        revision
+        return activeGroups().flatMap { g ->
+            api.listTransactions(g.groupId, resolved = false)
+                .filterIsInstance<Transaction.Expense>()
+                .map { g to it }
+        }.sortedByDescending { it.second.sortOrder }
+    }
+
+    /**
+     * Chronological feed of transactions across all active groups (`Recent Activity`).
+     */
+    fun recentActivityTransactions(): List<Pair<Group, Transaction>> {
+        revision
+        return api.listAllVisibleTransactions()
+    }
+
+    // --- Navigation ---
+
+    fun backLabelFor(currentFallback: String = "Dashboard", avoidTitle: String? = null): String {
+        val prev = backStack.lastOrNull() ?: return currentFallback
+        return when (prev) {
+            Screen.Dashboard -> "Dashboard"
+            Screen.ActivityFeed -> "Activity"
+            is Screen.GroupSummary -> {
+                val name = groupById(prev.groupId)?.name ?: "Group"
+                if (avoidTitle != null && name.equals(avoidTitle, ignoreCase = true)) "Group" else name
+            }
+            is Screen.GroupSettings -> "Settings"
+            else -> currentFallback
+        }
+    }
+
+    fun navigateTo(screen: Screen, pushBackStack: Boolean = true) {
+        if (pushBackStack) {
+            backStack.add(currentScreen)
+        }
+        currentScreen = screen
+    }
+
+    fun popBack() {
+        if (backStack.isNotEmpty()) {
+            currentScreen = backStack.removeAt(backStack.lastIndex)
+        } else {
+            currentScreen = if (api.currentUserId != null) Screen.Dashboard else Screen.Onboarding()
+        }
+    }
+
+    fun resetTo(screen: Screen) {
+        backStack.clear()
+        currentScreen = screen
+    }
+
+    fun showToast(message: String) {
+        toastMessage = message
+    }
+
+    fun clearToast() {
+        toastMessage = null
+    }
+
+    fun showAlert(title: String, message: String) {
+        alertTitle = title
+        alertMessage = message
+    }
+
+    // --- Onboarding Actions ---
+
+    fun requestOnboardingCode(countryCode: String, rawPhone: String): String? {
+        val e164 = normalizePhoneE164(countryCode, rawPhone)
+        val challenge = api.startPhoneVerification(e164).getOrElse { return it.message }
+        activeChallenge = challenge
+        val formattedDisplay = "$countryCode ${rawPhone.trim()}"
+        currentScreen = Screen.Onboarding(
+            step = OnboardingStep.VERIFY_PHONE,
+            previousStep = OnboardingStep.WELCOME,
+            phoneDisplay = formattedDisplay,
+            phoneE164 = e164,
+        )
+        return null
+    }
+
+    fun resendOnboardingCode(phoneE164: String): Result<PhoneVerificationChallenge> =
+        api.startPhoneVerification(phoneE164).onSuccess {
+            activeChallenge = it
+        }
+
+    fun startLinkPhone(rawPhone: String): Result<PhoneVerificationChallenge> {
+        val trimmed = rawPhone.trim()
+        val normalized = if (trimmed.startsWith("+")) {
+            "+" + trimmed.filter { it.isDigit() }
+        } else {
+            normalizePhoneE164("+1", trimmed)
+        }
+        return api.startPhoneVerification(normalized)
+    }
+
+    fun confirmLinkPhone(verificationId: String, code: String): Result<PhoneVerificationResult> =
+        api.confirmPhoneVerification(verificationId, code).onSuccess {
+            bump()
+        }
+
+    fun skipPhoneSetupOnWelcome() {
+        pendingVerifiedPhoneForRegistration = null
+        currentScreen = Screen.Onboarding(
+            step = OnboardingStep.REGISTRATION,
+            previousStep = OnboardingStep.WELCOME,
+        )
+    }
+
+    fun tearBackToWelcome() {
+        activeChallenge = null
+        pendingVerifiedPhoneForRegistration = null
+        onboardingTearCounter++
+        currentScreen = Screen.Onboarding(step = OnboardingStep.WELCOME, previousStep = null)
+    }
+
+    fun submitOnboardingCode(code: String): String? {
+        val challenge = activeChallenge ?: return "Request a verification code first."
+        val res = api.confirmPhoneVerification(challenge.verificationId, code).getOrElse { return it.message }
+        bump()
+        when (res.outcome) {
+            VerificationOutcome.SIGNED_IN -> {
+                resetTo(Screen.Dashboard)
+            }
+            VerificationOutcome.REGISTRATION_REQUIRED -> {
+                pendingVerifiedPhoneForRegistration = challenge.phoneNumber
+                val cur = currentScreen as? Screen.Onboarding
+                currentScreen = Screen.Onboarding(
+                    step = OnboardingStep.REGISTRATION,
+                    previousStep = OnboardingStep.VERIFY_PHONE,
+                    phoneDisplay = cur?.phoneDisplay.orEmpty(),
+                    phoneE164 = challenge.phoneNumber,
+                )
+            }
+            VerificationOutcome.LINKED -> {
+                resetTo(Screen.Dashboard)
+            }
+        }
+        return null
+    }
+
+    fun completeRegistration(name: String, username: String, hasPhoto: Boolean, avatarColorIndex: Int): String? {
+        api.registerUser(
+            name = name,
+            username = username,
+            verifiedPhoneE164 = pendingVerifiedPhoneForRegistration,
+            hasPhoto = hasPhoto,
+            avatarColorIndex = avatarColorIndex,
+        ).getOrElse { return it.message }
+        pendingVerifiedPhoneForRegistration = null
+        activeChallenge = null
+        bump()
+        resetTo(Screen.Dashboard)
+        return null
+    }
+
+    // --- Invitations & Groups ---
+
+    fun acceptGroupInvitation(invitation: GroupInvitation) {
+        api.acceptInvitation(invitation.invitationId)
+            .onSuccess { joined ->
+                bump()
+                showToast("Joined ${joined.name}")
+                if (invitation.transactionId != null) {
+                    navigateTo(Screen.TransactionDetail(joined.groupId, invitation.transactionId))
+                }
+            }
+            .onFailure { showAlert("Could not join group", it.message ?: "Invitation error") }
+    }
+
+    fun rejectGroupInvitation(invitation: GroupInvitation) {
+        api.rejectInvitation(invitation.invitationId)
+            .onSuccess {
+                bump()
+                showToast("Invitation dismissed")
+            }
+    }
+
+    fun createNewGroup(
+        name: String,
+        currency: String,
+        selectedParticipants: List<Participant>,
+        artwork: GroupArtworkPreset = GroupArtworkPreset.HOME_ROOMMATES,
+    ) {
+        api.createGroup(
+            name = name,
+            currency = currency,
+            initialPlaceholdersOrContacts = selectedParticipants,
+            artwork = artwork,
+        ).onSuccess { group ->
+            showCreateGroupModal = false
+            bump()
+            showToast("Created ${group.name}")
+            navigateTo(Screen.GroupSummary(group.groupId))
+        }.onFailure {
+            showAlert("Could not create group", it.message ?: "Validation failed")
+        }
+    }
+
+    fun updateGroupDetails(
+        groupId: String,
+        name: String,
+        description: String,
+        artwork: GroupArtworkPreset?,
+    ) {
+        api.updateGroup(
+            groupId = groupId,
+            name = name,
+            description = description,
+            clearDescription = description.isBlank(),
+            artwork = artwork,
+        ).onSuccess {
+            bump()
+            showToast("Saved changes")
+            popBack()
+        }.onFailure {
+            showAlert("Could not update group", it.message ?: "Error")
+        }
+    }
+
+    fun toggleSimplifyPayments(groupId: String) {
+        val g = groupById(groupId) ?: return
+        api.updateGroup(groupId = groupId, simplifyPayments = !g.settings.simplifyPayments)
+            .onSuccess { bump() }
+            .onFailure { showAlert("Cannot change setting", it.message ?: "Conflict") }
+    }
+
+    fun toggleArchiveGroup(groupId: String) {
+        val g = groupById(groupId) ?: return
+        val targetArchive = !g.archived
+        api.setGroupArchived(groupId, targetArchive)
+            .onSuccess {
+                bump()
+                showToast(if (targetArchive) "Archived ${g.name}" else "Unarchived ${g.name}")
+                if (targetArchive) resetTo(Screen.Dashboard)
+            }
+            .onFailure { showAlert("Cannot archive group", it.message ?: "Settle balances first.") }
+    }
+
+    fun leaveGroup(groupId: String) {
+        val g = groupById(groupId) ?: return
+        api.leaveGroup(groupId)
+            .onSuccess {
+                bump()
+                showToast("Left ${g.name}")
+                resetTo(Screen.Dashboard)
+            }
+            .onFailure { showAlert("Cannot leave group", it.message ?: "Balances must be settled first.") }
+    }
+
+    fun addMemberAndOptionalInvite(
+        groupId: String,
+        name: String,
+        phoneOrUsername: String = "",
+    ) {
+        api.addPlaceholder(groupId, name)
+            .onSuccess { placeholder ->
+                val target = phoneOrUsername.trim()
+                val phone = target.takeIf { it.startsWith("+") }
+                val uname = target.takeIf { it.isNotEmpty() && !it.startsWith("+") }?.removePrefix("@")
+                val inv = api.issueInvitation(
+                    groupId = groupId,
+                    participantId = placeholder.participantId,
+                    phoneNumber = phone,
+                    username = uname,
+                ).getOrNull()
+                bump()
+                if (inv != null) {
+                    showInvitationSheet = inv
+                } else {
+                    showToast("Added ${placeholder.name}")
+                }
+            }
+            .onFailure { showAlert("Could not add member", it.message ?: "Error") }
+    }
+
+    fun renamePlaceholderMember(groupId: String, participantId: String, newName: String) {
+        api.renamePlaceholder(groupId, participantId, newName)
+            .onSuccess {
+                bump()
+                showToast("Renamed to ${it.name}")
+            }
+            .onFailure { showAlert("Cannot rename", it.message ?: "Error") }
+    }
+
+    fun removePlaceholderMember(groupId: String, participantId: String) {
+        api.removePlaceholder(groupId, participantId)
+            .onSuccess {
+                bump()
+                showToast("Removed member")
+            }
+            .onFailure { showAlert("Cannot remove member", it.message ?: "Balances must be zero.") }
+    }
+
+    fun openPlaceholderInviteLink(groupId: String, participantId: String, transactionId: String? = null) {
+        api.issueInvitation(groupId, participantId, transactionId = transactionId)
+            .onSuccess { inv ->
+                bump()
+                showInvitationSheet = inv
+            }
+            .onFailure { showAlert("Could not create link", it.message ?: "Error") }
+    }
+
+    fun revokeInvitation(groupId: String, participantId: String) {
+        api.revokeInvitation(groupId, participantId)
+            .onSuccess {
+                bump()
+                showInvitationSheet = null
+                showToast("Invite link revoked")
+            }
+            .onFailure { showAlert("Could not revoke link", it.message ?: "Error") }
+    }
+
+    // --- Expense & Settlement Sheets ---
+
+    fun openAddExpenseSheet(groupId: String, initialTab: SplitTab = SplitTab.FULL_BILL) {
+        addExpenseInitialTab = initialTab
+        showAddExpenseForGroupId = groupId
+    }
+
+    fun openSettleUpSheet(groupId: String, prefill: SettleUpPrefill? = null) {
+        val resolvedPrefill = prefill ?: run {
+            val g = groupById(groupId)
+            val uid = currentUserId
+            val myFirstObligation = g?.paymentObligations?.firstOrNull {
+                it.fromParticipantId == uid || it.toParticipantId == uid
+            } ?: g?.paymentObligations?.firstOrNull()
+            myFirstObligation?.let {
+                SettleUpPrefill(
+                    groupId = groupId,
+                    fromParticipantId = it.fromParticipantId,
+                    toParticipantId = it.toParticipantId,
+                    amountMinor = it.amountMinor,
+                )
+            }
+        }
+        settleUpPrefill = resolvedPrefill
+        showSettleUpForGroupId = groupId
+    }
+
+    fun openSettleUpFromObligation(groupId: String, obligation: PaymentObligation) {
+        openSettleUpSheet(
+            groupId = groupId,
+            prefill = SettleUpPrefill(
+                groupId = groupId,
+                fromParticipantId = obligation.fromParticipantId,
+                toParticipantId = obligation.toParticipantId,
+                amountMinor = obligation.amountMinor,
+            ),
+        )
+    }
+
+    fun submitSimpleExpense(
+        groupId: String,
+        title: String,
+        totalMinor: Long,
+        payerId: String,
+        participantIds: List<String>,
+        split: Split,
+        originalCurrency: String? = null,
+        originalTotalMinor: Long? = null,
+    ) {
+        api.createExpense(
+            groupId = groupId,
+            title = title,
+            totalMinor = totalMinor,
+            originalCurrency = originalCurrency,
+            originalTotalMinor = originalTotalMinor,
+            payers = mapOf(payerId to totalMinor),
+            participantIds = participantIds,
+            itemizationMode = ItemizationMode.NONE,
+            split = split,
+        ).onSuccess {
+            showAddExpenseForGroupId = null
+            bump()
+            showToast("Added ${it.title}")
+        }.onFailure {
+            showAlert("Could not save expense", it.message ?: "Validation error")
+        }
+    }
+
+    fun submitManualAllocatedExpense(
+        groupId: String,
+        title: String,
+        totalMinor: Long,
+        payerId: String,
+        participantIds: List<String>,
+        items: List<ExpenseItem>,
+        adjustments: Adjustments,
+        originalCurrency: String? = null,
+        originalTotalMinor: Long? = null,
+    ) {
+        api.createExpense(
+            groupId = groupId,
+            title = title,
+            totalMinor = totalMinor,
+            originalCurrency = originalCurrency,
+            originalTotalMinor = originalTotalMinor,
+            payers = mapOf(payerId to totalMinor),
+            participantIds = participantIds,
+            itemizationMode = ItemizationMode.ALLOCATED,
+            items = items,
+            adjustments = adjustments,
+            hasReceiptImage = false,
+        ).onSuccess {
+            showAddExpenseForGroupId = null
+            bump()
+            showToast("Added ${it.title}")
+        }.onFailure {
+            showAlert("Could not save itemized expense", it.message ?: "Validation error")
+        }
+    }
+
+    fun submitSettlement(
+        groupId: String,
+        fromParticipantId: String,
+        toParticipantId: String,
+        totalMinor: Long,
+        paymentMethod: String,
+        originalCurrency: String? = null,
+        originalTotalMinor: Long? = null,
+    ) {
+        api.createSettlement(
+            groupId = groupId,
+            fromParticipantId = fromParticipantId,
+            toParticipantId = toParticipantId,
+            totalMinor = totalMinor,
+            paymentMethod = paymentMethod,
+            originalCurrency = originalCurrency,
+            originalTotalMinor = originalTotalMinor,
+        ).onSuccess {
+            showSettleUpForGroupId = null
+            settleUpPrefill = null
+            bump()
+            showToast("Payment recorded")
+        }.onFailure {
+            showAlert("Could not record payment", it.message ?: "Validation error")
+        }
+    }
+
+    // --- Receipt Capture & 3-Step Flow ---
+
+    fun currentScannerSample(): ScannedReceiptSample =
+        OnDeviceReceiptSamples.samples[selectedSampleIndex.mod(OnDeviceReceiptSamples.samples.size)]
+
+    fun cycleScannerSample() {
+        selectedSampleIndex = (selectedSampleIndex + 1) % OnDeviceReceiptSamples.samples.size
+    }
+
+    fun startScannedReceiptDraft(preselectedGroupId: String?, manualBlank: Boolean = false) {
+        val uid = currentUserId
+        val meProfile = profile
+        val meParticipant = Participant(
+            participantId = uid,
+            name = meProfile?.name ?: "You",
+            placeholder = false,
+            active = true,
+            hasPhoto = meProfile?.hasPhoto ?: false,
+            avatarColorIndex = meProfile?.avatarColorIndex ?: 0,
+        )
+        val existingGroups = activeGroups()
+        val boundGroup = preselectedGroupId?.let { groupById(it) } ?: existingGroups.firstOrNull()
+        val sample = currentScannerSample()
+
+        val items = if (manualBlank) {
+            listOf(
+                ExpenseItem(
+                    itemId = generateClientUuid(),
+                    title = "Item 1",
+                    amountMinor = 1500L,
+                )
+            )
+        } else {
+            sample.items.map { it.copy(itemId = generateClientUuid(), ratios = emptyMap()) }
+        }
+
+        val initialParticipants = boundGroup?.activeMemberIds ?: listOf(uid)
+        val title = if (manualBlank) "Receipt" else sample.merchantTitle
+
+        receiptDraft = ReceiptDraft(
+            groupId = boundGroup?.groupId.orEmpty(),
+            newGroupName = title,
+            newGroupCurrency = boundGroup?.currency ?: "USD",
+            newGroupPeople = listOf(meParticipant),
+            title = title,
+            occurredAt = "Today",
+            currency = boundGroup?.currency ?: "USD",
+            payerId = uid,
+            participantIds = initialParticipants,
+            items = items,
+            taxMinor = if (manualBlank) 0L else sample.taxMinor,
+            tipMinor = if (manualBlank) 0L else sample.tipMinor,
+            hasReceiptImage = !manualBlank,
+        )
+        navigateTo(Screen.ReceiptExtractionReview, pushBackStack = false)
+    }
+
+    fun openExpenseInReceiptEditor(groupId: String, expense: Transaction.Expense) {
+        val group = groupById(groupId) ?: return
+        val splitTab = if (expense.itemizationMode == ItemizationMode.ALLOCATED) SplitTab.BY_ITEM else SplitTab.FULL_BILL
+        val fullMode = when (val s = expense.split) {
+            is Split.Amounts -> FullBillMode.AMOUNT
+            is Split.Ratios -> {
+                val distinctPositive = s.ratios.values.filter { it > 0L }.distinct()
+                if (distinctPositive.size <= 1 && s.ratios.keys.containsAll(expense.participantIds)) FullBillMode.EVEN
+                else FullBillMode.RATIO
+            }
+            null -> FullBillMode.EVEN
+        }
+        val ratios = (expense.split as? Split.Ratios)?.ratios ?: expense.participantIds.associateWith { 1L }
+        val amounts = (expense.split as? Split.Amounts)?.amountsMinor
+            ?: expense.shares.associate { it.participantId to it.amountMinor }
+
+        val rate = if (expense.originalCurrency != null && expense.originalTotalMinor != null && expense.originalTotalMinor > 0L) {
+            expense.totalMinor.toDouble() / expense.originalTotalMinor.toDouble()
+        } else 1.0
+
+        receiptDraft = ReceiptDraft(
+            existingTransactionId = expense.transactionId,
+            existingEtag = expense.etag,
+            groupId = group.groupId,
+            newGroupName = group.name,
+            newGroupCurrency = group.currency,
+            title = expense.title,
+            occurredAt = expense.occurredAt,
+            currency = group.currency,
+            originalCurrency = expense.originalCurrency,
+            exchangeRate = rate,
+            payerId = expense.primaryPayerId,
+            participantIds = expense.participantIds,
+            items = expense.items.ifEmpty {
+                listOf(ExpenseItem(itemId = generateClientUuid(), title = expense.title, amountMinor = expense.totalMinor))
+            },
+            taxMinor = expense.adjustments.taxMinor,
+            tipMinor = expense.adjustments.tipMinor,
+            discountMinor = expense.adjustments.discountMinor,
+            splitTab = splitTab,
+            fullBillMode = fullMode,
+            ratioWeights = ratios,
+            customAmountsMinor = amounts,
+            hasReceiptImage = expense.hasReceiptImage,
+        )
+        shouldAnimateCheckmark = false
+        navigateTo(Screen.ReceiptAssign)
+    }
+
+    fun addDraftItem(title: String, amountMinor: Long) {
+        val d = receiptDraft ?: return
+        val newItem = ExpenseItem(
+            itemId = generateClientUuid(),
+            title = title.trim().ifEmpty { "Item ${d.items.size + 1}" },
+            amountMinor = amountMinor.coerceAtLeast(0L),
+        )
+        receiptDraft = d.copy(items = d.items + newItem)
+    }
+
+    fun updateDraftItem(updated: ExpenseItem) {
+        val d = receiptDraft ?: return
+        receiptDraft = d.copy(items = d.items.map { if (it.itemId == updated.itemId) updated else it })
+    }
+
+    fun deleteDraftItem(itemId: String) {
+        val d = receiptDraft ?: return
+        if (d.items.size <= 1) {
+            showToast("A receipt needs at least one item")
+            return
+        }
+        receiptDraft = d.copy(items = d.items.filterNot { it.itemId == itemId })
+    }
+
+    fun unrollDraftItem(item: ExpenseItem) {
+        val d = receiptDraft ?: return
+        val qty = item.quantity.coerceAtLeast(2)
+        val base = item.amountMinor / qty
+        val rem = (item.amountMinor - base * qty).toInt()
+        val splitItems = (0 until qty).map { idx ->
+            ExpenseItem(
+                itemId = generateClientUuid(),
+                title = "${item.title} (${idx + 1}/$qty)",
+                amountMinor = base + if (idx < rem) 1L else 0L,
+            )
+        }
+        receiptDraft = d.copy(
+            items = d.items.flatMap { if (it.itemId == item.itemId) splitItems else listOf(it) }
+        )
+        editingDraftItem = null
+        showToast("Split into $qty separate items")
+    }
+
+    fun toggleDraftItemAssignee(itemId: String, participantId: String) {
+        val d = receiptDraft ?: return
+        receiptDraft = d.copy(
+            items = d.items.map { item ->
+                if (item.itemId != itemId) item
+                else {
+                    val nextRatios = if (participantId in item.ratios) {
+                        item.ratios - participantId
+                    } else {
+                        item.ratios + (participantId to 1L)
+                    }
+                    item.copy(ratios = nextRatios)
+                }
+            }
+        )
+    }
+
+    fun setDraftSplitTab(tab: SplitTab) {
+        val d = receiptDraft ?: return
+        val defaultWeights = d.participantIds.associateWith { d.ratioWeights[it] ?: 1L }
+        val evenShares = AllocationEngine.splitEqually(d.totalInGroupCurrencyMinor, d.participantIds)
+        val currentCustomSum = d.customAmountsMinor.values.sum()
+        receiptDraft = d.copy(
+            splitTab = tab,
+            ratioWeights = defaultWeights,
+            customAmountsMinor = if (d.customAmountsMinor.isEmpty() || currentCustomSum != d.totalInGroupCurrencyMinor) {
+                evenShares
+            } else d.customAmountsMinor,
+        )
+    }
+
+    fun setDraftFullBillMode(mode: FullBillMode) {
+        val d = receiptDraft ?: return
+        val evenShares = AllocationEngine.splitEqually(d.totalInGroupCurrencyMinor, d.participantIds)
+        receiptDraft = d.copy(
+            fullBillMode = mode,
+            customAmountsMinor = if (mode == FullBillMode.AMOUNT && d.customAmountsMinor.values.sum() != d.totalInGroupCurrencyMinor) {
+                evenShares
+            } else d.customAmountsMinor,
+        )
+    }
+
+    fun adjustDraftRatio(participantId: String, delta: Long) {
+        val d = receiptDraft ?: return
+        val cur = d.ratioWeights[participantId] ?: 1L
+        val next = (cur + delta).coerceIn(0L, 99L)
+        receiptDraft = d.copy(ratioWeights = d.ratioWeights + (participantId to next))
+    }
+
+    fun updateDraftCustomAmount(participantId: String, amountMinor: Long) {
+        val d = receiptDraft ?: return
+        receiptDraft = d.copy(
+            customAmountsMinor = d.customAmountsMinor + (participantId to amountMinor.coerceAtLeast(0L))
+        )
+    }
+
+    fun setDraftOriginalCurrency(newOrigCurrency: String?) {
+        val d = receiptDraft ?: return
+        if (newOrigCurrency == null || newOrigCurrency == d.currency) {
+            receiptDraft = d.copy(originalCurrency = null, exchangeRate = 1.0)
+        } else {
+            val rate = api.getExchangeRate(newOrigCurrency, d.currency).getOrNull()?.rate ?: 1.0
+            receiptDraft = d.copy(originalCurrency = newOrigCurrency, exchangeRate = rate)
+        }
+    }
+
+    fun saveReceiptDraft() {
+        val d = receiptDraft ?: return
+        val isEditingExisting = d.existingTransactionId != null
+        commitReceiptDraft(d)
+            .onSuccess { (group, savedExpense) ->
+                bump()
+                lastSavedReceiptContext = group.groupId to savedExpense.transactionId
+                if (isEditingExisting) {
+                    receiptDraft = null
+                    showToast("Updated ${savedExpense.title}")
+                    popBack()
+                } else {
+                    shouldAnimateCheckmark = true
+                    navigateTo(Screen.ReceiptConfirmation, pushBackStack = false)
+                }
+            }
+            .onFailure {
+                showAlert("Could not save receipt", it.message ?: "Check fields and try again.")
+            }
+    }
+
+    /**
+     * Multi-step client orchestration for saving a 3-step receipt draft via standard API calls.
+     */
+    private fun commitReceiptDraft(draft: ReceiptDraft): Result<Pair<Group, Transaction.Expense>> {
+        val uid = currentUserId.ifBlank {
+            return Result.failure(com.cashbalancer.app.model.ApiError(401, "UNAUTHENTICATED", "Not signed in."))
+        }
+
+        // 1. Resolve or create target group
+        val targetGroup: Group = if (draft.groupId.isNotBlank()) {
+            api.getGroup(draft.groupId)
+                ?: return Result.failure(com.cashbalancer.app.model.ApiError(404, "NOT_FOUND", "Selected group not found."))
+        } else {
+            api.createGroup(
+                name = draft.newGroupName.trim().ifEmpty { draft.title },
+                currency = draft.newGroupCurrency,
+                initialPlaceholdersOrContacts = draft.newGroupPeople,
+                artwork = GroupArtworkPreset.CITY_DINING,
+            ).getOrElse { return Result.failure(it) }
+        }
+
+        val resolvedParticipantIds = if (draft.groupId.isNotBlank()) {
+            draft.participantIds.filter { pid -> targetGroup.activeMembers.any { it.participantId == pid } }
+                .ifEmpty { listOf(uid) }
+        } else {
+            targetGroup.activeMemberIds
+        }
+
+        val idRemap: Map<String, String> = if (draft.groupId.isNotBlank()) {
+            emptyMap()
+        } else {
+            val draftPeopleById = draft.newGroupPeople.associateBy { it.participantId }
+            buildMap {
+                put(uid, uid)
+                for ((tempId, tempPerson) in draftPeopleById) {
+                    val created = targetGroup.activeMembers.firstOrNull {
+                        it.participantId != uid && it.name.equals(tempPerson.name, ignoreCase = true)
+                    }
+                    if (created != null) put(tempId, created.participantId)
+                }
+            }
+        }
+
+        fun remapId(id: String): String = idRemap[id] ?: id
+
+        val finalPayerId = remapId(draft.payerId).let { pid ->
+            if (targetGroup.activeMemberIds.contains(pid)) pid else uid
+        }
+        val totalMinor = draft.totalInGroupCurrencyMinor
+        val mode = if (draft.splitTab == SplitTab.BY_ITEM) ItemizationMode.ALLOCATED else ItemizationMode.INFORMATIONAL
+
+        val remappedItems = draft.items.map { item ->
+            item.copy(
+                ratios = if (mode == ItemizationMode.ALLOCATED) {
+                    item.ratios.entries
+                        .map { remapId(it.key) to it.value }
+                        .filter { it.first in resolvedParticipantIds && it.second > 0L }
+                        .toMap()
+                } else emptyMap()
+            )
+        }
+
+        val topSplit: Split? = if (mode == ItemizationMode.INFORMATIONAL) {
+            when (draft.fullBillMode) {
+                FullBillMode.EVEN ->
+                    Split.Ratios(resolvedParticipantIds.associateWith { 1L })
+                FullBillMode.RATIO -> {
+                    val weights = resolvedParticipantIds.associateWith { pid ->
+                        val origKey = idRemap.entries.firstOrNull { it.value == pid }?.key ?: pid
+                        (draft.ratioWeights[pid] ?: draft.ratioWeights[origKey] ?: 1L).coerceAtLeast(0L)
+                    }.filterValues { it > 0L }
+                    if (weights.isEmpty()) {
+                        return Result.failure(com.cashbalancer.app.model.ApiError(422, "VALIDATION_ERROR", "Assign at least 1 share."))
+                    }
+                    Split.Ratios(weights)
+                }
+                FullBillMode.AMOUNT -> {
+                    val amounts = resolvedParticipantIds.associateWith { pid ->
+                        val origKey = idRemap.entries.firstOrNull { it.value == pid }?.key ?: pid
+                        (draft.customAmountsMinor[pid] ?: draft.customAmountsMinor[origKey] ?: 0L).coerceAtLeast(0L)
+                    }
+                    Split.Amounts(amounts)
+                }
+            }
+        } else null
+
+        val adjustments = Adjustments(
+            taxMinor = draft.taxMinor,
+            tipMinor = draft.tipMinor,
+            discountMinor = draft.discountMinor,
+        )
+        val origCurr = draft.originalCurrency?.takeIf { it != targetGroup.currency }
+        val origTotal = if (origCurr != null) draft.billTotalInReceiptCurrencyMinor else null
+
+        val savedExpenseResult = if (draft.existingTransactionId != null && draft.existingEtag != null && draft.groupId == targetGroup.groupId) {
+            api.updateExpense(
+                groupId = targetGroup.groupId,
+                transactionId = draft.existingTransactionId,
+                ifMatchEtag = draft.existingEtag,
+                title = draft.title,
+                totalMinor = totalMinor,
+                originalCurrency = origCurr,
+                originalTotalMinor = origTotal,
+                payers = mapOf(finalPayerId to totalMinor),
+                participantIds = resolvedParticipantIds,
+                itemizationMode = mode,
+                split = topSplit,
+                items = remappedItems,
+                adjustments = adjustments,
+                hasReceiptImage = draft.hasReceiptImage,
+            )
+        } else {
+            api.createExpense(
+                groupId = targetGroup.groupId,
+                title = draft.title,
+                totalMinor = totalMinor,
+                occurredAt = draft.occurredAt,
+                originalCurrency = origCurr,
+                originalTotalMinor = origTotal,
+                payers = mapOf(finalPayerId to totalMinor),
+                participantIds = resolvedParticipantIds,
+                itemizationMode = mode,
+                split = topSplit,
+                items = remappedItems,
+                adjustments = adjustments,
+                hasReceiptImage = draft.hasReceiptImage,
+            )
+        }
+
+        return savedExpenseResult.map { exp ->
+            val refreshedGroup = api.getGroup(targetGroup.groupId) ?: targetGroup
+            refreshedGroup to exp
+        }
+    }
+
+    // --- Reopened Detail & Collaboration ---
+
+    fun toggleClaimItemOnSavedExpense(groupId: String, expense: Transaction.Expense, itemId: String, participantId: String = currentUserId) {
+        val updatedItems = expense.items.map { item ->
+            if (item.itemId != itemId) item
+            else {
+                val next = if (participantId in item.ratios) item.ratios - participantId else item.ratios + (participantId to 1L)
+                item.copy(ratios = next)
+            }
+        }
+        api.updateExpense(
+            groupId = groupId,
+            transactionId = expense.transactionId,
+            ifMatchEtag = expense.etag,
+            title = expense.title,
+            totalMinor = expense.totalMinor,
+            originalCurrency = expense.originalCurrency,
+            originalTotalMinor = expense.originalTotalMinor,
+            payers = expense.payers,
+            participantIds = expense.participantIds,
+            itemizationMode = expense.itemizationMode,
+            split = expense.split,
+            items = updatedItems,
+            adjustments = expense.adjustments,
+            hasReceiptImage = expense.hasReceiptImage,
+        ).onSuccess {
+            bump()
+        }.onFailure {
+            showAlert("Could not update claim", it.message ?: "Error")
+        }
+    }
+
+    fun updateItemAssigneesOnSavedExpense(
+        groupId: String,
+        expense: Transaction.Expense,
+        itemId: String,
+        assigneeIds: Set<String>,
+    ) {
+        val updatedItems = expense.items.map { item ->
+            if (item.itemId != itemId) item
+            else item.copy(ratios = assigneeIds.associateWith { 1L })
+        }
+        api.updateExpense(
+            groupId = groupId,
+            transactionId = expense.transactionId,
+            ifMatchEtag = expense.etag,
+            title = expense.title,
+            totalMinor = expense.totalMinor,
+            originalCurrency = expense.originalCurrency,
+            originalTotalMinor = expense.originalTotalMinor,
+            payers = expense.payers,
+            participantIds = expense.participantIds,
+            itemizationMode = expense.itemizationMode,
+            split = expense.split,
+            items = updatedItems,
+            adjustments = expense.adjustments,
+            hasReceiptImage = expense.hasReceiptImage,
+        ).onSuccess {
+            assignItemContext = null
+            bump()
+            showToast(if (assigneeIds.isEmpty()) "Marked unclaimed" else "Item assigned")
+        }.onFailure {
+            showAlert("Could not assign item", it.message ?: "Error")
+        }
+    }
+
+    fun markExpenseReviewedByMe(groupId: String, expense: Transaction.Expense) {
+        api.markReviewed(groupId, expense.transactionId, expense.etag)
+            .onSuccess {
+                bump()
+                showToast("Marked as reviewed")
+            }
+            .onFailure {
+                showAlert("Could not mark reviewed", it.message ?: "Error")
+            }
+    }
+
+    fun deleteSavedTransaction(groupId: String, tx: Transaction) {
+        api.deleteTransaction(groupId, tx.transactionId, tx.etag)
+            .onSuccess {
+                bump()
+                showToast("Deleted")
+                popBack()
+            }
+            .onFailure {
+                showAlert("Cannot delete", it.message ?: "Conflict with former member obligations.")
+            }
+    }
+
+    // --- Settings & Account ---
+
+    fun saveProfileEdits(name: String, username: String, hasPhoto: Boolean, avatarColorIndex: Int): String? {
+        api.updateMyProfile(
+            name = name,
+            username = username,
+            hasPhoto = hasPhoto,
+            avatarColorIndex = avatarColorIndex,
+        ).getOrElse { return it.message }
+        bump()
+        showEditProfileSheet = false
+        showToast("Profile updated")
+        return null
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        api.updateMyProfile(notificationsEnabled = enabled)
+            .onSuccess { bump() }
+    }
+
+    fun confirmDeleteAccount() {
+        api.deleteMyAccount()
+            .onSuccess {
+                showDeleteAccountConfirm = false
+                bump()
+                showToast("Account deleted")
+                resetTo(Screen.Onboarding(OnboardingStep.WELCOME))
+            }
+            .onFailure {
+                showDeleteAccountConfirm = false
+                showAlert("Could not delete account", it.message ?: "Error")
+            }
+    }
+
+    fun signOut() {
+        api.signOut()
+        bump()
+        resetTo(Screen.Onboarding(OnboardingStep.WELCOME))
+    }
+}

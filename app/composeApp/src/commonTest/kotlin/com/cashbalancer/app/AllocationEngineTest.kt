@@ -1,0 +1,347 @@
+package com.cashbalancer.app
+
+import com.cashbalancer.app.data.MockCashBalancerApi
+import com.cashbalancer.app.math.AllocationEngine
+import com.cashbalancer.app.model.Adjustments
+import com.cashbalancer.app.model.ExpenseItem
+import com.cashbalancer.app.model.ItemizationMode
+import com.cashbalancer.app.model.Participant
+import com.cashbalancer.app.model.Split
+import com.cashbalancer.app.model.Transaction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class AllocationEngineTest {
+
+    @Test
+    fun workedExampleMatchesAllocationSpecExactly() {
+        val participants = listOf("alice", "bob", "carol")
+        val unassignedItems = listOf(
+            ExpenseItem("i1", "Entree", 3000L, ratios = mapOf("alice" to 1L)),
+            ExpenseItem("i2", "Shared Platter", 6000L, ratios = emptyMap()),
+        )
+
+        // Row 1: Nobody has reviewed -> 50 / 20 / 20
+        val s1 = AllocationEngine.calculateExpenseAllocation(
+            totalMinor = 9000L,
+            participantIds = participants,
+            itemizationMode = ItemizationMode.ALLOCATED,
+            split = null,
+            items = unassignedItems,
+            adjustments = Adjustments(),
+            reviewedBy = emptySet(),
+        )
+        assertEquals(5000L, s1.totalShareMinor["alice"])
+        assertEquals(2000L, s1.totalShareMinor["bob"])
+        assertEquals(2000L, s1.totalShareMinor["carol"])
+
+        // Row 2: Alice reviewed -> 30 / 30 / 30
+        val s2 = AllocationEngine.calculateExpenseAllocation(
+            totalMinor = 9000L,
+            participantIds = participants,
+            itemizationMode = ItemizationMode.ALLOCATED,
+            split = null,
+            items = unassignedItems,
+            adjustments = Adjustments(),
+            reviewedBy = setOf("alice"),
+        )
+        assertEquals(3000L, s2.totalShareMinor["alice"])
+        assertEquals(3000L, s2.totalShareMinor["bob"])
+        assertEquals(3000L, s2.totalShareMinor["carol"])
+
+        // Row 3: Alice & Bob reviewed -> 30 / 0 / 60
+        val s3 = AllocationEngine.calculateExpenseAllocation(
+            totalMinor = 9000L,
+            participantIds = participants,
+            itemizationMode = ItemizationMode.ALLOCATED,
+            split = null,
+            items = unassignedItems,
+            adjustments = Adjustments(),
+            reviewedBy = setOf("alice", "bob"),
+        )
+        assertEquals(3000L, s3.totalShareMinor["alice"])
+        assertEquals(0L, s3.totalShareMinor["bob"])
+        assertEquals(6000L, s3.totalShareMinor["carol"])
+
+        // Row 4: All reviewed, item still unassigned -> falls back to all participants: 50 / 20 / 20
+        val s4 = AllocationEngine.calculateExpenseAllocation(
+            totalMinor = 9000L,
+            participantIds = participants,
+            itemizationMode = ItemizationMode.ALLOCATED,
+            split = null,
+            items = unassignedItems,
+            adjustments = Adjustments(),
+            reviewedBy = setOf("alice", "bob", "carol"),
+        )
+        assertEquals(5000L, s4.totalShareMinor["alice"])
+        assertEquals(2000L, s4.totalShareMinor["bob"])
+        assertEquals(2000L, s4.totalShareMinor["carol"])
+
+        // Row 5: Bob & Carol claim $60 item + $9 shared tax -> $33 / $33 / $33 = $99.00
+        val claimedItems = listOf(
+            ExpenseItem("i1", "Entree", 3000L, ratios = mapOf("alice" to 1L)),
+            ExpenseItem("i2", "Shared Platter", 6000L, ratios = mapOf("bob" to 1L, "carol" to 1L)),
+        )
+        val s5 = AllocationEngine.calculateExpenseAllocation(
+            totalMinor = 9900L,
+            participantIds = participants,
+            itemizationMode = ItemizationMode.ALLOCATED,
+            split = null,
+            items = claimedItems,
+            adjustments = Adjustments(taxMinor = 900L),
+            reviewedBy = setOf("alice", "bob", "carol"),
+        )
+        assertEquals(3300L, s5.totalShareMinor["alice"])
+        assertEquals(3300L, s5.totalShareMinor["bob"])
+        assertEquals(3300L, s5.totalShareMinor["carol"])
+        assertEquals(9900L, s5.totalShareMinor.values.sum())
+    }
+
+    @Test
+    fun oddCentRotationDistributesFairlyAcrossGroupTransactionsAndPreservesExisting() {
+        val api = MockCashBalancerApi()
+        val ch = api.startPhoneVerification("+15551234567").getOrThrow()
+        api.confirmPhoneVerification(ch.verificationId, "123456").getOrThrow()
+
+        val contacts = api.directoryContactsForPicker().take(2)
+        val group = api.createGroup(
+            name = "Rotation Trio",
+            currency = "USD",
+            initialPlaceholdersOrContacts = contacts,
+        ).getOrThrow()
+
+        val ids = group.activeMemberIds
+        assertEquals(3, ids.size)
+
+        // 3 identical $10.00 equal splits in the same group
+        val tx1 = api.createExpense(
+            groupId = group.groupId,
+            title = "Coffee 1",
+            totalMinor = 1000L,
+            payers = mapOf(ids[0] to 1000L),
+            participantIds = ids,
+            itemizationMode = ItemizationMode.NONE,
+            split = Split.Ratios(ids.associateWith { 1L }),
+        ).getOrThrow()
+
+        val tx2 = api.createExpense(
+            groupId = group.groupId,
+            title = "Coffee 2",
+            totalMinor = 1000L,
+            payers = mapOf(ids[0] to 1000L),
+            participantIds = ids,
+            itemizationMode = ItemizationMode.NONE,
+            split = Split.Ratios(ids.associateWith { 1L }),
+        ).getOrThrow()
+
+        val tx3 = api.createExpense(
+            groupId = group.groupId,
+            title = "Coffee 3",
+            totalMinor = 1000L,
+            payers = mapOf(ids[0] to 1000L),
+            participantIds = ids,
+            itemizationMode = ItemizationMode.NONE,
+            split = Split.Ratios(ids.associateWith { 1L }),
+        ).getOrThrow()
+
+        val winner1 = tx1.shares.first { it.amountMinor == 334L }.participantId
+        val winner2 = tx2.shares.first { it.amountMinor == 334L }.participantId
+        val winner3 = tx3.shares.first { it.amountMinor == 334L }.participantId
+
+        // Each participant received the extra cent once across the 3 bills (H34, H46)
+        assertEquals(3, setOf(winner1, winner2, winner3).size)
+
+        // Editing title on tx1 preserves the exact same 334-cent recipient (H47)
+        val updatedTx1 = api.updateExpense(
+            groupId = group.groupId,
+            transactionId = tx1.transactionId,
+            ifMatchEtag = tx1.etag,
+            title = "Coffee 1 Renamed",
+            totalMinor = tx1.totalMinor,
+            originalCurrency = null,
+            originalTotalMinor = null,
+            payers = tx1.payers,
+            participantIds = tx1.participantIds,
+            itemizationMode = tx1.itemizationMode,
+            split = tx1.split,
+            items = tx1.items,
+            adjustments = tx1.adjustments,
+            hasReceiptImage = false,
+        ).getOrThrow()
+        assertEquals(winner1, updatedTx1.shares.first { it.amountMinor == 334L }.participantId)
+    }
+
+    @Test
+    fun simplifyPaymentsOffKeepsPairwiseChainsWhileOnReducesToSingleTransfer() {
+        val members = listOf("alex", "sam", "jo")
+        val txs = listOf<Transaction>(
+            // Sam paid $20 for Alex -> Alex owes Sam $20
+            Transaction.Expense(
+                transactionId = "t1",
+                groupId = "g1",
+                totalMinor = 2000L,
+                occurredAt = "Today",
+                title = "Lunch",
+                payers = mapOf("sam" to 2000L),
+                participantIds = listOf("alex"),
+                itemizationMode = ItemizationMode.NONE,
+                split = Split.Ratios(mapOf("alex" to 1L)),
+                shares = AllocationEngine.calculateExpenseShares(
+                    2000L, listOf("alex"), ItemizationMode.NONE, Split.Ratios(mapOf("alex" to 1L)), emptyList(), Adjustments(), emptySet()
+                ),
+            ),
+            // Jo paid $20 for Sam -> Sam owes Jo $20
+            Transaction.Expense(
+                transactionId = "t2",
+                groupId = "g1",
+                totalMinor = 2000L,
+                occurredAt = "Today",
+                title = "Tickets",
+                payers = mapOf("jo" to 2000L),
+                participantIds = listOf("sam"),
+                itemizationMode = ItemizationMode.NONE,
+                split = Split.Ratios(mapOf("sam" to 1L)),
+                shares = AllocationEngine.calculateExpenseShares(
+                    2000L, listOf("sam"), ItemizationMode.NONE, Split.Ratios(mapOf("sam" to 1L)), emptyList(), Adjustments(), emptySet()
+                ),
+            ),
+        )
+
+        val pairwise = AllocationEngine.calculatePaymentObligations(members, txs, simplifyPayments = false)
+        assertEquals(2, pairwise.size)
+
+        val simplified = AllocationEngine.calculatePaymentObligations(members, txs, simplifyPayments = true)
+        assertEquals(1, simplified.size)
+        assertEquals("alex", simplified.first().fromParticipantId)
+        assertEquals("jo", simplified.first().toParticipantId)
+        assertEquals(2000L, simplified.first().amountMinor)
+    }
+
+    @Test
+    fun archiveAutoUnarchivesOnNonzeroBalanceAndReviewRulesFollowOpenApi() {
+        val api = MockCashBalancerApi()
+        val ch = api.startPhoneVerification("+15551234567").getOrThrow()
+        api.confirmPhoneVerification(ch.verificationId, "123456").getOrThrow()
+        val uid = api.currentUserId!!
+
+        // Lake weekend starts at $0.00 balance -> can archive
+        val lake = api.listGroups(archived = false).first { it.name == "Lake weekend" }
+        assertEquals(0L, lake.myBalanceMinor)
+        api.setGroupArchived(lake.groupId, archived = true).getOrThrow()
+        assertTrue(api.listGroups(archived = true).any { it.groupId == lake.groupId })
+
+        // Adding a nonzero expense automatically unarchives the group (H19, H50)
+        val otherMember = lake.activeMembers.first { it.participantId != uid }
+        val exp = api.createExpense(
+            groupId = lake.groupId,
+            title = "Firewood",
+            totalMinor = 3000L,
+            payers = mapOf(uid to 3000L),
+            participantIds = listOf(uid, otherMember.participantId),
+            itemizationMode = ItemizationMode.ALLOCATED,
+            items = listOf(
+                ExpenseItem("fw-1", "Firewood bundle", 3000L, ratios = emptyMap())
+            ),
+        ).getOrThrow()
+        assertFalse(api.getGroup(lake.groupId)!!.archived)
+
+        // Creator is reviewed; otherMember marks reviewed
+        val reviewed = api.markReviewed(lake.groupId, exp.transactionId, exp.etag, reviewerId = otherMember.participantId).getOrThrow()
+        assertEquals(2, reviewed.reviewedBy.size)
+
+        // Assignment-only edit preserves reviews
+        val claimed = api.updateExpense(
+            groupId = lake.groupId,
+            transactionId = reviewed.transactionId,
+            ifMatchEtag = reviewed.etag,
+            title = reviewed.title,
+            totalMinor = reviewed.totalMinor,
+            originalCurrency = null,
+            originalTotalMinor = null,
+            payers = reviewed.payers,
+            participantIds = reviewed.participantIds,
+            itemizationMode = reviewed.itemizationMode,
+            split = null,
+            items = reviewed.items.map { it.copy(ratios = mapOf(otherMember.participantId to 1L)) },
+            adjustments = reviewed.adjustments,
+            hasReceiptImage = false,
+        ).getOrThrow()
+        assertEquals(2, claimed.reviewedBy.size)
+        assertTrue(claimed.resolved)
+
+        // Amount/tax edit resets reviews
+        val priceEdited = api.updateExpense(
+            groupId = lake.groupId,
+            transactionId = claimed.transactionId,
+            ifMatchEtag = claimed.etag,
+            title = claimed.title,
+            totalMinor = 3300L,
+            originalCurrency = null,
+            originalTotalMinor = null,
+            payers = mapOf(uid to 3300L),
+            participantIds = claimed.participantIds,
+            itemizationMode = claimed.itemizationMode,
+            split = null,
+            items = claimed.items,
+            adjustments = Adjustments(taxMinor = 300L),
+            hasReceiptImage = false,
+        ).getOrThrow()
+        assertTrue(priceEdited.reviewedBy.isEmpty())
+    }
+
+    @Test
+    fun invitationAcceptanceReplacesPlaceholderAndAccountDeletionPreservesDeletedUser() {
+        val api = MockCashBalancerApi()
+        val ch = api.startPhoneVerification("+15551234567").getOrThrow()
+        api.confirmPhoneVerification(ch.verificationId, "123456").getOrThrow()
+        val aliceId = api.currentUserId!!
+
+        // Accept Weekend Ski Trip invitation -> placeholder replaced with Alice's userId
+        val invite = api.listMyInvitations().first()
+        val joined = api.acceptInvitation(invite.invitationId).getOrThrow()
+        assertTrue(joined.activeMembers.any { it.participantId == aliceId && !it.placeholder })
+        assertFalse(joined.activeMembers.any { it.participantId == invite.participantId })
+        assertEquals(-6000L, joined.myBalanceMinor) // 1/3 of $180 chalet deposit paid by Dan
+
+        // Account deletion allowed even with nonzero balances, leaving 'Deleted User' placeholder
+        api.deleteMyAccount().getOrThrow()
+        val danCh = api.startPhoneVerification("+15552010004").getOrThrow()
+        api.confirmPhoneVerification(danCh.verificationId, "123456").getOrThrow()
+        val skiAsDan = api.getGroup(joined.groupId)
+        assertNotNull(skiAsDan)
+        assertTrue(skiAsDan.members.any { it.name == "Deleted User" && it.placeholder && !it.active })
+    }
+
+    @Test
+    fun mockAliceAccountHasOpenReceiptWaitingOnOthersAndOneNeedingHerReview() {
+        val api = MockCashBalancerApi()
+        val ch = api.startPhoneVerification("+15551234567").getOrThrow()
+        api.confirmPhoneVerification(ch.verificationId, "123456").getOrThrow()
+        val aliceId = api.currentUserId!!
+
+        val openReceipts = api.listGroups(archived = false)
+            .flatMap { api.listTransactions(it.groupId, resolved = false) }
+            .filterIsInstance<Transaction.Expense>()
+            .sortedByDescending { it.sortOrder }
+
+        assertEquals(2, openReceipts.size)
+        // Most recent surfaces first on Dashboard: Taco Night needing Alice's review
+        val taco = openReceipts.first()
+        assertEquals("Taco Night", taco.title)
+        assertFalse(aliceId in taco.reviewedBy)
+        assertEquals(2200L, taco.shares.first { it.participantId == aliceId }.amountMinor)
+        assertEquals(6600L, taco.shares.sumOf { it.amountMinor })
+
+        // Existing Bistro Dinner remains waiting on Bob & Jordan
+        val bistro = openReceipts.last()
+        assertEquals("Bistro Dinner", bistro.title)
+        assertTrue(aliceId in bistro.reviewedBy)
+
+        // Sammy & Terry balance reflects Ham sandwich (-$5) + Taco Night (-$22) = -$27
+        val sammyGroup = api.listGroups(archived = false).first { it.name == "Sammy & Terry" }
+        assertEquals(-2700L, sammyGroup.myBalanceMinor)
+    }
+}
