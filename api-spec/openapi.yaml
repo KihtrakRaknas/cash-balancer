@@ -1383,9 +1383,6 @@ components:
           $ref: '#/components/schemas/DisplayName'
         username:
           $ref: '#/components/schemas/Username'
-        notificationsEnabled:
-          type: boolean
-          default: false
     UsernameAvailability:
       type: object
       additionalProperties: false
@@ -1456,8 +1453,6 @@ components:
           $ref: '#/components/schemas/DisplayName'
         username:
           $ref: '#/components/schemas/Username'
-        notificationsEnabled:
-          type: boolean
         phoneNumber:
           type: string
           pattern: ^\+[1-9][0-9]{1,14}$
@@ -1474,7 +1469,6 @@ components:
       - userId
       - name
       - username
-      - notificationsEnabled
       dependentRequired:
         imageUrl:
         - imageUrlExpiresAt
@@ -1486,8 +1480,8 @@ components:
         Keep phone verification outside profile PATCH.
 
 
-        Register each installation with its FCM token. One account-wide notificationsEnabled switch controls
-        all pushes. Omit financial details from notifications. Deletion removes personal data, devices
+        Register an installation’s FCM token to enable push notifications on that device. Unregister
+        it to stop delivery. Omit financial details from notifications. Deletion removes personal data, devices
         and the profile photo. Preserve a Deleted User placeholder in each group with its obligations
         and history. Group and receipt images stay with their owners.'
     ProfileUpdate:
@@ -1497,8 +1491,6 @@ components:
           $ref: '#/components/schemas/DisplayName'
         username:
           $ref: '#/components/schemas/Username'
-        notificationsEnabled:
-          type: boolean
       additionalProperties: false
       minProperties: 1
     Participant:

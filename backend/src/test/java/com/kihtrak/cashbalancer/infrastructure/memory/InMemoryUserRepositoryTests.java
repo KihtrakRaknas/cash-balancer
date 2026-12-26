@@ -35,7 +35,7 @@ class InMemoryUserRepositoryTests {
 	@Test
 	void usernameUniquenessIgnoresCase() {
 		users.createUser(identity, profile("Alex"));
-		var duplicate = new UserProfile(UUID.randomUUID(), "Bob", "alex", true, Optional.empty(), Optional.empty());
+		var duplicate = new UserProfile(UUID.randomUUID(), "Bob", "alex", Optional.empty(), Optional.empty());
 
 		assertThatThrownBy(() -> users.createUser(new ExternalIdentity("issuer", "other"), duplicate)).isInstanceOf(DuplicateRecordException.class);
 	}
@@ -74,6 +74,6 @@ class InMemoryUserRepositoryTests {
 	}
 
 	private UserProfile profile(String username) {
-		return new UserProfile(userId, "Alice", username, true, Optional.empty(), Optional.empty());
+		return new UserProfile(userId, "Alice", username, Optional.empty(), Optional.empty());
 	}
 }
