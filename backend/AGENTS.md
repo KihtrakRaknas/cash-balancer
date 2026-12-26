@@ -15,3 +15,7 @@ Inherited JavaDoc satisfies this requirement. Use explicit `{@inheritDoc}` when 
 Repository ports explicitly declare expected exceptions in method signatures, including unchecked exceptions, and document each failure condition with `@throws`. Adapters translate provider errors into application exceptions and preserve the original cause.
 
 Prefer `Optional<T>` over `null` wherever it can represent an absent value, including in record components and method return types.
+
+Every implementation must have unit tests for each public method. Mirror the source package under `src/test/java` and name the test file after the implementation with `Tests` appended, for example `FirestoreUserRepositoryTests.java`.
+
+Group multiple tests for a method in a JUnit `@Nested` class named after the method in PascalCase, for example `FindById`. If a method has only one test, put it directly in the outer test class.
