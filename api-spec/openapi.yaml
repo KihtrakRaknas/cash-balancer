@@ -88,6 +88,43 @@ paths:
           $ref: '#/components/responses/Error429'
         '500':
           $ref: '#/components/responses/Error500'
+  /users/username-availability:
+    get:
+      tags:
+      - Usernames
+      operationId: checkUsernameAvailability
+      summary: Check a username before registration
+      description: >
+        Public, rate-limited check for one username, ignoring case. Returns only availability.
+        The check does not reserve the name. Creation and profile updates enforce uniqueness atomically.
+      security: []
+      parameters:
+      - name: username
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          pattern: '.*\S.*'
+        example: alice
+      responses:
+        '200':
+          description: Current availability, including false for a taken username.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsernameAvailability'
+        '400':
+          $ref: '#/components/responses/Error400'
+          description: Missing or blank username.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
   /users/me:
     get:
       tags:
@@ -1366,6 +1403,14 @@ components:
       required:
       - code
       - message
+    UsernameAvailability:
+      type: object
+      additionalProperties: false
+      required: [available]
+      properties:
+        available:
+          type: boolean
+          example: false
     DeviceRegistration:
       type: object
       additionalProperties: false

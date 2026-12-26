@@ -12,6 +12,7 @@ All paths use the `/api/v1` prefix. Every transaction belongs to exactly one gro
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/users/username-availability?username=alice` | Check availability before registration, ignoring case |
 | GET | `/users/me` | Get my profile |
 | PATCH | `/users/me` | Update my profile |
 | DELETE | `/users/me` | Delete my account |

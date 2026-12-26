@@ -18,6 +18,8 @@ Run each case independently with MockMvc, test tokens and seeded data. Each row 
 | H08 | Delete an account with no groups | The profile is no longer accessible. |
 | H44 | Delete an account that belongs to a group | The participant remains in the group as a placeholder. |
 | H45 | Delete an account that belongs to a group | The participant’s group display name becomes `Deleted User`. |
+| H51 | Check an unused username without signing in | Returns `{"available":true}`. |
+| H52 | Check `ALICE` when `alice` exists | Returns `{"available":false}`. |
 
 ### Groups
 
@@ -91,3 +93,4 @@ Run each case independently with MockMvc, test tokens and seeded data. Each row 
 | S13 | Edit a transaction through the wrong group | The request is rejected. |
 | S14 | Delete a transaction through the wrong group | The request is rejected. |
 | S15 | Fail the balance write during transaction creation | The transaction is rolled back. |
+| S16 | Check a blank username | Returns 400. |
