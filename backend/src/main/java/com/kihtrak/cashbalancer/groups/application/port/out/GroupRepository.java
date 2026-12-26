@@ -48,7 +48,7 @@ public interface GroupRepository {
 	 * @param pendingReviewCount number of allocated expenses awaiting this user's review
 	 * @param lastActivityAt time of the most recent group activity
 	 */
-	record GroupSummary(UUID groupId, String name, Currency currency, String imageKey,
+	record GroupSummary(UUID groupId, String name, Currency currency, Optional<String> imageKey,
 			Map<UUID, Group.Member> members, long myBalanceMinor, int pendingReviewCount,
 			Instant lastActivityAt) {}
 

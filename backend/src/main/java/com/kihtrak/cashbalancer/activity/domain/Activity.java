@@ -1,5 +1,6 @@
 package com.kihtrak.cashbalancer.activity.domain;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -16,7 +17,8 @@ public sealed interface Activity {
 
 	record GroupUpdated(ActivityMetadata metadata, UUID groupId, GroupChanges changes) implements Activity {}
 
-	record GroupChanges(Change<String> name, Change<String> description, Change<Boolean> simplifyPayments) {}
+	record GroupChanges(Optional<Change<String>> name, Optional<Change<String>> description,
+			Optional<Change<Boolean>> simplifyPayments) {}
 
 	record GroupImageUpdated(ActivityMetadata metadata, UUID groupId) implements Activity {}
 
