@@ -23,3 +23,15 @@ bucket4j:
               time: 1
               unit: minutes
               refill-speed: interval
+    - cache-name: registrations
+      url: ^/api/v1/users$
+      http-content-type: application/json
+      http-response-body: '{"code":"RATE_LIMITED","message":"Too many registration attempts"}'
+      rate-limits:
+        - cache-key: getRemoteAddr()
+          execute-condition: "getMethod() == 'POST'"
+          bandwidths:
+            - capacity: ${cashbalancer.registration.attempts-per-minute:10}
+              time: 1
+              unit: minutes
+              refill-speed: interval
