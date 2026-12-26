@@ -16,6 +16,12 @@ Repository ports explicitly declare expected exceptions in method signatures, in
 
 Prefer `Optional<T>` over `null` wherever it can represent an absent value, including in record components and method return types.
 
+## Test style
+
 Every implementation must have unit tests for each public method. Mirror the source package under `src/test/java` and name the test file after the implementation with `Tests` appended, for example `FirestoreUserRepositoryTests.java`.
 
 Group multiple tests for a method in a JUnit `@Nested` class named after the method in PascalCase, for example `FindById`. If a method has only one test, put it directly in the outer test class.
+
+Declare the class under test and its mocked dependencies as fields on the test class. Annotate each mocked dependency with Mockito’s `@Mock`. Use `@InjectMocks` when Mockito can supply all dependencies, or initialize the subject in `@BeforeEach` when it needs explicit setup.
+
+Declare fixed, immutable test data as class-level `private static final` constants named in `UPPER_SNAKE_CASE`. Create mutable fixtures separately for each test.
