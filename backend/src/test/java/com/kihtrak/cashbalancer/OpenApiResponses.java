@@ -1,21 +1,16 @@
 package com.kihtrak.cashbalancer;
 
 import com.atlassian.oai.validator.OpenApiInteractionValidator;
-import com.atlassian.oai.validator.mockmvc.MockMvcResponse;
-import com.atlassian.oai.validator.mockmvc.OpenApiMatchers.OpenApiValidationException;
 import com.atlassian.oai.validator.model.Request;
 import com.atlassian.oai.validator.model.Response;
 import com.atlassian.oai.validator.model.SimpleResponse;
 import com.atlassian.oai.validator.report.LevelResolverFactory;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
-import org.springframework.context.annotation.Bean;
+import com.atlassian.oai.validator.report.JsonValidationReportFormat;
 import org.springframework.test.web.servlet.client.ExchangeResult;
 
 import java.nio.file.Path;
 
-@TestConfiguration(proxyBeanMethods = false)
-public class OpenApiResponses {
+public final class OpenApiResponses {
 
 	private static final OpenApiInteractionValidator VALIDATOR = OpenApiInteractionValidator
 			.createForSpecificationUrl(Path.of("../api-spec/openapi.yaml").toUri().toString())
@@ -23,17 +18,10 @@ public class OpenApiResponses {
 			.withLevelResolver(LevelResolverFactory.withAdditionalPropertiesIgnored())
 			.build();
 
-	@Bean
-	MockMvcBuilderCustomizer validateResponses() {
-		// Invalid requests are intentional in tests of error responses.
-		return builder -> builder.alwaysExpect(result -> {
-			var request = result.getRequest();
-			validate(request.getMethod(), request.getRequestURI(), MockMvcResponse.of(result.getResponse()));
-		});
-	}
+	private OpenApiResponses() {}
 
 	/**
-	 * Checks a real HTTP response against the same contract used by MockMvc.
+	 * Checks an HTTP response against the OpenAPI contract.
 	 *
 	 * @param result completed exchange including the response body
 	 */
@@ -54,7 +42,7 @@ public class OpenApiResponses {
 	public static void validate(String method, String path, Response response) {
 		var report = VALIDATOR.validateResponse(path, Request.Method.valueOf(method), response);
 		if (report.hasErrors()) {
-			throw new OpenApiValidationException(report);
+			throw new AssertionError(JsonValidationReportFormat.getInstance().apply(report));
 		}
 	}
 }
