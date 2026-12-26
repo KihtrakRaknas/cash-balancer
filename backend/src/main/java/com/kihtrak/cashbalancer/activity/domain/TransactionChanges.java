@@ -1,6 +1,6 @@
 package com.kihtrak.cashbalancer.activity.domain;
 
-import com.kihtrak.cashbalancer.transactions.domain.Transaction.Adjustments;
+import com.kihtrak.cashbalancer.transactions.domain.ItemizationMode.Adjustments;
 import org.eclipse.collections.api.map.ImmutableMap;
 import org.eclipse.collections.api.set.ImmutableSet;
 
