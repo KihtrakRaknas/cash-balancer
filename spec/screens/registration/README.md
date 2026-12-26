@@ -6,12 +6,12 @@ The second receipt shows the outline logo and **Set up your profile**. It asks f
 
 ## Actions leading here
 
-Choosing **Set up later** on [Welcome](welcome-screen.md) or verifying a new phone number prints the second/third receipt.
+Choosing **Set up later** on [Welcome](../welcome/README.md) or verifying a new phone number prints the second/third receipt.
 
 The paper feeds upward from the fixed slot, pushing Welcome up. A dashed zigzag perforation separates the two sections of the same strip. The visible tail of Welcome fades. Its controls are unavailable to touch, keyboard and screen readers.
 
 ## Where each action leads
 
 - **Add photo** opens the photo picker and returns to the form.
-- **Continue** saves the profile and opens Home. An animation makes it look like the receipt is "torn" off the printer. Slot then slides off screen.
-- **Back** tears off the entire strip at the slot. Once it clears, a fresh [Welcome](welcome-screen.md) receipt prints upward.
+- **Continue** saves the profile and opens [Dashboard](../dashboard/README.md). An animation makes it look like the receipt is "torn" off the printer. Slot then slides off screen.
+- **Back** tears off the entire strip at the slot. Once it clears, a fresh [Welcome](../welcome/README.md) receipt prints upward.

@@ -11,7 +11,7 @@ The dashboard sits on the same pale mint background with a bold **Dashboard** he
   - Either way, a **See all ›** button sits in the section header and opens the full [Activity Feed](../activity-feed/README.md), which contains both sections.
 - **Groups:** Lists active groups in a single cream card separated by dashed dividers, showing overlapping avatars, group name, member/transaction metadata, and explicit signed balances (`+$51.00 owed to you`, `$0.00 settled`, `−$5.00 you owe`), with **+ New Group** in the section header.
   - **Pending invitations (when present):** Appears as a subtle tinted band pinned at the top of the Groups card with **Ignore** and **Join** actions. Hidden when there are no pending invitations.
-- **Empty state (no groups):** When the user has no groups yet, a serrated-top receipt card shows **No groups yet**, a short prompt explaining they can create a group or scan a receipt right away, and an outlined **+ Create a group** button.
+- **Empty state (no groups):** When the user has no groups yet, a serrated-top receipt card shows **No groups yet**, a short prompt explaining they can create a group or scan a receipt right away, and an outlined **+ Create a group** button. The **Needs Attention / Recent Activity** section and **See all ›** link stay hidden until at least one entry exists.
 
 ## Actions leading here
 
