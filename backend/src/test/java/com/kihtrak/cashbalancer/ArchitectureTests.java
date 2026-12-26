@@ -40,7 +40,8 @@ class ArchitectureTests {
 	void httpAdaptersDoNotAccessRepositoriesDirectly() {
 		noClasses().that().resideInAPackage(HTTP_ADAPTERS)
 				.should().dependOnClassesThat().resideInAnyPackage(
-						"..application.port.out..", "..adapter.out..", "..infrastructure.persistence..")
+						"..application.port.out..", "..adapter.out..", "..infrastructure.memory..",
+						"..infrastructure.firebase.firestore..")
 				.allowEmptyShould(true)
 				.check(PRODUCTION);
 	}
