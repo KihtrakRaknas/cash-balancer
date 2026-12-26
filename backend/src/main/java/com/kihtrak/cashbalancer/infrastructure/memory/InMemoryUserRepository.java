@@ -1,0 +1,75 @@
+package com.kihtrak.cashbalancer.infrastructure.memory;
+
+import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
+import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Repository;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Process-local profiles for development and tests. All identifiers are checked under the same lock. */
+@Repository
+@Profile("local")
+public class InMemoryUserRepository implements UserRepository {
+
+	private final Map<UUID, VersionedProfile> profiles = new HashMap<>();
+
+	@Override
+	public synchronized Optional<VersionedProfile> findById(UUID userId) {
+		return Optional.ofNullable(profiles.get(userId));
+	}
+
+	@Override
+	public synchronized Optional<UUID> findByUsername(String username) {
+		return profiles.values().stream()
+				.map(VersionedProfile::profile)
+				.filter(profile -> profile.username().equalsIgnoreCase(username))
+				.map(Profile::userId).findFirst();
+	}
+
+	@Override
+	public synchronized Optional<UUID> findByVerifiedPhone(String phoneNumber) {
+		return profiles.values().stream()
+				.map(VersionedProfile::profile)
+				.filter(profile -> profile.verifiedPhone().filter(phoneNumber::equals).isPresent())
+				.map(Profile::userId).findFirst();
+	}
+
+	@Override
+	public synchronized void createUser(Profile profile) throws DuplicateRecordException {
+		if (profiles.containsKey(profile.userId())) {
+			throw new DuplicateRecordException("Account ID already exists");
+		}
+		save(profile, 1);
+	}
+
+	@Override
+	public synchronized void updateUser(Profile profile, long expectedRevision)
+			throws StaleRevisionException, DuplicateRecordException {
+		var current = findById(profile.userId())
+				.filter(stored -> stored.revision() == expectedRevision)
+				.orElseThrow(() -> new StaleRevisionException("User", profile.userId(), expectedRevision));
+		save(profile, current.revision() + 1);
+	}
+
+	private void save(Profile profile, long revision) {
+		if (findByUsername(profile.username()).filter(id -> !id.equals(profile.userId())).isPresent()) {
+			throw new DuplicateRecordException("Username already taken");
+		}
+		if (profile.verifiedPhone().flatMap(this::findByVerifiedPhone)
+				.filter(id -> !id.equals(profile.userId())).isPresent()) {
+			throw new DuplicateRecordException("Phone number already registered");
+		}
+		profiles.put(profile.userId(), new VersionedProfile(profile, revision));
+	}
+
+	/** Removes the local profile and releases its identifiers. */
+	@Override
+	public synchronized void deleteUser(UUID userId) {
+		profiles.remove(userId);
+	}
+}
