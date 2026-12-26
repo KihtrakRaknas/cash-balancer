@@ -1844,53 +1844,309 @@ components:
         Cache lookups. Divide the final major-unit amount by the original major-unit amount for the implied
         rate, accounting for each currency’s decimal places.'
     Activity:
-      type: object
-      properties:
-        activityId:
-          type: string
-          format: uuid
-        actorId:
-          type: string
-          format: uuid
-        createdAt:
-          type: string
-          format: date-time
-        action:
-          type: string
-          minLength: 1
-        targetId:
-          type: string
-          format: uuid
-        changes:
-          type: object
-          additionalProperties:
-            type: object
-            properties:
-              old: {}
-              new: {}
-            additionalProperties: false
-            required:
-            - old
-            - new
-      additionalProperties: false
-      required:
-      - activityId
-      - actorId
-      - createdAt
-      - action
-      - targetId
-      - changes
-      description: ' Upload a single multipart image through the API. Target 200–300 KB, enforce 500000
+      description: >
+        Append-only group history. Each action identifies the type of its target UUID.
+        Omit unchanged fields. Use null for an absent old or new value.
+        Payer, item and split maps contain changes keyed by UUID.
+        Never include image URLs, contact details, credentials or private data.
+
+        Upload a single multipart image through the API. Target 200–300 KB, enforce 500000
         bytes and 12 megapixels, accept JPEG or WebP and strip EXIF. Keep one optional image per expense
         indefinitely until replaced, removed or the expense is deleted. Clean up superseded files. Restrict
         receipt access to active members. Treat signed HTTPS URLs as secrets. Refresh expired URLs by
         reading the parent resource. Cache using imageUrlExpiresAt.
-
-
-        Activity is append-only and has no undo. Record actor, time, action, target and changed paths
-        with old and new values. Use null for absent values and record image changes without URLs. Exclude
-        contact details, tokens and other private data. Apply configurable rate limits especially to phone-free
-        accounts, invites, images and exchange lookups.'
+        Apply configurable rate limits especially to phone-free accounts, invites, images and exchange lookups.
+      oneOf:
+      - $ref: '#/components/schemas/GroupCreated'
+      - $ref: '#/components/schemas/GroupUpdated'
+      - $ref: '#/components/schemas/GroupImageUpdated'
+      - $ref: '#/components/schemas/GroupImageRemoved'
+      - $ref: '#/components/schemas/ParticipantAdded'
+      - $ref: '#/components/schemas/ParticipantRenamed'
+      - $ref: '#/components/schemas/ParticipantRemoved'
+      - $ref: '#/components/schemas/ParticipantLeft'
+      - $ref: '#/components/schemas/ParticipantReplaced'
+      - $ref: '#/components/schemas/TransactionCreated'
+      - $ref: '#/components/schemas/TransactionUpdated'
+      - $ref: '#/components/schemas/TransactionDeleted'
+      - $ref: '#/components/schemas/TransactionReviewed'
+      - $ref: '#/components/schemas/TransactionImageUpdated'
+      - $ref: '#/components/schemas/TransactionImageRemoved'
+      - $ref: '#/components/schemas/InvitationIssued'
+      - $ref: '#/components/schemas/InvitationRevoked'
+      - $ref: '#/components/schemas/InvitationAccepted'
+      - $ref: '#/components/schemas/InvitationRejected'
+      discriminator:
+        propertyName: action
+        mapping:
+          groupCreated: '#/components/schemas/GroupCreated'
+          groupUpdated: '#/components/schemas/GroupUpdated'
+          groupImageUpdated: '#/components/schemas/GroupImageUpdated'
+          groupImageRemoved: '#/components/schemas/GroupImageRemoved'
+          participantAdded: '#/components/schemas/ParticipantAdded'
+          participantRenamed: '#/components/schemas/ParticipantRenamed'
+          participantRemoved: '#/components/schemas/ParticipantRemoved'
+          participantLeft: '#/components/schemas/ParticipantLeft'
+          participantReplaced: '#/components/schemas/ParticipantReplaced'
+          transactionCreated: '#/components/schemas/TransactionCreated'
+          transactionUpdated: '#/components/schemas/TransactionUpdated'
+          transactionDeleted: '#/components/schemas/TransactionDeleted'
+          transactionReviewed: '#/components/schemas/TransactionReviewed'
+          transactionImageUpdated: '#/components/schemas/TransactionImageUpdated'
+          transactionImageRemoved: '#/components/schemas/TransactionImageRemoved'
+          invitationIssued: '#/components/schemas/InvitationIssued'
+          invitationRevoked: '#/components/schemas/InvitationRevoked'
+          invitationAccepted: '#/components/schemas/InvitationAccepted'
+          invitationRejected: '#/components/schemas/InvitationRejected'
+    ActivityMetadata:
+      type: object
+      required: [activityId, actorId, createdAt]
+      properties:
+        activityId: {type: string, format: uuid}
+        actorId: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+    GroupCreated:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, groupId, name]
+      properties:
+        action: {type: string, const: groupCreated}
+        groupId: {type: string, format: uuid}
+        name: {type: string}
+    GroupUpdated:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, groupId, changes]
+      properties:
+        action: {type: string, const: groupUpdated}
+        groupId: {type: string, format: uuid}
+        changes: {$ref: '#/components/schemas/GroupChanges'}
+    GroupImageUpdated:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, groupId]
+      properties:
+        action: {type: string, const: groupImageUpdated}
+        groupId: {type: string, format: uuid}
+    GroupImageRemoved:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, groupId]
+      properties:
+        action: {type: string, const: groupImageRemoved}
+        groupId: {type: string, format: uuid}
+    ParticipantAdded:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, participantId, name]
+      properties:
+        action: {type: string, const: participantAdded}
+        participantId: {type: string, format: uuid}
+        name: {type: string}
+    ParticipantRenamed:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, participantId, name]
+      properties:
+        action: {type: string, const: participantRenamed}
+        participantId: {type: string, format: uuid}
+        name: {$ref: '#/components/schemas/TextChange'}
+    ParticipantRemoved:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, participantId, name]
+      properties:
+        action: {type: string, const: participantRemoved}
+        participantId: {type: string, format: uuid}
+        name: {type: string}
+    ParticipantLeft:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, participantId, name]
+      properties:
+        action: {type: string, const: participantLeft}
+        participantId: {type: string, format: uuid}
+        name: {type: string}
+    ParticipantReplaced:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, participantId, replacementId]
+      properties:
+        action: {type: string, const: participantReplaced}
+        participantId: {type: string, format: uuid}
+        replacementId: {type: string, format: uuid}
+    TransactionCreated:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, transactionId, totalMinor]
+      properties:
+        action: {type: string, const: transactionCreated}
+        transactionId: {type: string, format: uuid}
+        totalMinor: {type: integer, format: int64}
+    TransactionUpdated:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, transactionId, changes]
+      properties:
+        action: {type: string, const: transactionUpdated}
+        transactionId: {type: string, format: uuid}
+        changes: {$ref: '#/components/schemas/TransactionChanges'}
+    TransactionDeleted:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, transactionId, totalMinor]
+      properties:
+        action: {type: string, const: transactionDeleted}
+        transactionId: {type: string, format: uuid}
+        totalMinor: {type: integer, format: int64}
+    TransactionReviewed:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, transactionId]
+      properties:
+        action: {type: string, const: transactionReviewed}
+        transactionId: {type: string, format: uuid}
+    TransactionImageUpdated:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, transactionId]
+      properties:
+        action: {type: string, const: transactionImageUpdated}
+        transactionId: {type: string, format: uuid}
+    TransactionImageRemoved:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, transactionId]
+      properties:
+        action: {type: string, const: transactionImageRemoved}
+        transactionId: {type: string, format: uuid}
+    InvitationIssued:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, invitationId]
+      properties:
+        action: {type: string, const: invitationIssued}
+        invitationId: {type: string, format: uuid}
+    InvitationRevoked:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, invitationId]
+      properties:
+        action: {type: string, const: invitationRevoked}
+        invitationId: {type: string, format: uuid}
+    InvitationAccepted:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, invitationId]
+      properties:
+        action: {type: string, const: invitationAccepted}
+        invitationId: {type: string, format: uuid}
+    InvitationRejected:
+      allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
+      unevaluatedProperties: false
+      required: [action, invitationId]
+      properties:
+        action: {type: string, const: invitationRejected}
+        invitationId: {type: string, format: uuid}
+    GroupChanges:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {$ref: '#/components/schemas/TextChange'}
+        description: {$ref: '#/components/schemas/TextChange'}
+        simplifyPayments: {$ref: '#/components/schemas/BooleanChange'}
+    TransactionChanges:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: {$ref: '#/components/schemas/TextChange'}
+        totalMinor: {$ref: '#/components/schemas/AmountChange'}
+        occurredAt: {$ref: '#/components/schemas/TimeChange'}
+        originalCurrency: {$ref: '#/components/schemas/TextChange'}
+        originalTotalMinor: {$ref: '#/components/schemas/AmountChange'}
+        payers: {type: object, propertyNames: {format: uuid}, additionalProperties: {$ref: '#/components/schemas/AmountChange'}}
+        participantIds: {$ref: '#/components/schemas/ParticipantsChange'}
+        itemizationMode: {$ref: '#/components/schemas/ModeChange'}
+        items: {type: object, propertyNames: {format: uuid}, additionalProperties: {$ref: '#/components/schemas/ActivityItemChange'}}
+        adjustments: {$ref: '#/components/schemas/AdjustmentsChange'}
+        ratios: {type: object, propertyNames: {format: uuid}, additionalProperties: {$ref: '#/components/schemas/AmountChange'}}
+        amountsMinor: {type: object, propertyNames: {format: uuid}, additionalProperties: {$ref: '#/components/schemas/AmountChange'}}
+        fromParticipantId: {$ref: '#/components/schemas/ParticipantChange'}
+        toParticipantId: {$ref: '#/components/schemas/ParticipantChange'}
+        paymentMethod: {$ref: '#/components/schemas/TextChange'}
+    ActivityItem:
+      type: object
+      additionalProperties: false
+      required: [title, amountMinor]
+      properties:
+        title: {type: string}
+        amountMinor: {type: integer, format: int64}
+        ratios: {type: object, propertyNames: {format: uuid}, additionalProperties: {type: integer, format: int64}}
+    TextChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{type: string}, {type: 'null'}]}
+        new: {anyOf: [{type: string}, {type: 'null'}]}
+    BooleanChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{type: boolean}, {type: 'null'}]}
+        new: {anyOf: [{type: boolean}, {type: 'null'}]}
+    AmountChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{type: integer, format: int64}, {type: 'null'}]}
+        new: {anyOf: [{type: integer, format: int64}, {type: 'null'}]}
+    TimeChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{type: string, format: date-time}, {type: 'null'}]}
+        new: {anyOf: [{type: string, format: date-time}, {type: 'null'}]}
+    ParticipantsChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{type: array, uniqueItems: true, items: {type: string, format: uuid}}, {type: 'null'}]}
+        new: {anyOf: [{type: array, uniqueItems: true, items: {type: string, format: uuid}}, {type: 'null'}]}
+    ParticipantChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{type: string, format: uuid}, {type: 'null'}]}
+        new: {anyOf: [{type: string, format: uuid}, {type: 'null'}]}
+    ModeChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{type: string, enum: [none, informational, allocated]}, {type: 'null'}]}
+        new: {anyOf: [{type: string, enum: [none, informational, allocated]}, {type: 'null'}]}
+    ActivityItemChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{$ref: '#/components/schemas/ActivityItem'}, {type: 'null'}]}
+        new: {anyOf: [{$ref: '#/components/schemas/ActivityItem'}, {type: 'null'}]}
+    AdjustmentsChange:
+      type: object
+      additionalProperties: false
+      required: [old, new]
+      properties:
+        old: {anyOf: [{$ref: '#/components/schemas/Adjustments'}, {type: 'null'}]}
+        new: {anyOf: [{$ref: '#/components/schemas/Adjustments'}, {type: 'null'}]}
     ActivityPage:
       type: object
       properties:
