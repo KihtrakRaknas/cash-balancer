@@ -32,7 +32,7 @@ class UsernameController implements UsernamesApi {
 	@ExceptionHandler({MissingServletRequestParameterException.class, HandlerMethodValidationException.class,
 			ConstraintViolationException.class})
 	ResponseEntity<Error> invalidUsername() {
-		return ResponseEntity.badRequest().body(new Error("INVALID_REQUEST", "A username is required"));
+		return ResponseEntity.badRequest().body(new Error("INVALID_REQUEST", "Username must be nonblank and at most 30 characters"));
 	}
 
 	@ExceptionHandler(ReadFailureException.class)
