@@ -5,7 +5,6 @@ Proposed Java packages. Each feature follows the layout shown under `transaction
 ```text
 CashBalancerApplication.java
 config/                          Spring Boot wiring
-auth/                            Phone verification and authentication
 users/                           Profiles and device registration
 groups/                          Membership, placeholders, invitations and balances
 activity/                        Group activity history
@@ -17,12 +16,13 @@ transactions/                    Expenses, settlements, item assignments and rev
   adapter/
     in/http/                     TransactionController, TransactionMapper
 infrastructure/
+  auth/                          IdentityResolver
   http/                          Security and error handling
   storage/                       Image storage
   notifications/                 Push notification delivery
   memory/                        InMemoryTransactionRepository
   firebase/
-    auth/                        FirebaseIdentityResolver
+    auth/                        FirebaseIdentityExtractor and Firebase Admin ID token verification
     firestore/                   FirestoreTransactionRepository
     messaging/                   Firebase push delivery
 generated/                       Build output
