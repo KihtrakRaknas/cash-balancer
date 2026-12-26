@@ -1,0 +1,46 @@
+# Gradle & Kotlin Multiplatform
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.hprof
+hs_err_pid*
+
+# Keep Gradle wrapper JAR tracked
+!gradle/wrapper/gradle-wrapper.jar
+
+# Compiled & packaged artifacts
+*.class
+*.apk
+*.aab
+*.dex
+*.ap_
+*.ipa
+
+# iOS / Xcode
+DerivedData/
+Pods/
+*.xcuserstate
+xcuserdata/
+*.dSYM.zip
+*.dSYM
+*.hmap
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+
+# IDE & editor files
+.idea/
+*.iml
+.vscode/
+
+# Logs & OS metadata
+*.log
+.DS_Store
