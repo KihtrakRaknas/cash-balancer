@@ -11,83 +11,6 @@ servers:
 security:
 - bearerAuth: []
 paths:
-  /auth/phone/request:
-    post:
-      tags:
-      - Authentication
-      operationId: requestPhoneVerification
-      summary: Request an SMS verification code
-      description: Send a six-digit SMS code without disclosing account existence. Bind the challenge
-        to the phone number and initiating authentication context (including account ID if authenticated).
-        Invalid supplied bearer credentials must not fall back to anonymous access. Expire after 300 seconds;
-        enforce a 60-second resend interval and configurable limits by phone, device and IP. A resend
-        supersedes the previous challenge.
-      security:
-      - bearerAuth: []
-      - {}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PhoneVerificationRequest'
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PhoneVerificationChallenge'
-        '400':
-          $ref: '#/components/responses/Error400'
-        '401':
-          $ref: '#/components/responses/Error401'
-        '429':
-          $ref: '#/components/responses/Error429'
-        '500':
-          $ref: '#/components/responses/Error500'
-  /auth/phone/verify:
-    post:
-      tags:
-      - Authentication
-      operationId: verifyPhoneCode
-      summary: Verify an SMS code
-      description: 'Require the same initiating authentication context. Unauthenticated: sign in if the
-        number belongs to an account, otherwise establish a registration session. Authenticated: link
-        or replace the verified phone number on the current account without changing its ID; verifying
-        its existing number is a successful no-op. If owned by another account return 409, never merge
-        accounts. Verify ownership and update atomically; consume successful challenges once. Allow at
-        most five incorrect attempts; expired, consumed, invalid or exhausted challenges require a new
-        request. Rate limit attempts. Token issuance and refresh contract remains pending.'
-      security:
-      - bearerAuth: []
-      - {}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PhoneVerificationSubmission'
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PhoneVerificationResult'
-        '400':
-          $ref: '#/components/responses/Error400'
-          description: Invalid submission, incorrect code or unavailable challenge.
-        '401':
-          $ref: '#/components/responses/Error401'
-          description: Invalid bearer credentials or mismatched authentication context.
-        '409':
-          $ref: '#/components/responses/Error409'
-          description: Another account already owns this phone number.
-        '429':
-          $ref: '#/components/responses/Error429'
-        '500':
-          $ref: '#/components/responses/Error500'
   /users:
     post:
       tags:
@@ -95,11 +18,10 @@ paths:
       operationId: registerUser
       summary: Create an account
       description: >
-        Register the identity represented by the bearer credential. Phone-free identities
-        are supported. After phone verification returns registrationRequired, use the
-        registration credential to associate the verified number. Never accept a phone
-        number or user ID from the request body. Reserve the username atomically,
-        ignoring case. A failed registration does not reserve the username.
+        Register the Firebase identity in the bearer token. Clients use Firebase Authentication
+        for anonymous or phone sign-in. Only the verified ID token supplies the identity and
+        optional phone number. Reserve the username atomically, ignoring case. A failed
+        registration does not reserve the username.
       requestBody:
         required: true
         content:
@@ -162,7 +84,7 @@ paths:
   /users/me:
     get:
       tags:
-      - Users
+      - Profiles
       operationId: getProfile
       summary: Get my profile
       responses:
@@ -174,6 +96,9 @@ paths:
                 $ref: '#/components/schemas/Profile'
         '401':
           $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+          description: The authenticated Firebase identity has no Cash Balancer profile.
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -1284,6 +1209,8 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+      bearerFormat: JWT
+      description: Firebase ID token obtained and refreshed by the Firebase Authentication client SDK.
   parameters:
     groupId:
       name: groupId
@@ -1555,8 +1482,8 @@ components:
         - imageUrl
       description: ' Use a bearer token even for a phone-free account. Usernames are editable and globally
         unique ignoring case. Collisions return 409. Only the owner sees their verified phone number.
-        SMS verification links a number without changing the user ID and enables recovery and cross-device
-        sign-in. Keep phone verification outside profile PATCH.
+        Link a verified phone credential to the existing Firebase user to preserve the account ID.
+        Keep phone verification outside profile PATCH.
 
 
         Register each installation with its FCM token. One account-wide notificationsEnabled switch controls
@@ -3399,56 +3326,3 @@ components:
         retry independent changes only if still valid and ask the user about overlapping edits. Treat
         arrays as one field. A changed signed URL alone can change the ETag. Compare editable data before
         retrying. Offline access is read-only.'
-    PhoneVerificationRequest:
-      type: object
-      additionalProperties: false
-      properties:
-        phoneNumber:
-          type: string
-          pattern: ^\+[1-9][0-9]{1,14}$
-      required:
-      - phoneNumber
-    PhoneVerificationChallenge:
-      type: object
-      additionalProperties: false
-      properties:
-        verificationId: &id001
-          type: string
-          format: uuid
-        expiresIn:
-          type: integer
-          const: 300
-          description: Seconds until expiry.
-        resendAfter:
-          type: integer
-          const: 60
-          description: Minimum seconds before requesting another code.
-      required:
-      - verificationId
-      - expiresIn
-      - resendAfter
-    PhoneVerificationSubmission:
-      type: object
-      additionalProperties: false
-      properties:
-        verificationId: *id001
-        code:
-          type: string
-          pattern: ^[0-9]{6}$
-      required:
-      - verificationId
-      - code
-    PhoneVerificationResult:
-      type: object
-      description: Draft response envelope. Session issuance, refresh and registration credential fields
-        remain to be specified before implementation.
-      properties:
-        outcome:
-          type: string
-          enum:
-          - signedIn
-          - registrationRequired
-          - linked
-      required:
-      - outcome
-      additionalProperties: true
