@@ -39,9 +39,7 @@ class ArchitectureTests {
 	@Test
 	void httpAdaptersDoNotAccessRepositoriesDirectly() {
 		noClasses().that().resideInAPackage(HTTP_ADAPTERS)
-				.should().dependOnClassesThat().resideInAnyPackage(
-						"..application.port.out..", "..adapter.out..", "..infrastructure.memory..",
-						"..infrastructure.firebase.firestore..")
+				.should().dependOnClassesThat().resideInAnyPackage("..application.port.out..", "..adapter.out..")
 				.allowEmptyShould(true)
 				.check(PRODUCTION);
 	}
@@ -54,8 +52,8 @@ class ArchitectureTests {
 	}
 
 	@Test
-	void firebaseSdkStaysWithinFirebaseInfrastructure() {
-		noClasses().that().resideOutsideOfPackage("..infrastructure.firebase..")
+	void firebaseSdkStaysWithinFirebaseAdaptersAndSharedConfiguration() {
+		noClasses().that().resideOutsideOfPackages("..adapter.out.firebase..", "..infrastructure.firebase..")
 				.should().dependOnClassesThat().resideInAnyPackage(FIREBASE_SDK)
 				.check(PRODUCTION);
 	}
