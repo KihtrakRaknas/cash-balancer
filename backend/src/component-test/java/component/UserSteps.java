@@ -6,6 +6,7 @@ import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 import java.util.Map;
@@ -18,8 +19,29 @@ class UserSteps {
 	private RestTestClient.ResponseSpec response;
 
 	UserSteps(@LocalServerPort int port) {
-		client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port)
+		// Observe the first response, including 429, without automatic retries.
+		client = RestTestClient.bindToServer(new JdkClientHttpRequestFactory())
+				.baseUrl("http://localhost:" + port)
 				.entityExchangeResultConsumer(OpenApiResponses::validate).build();
+	}
+
+	@When("I request my profile with a refreshed token")
+	void getProfile() {
+		requestProfile("refreshed");
+	}
+
+	@When("I request my profile with an invalid token")
+	void invalidProfileToken() {
+		requestProfile("invalid");
+	}
+
+	private void requestProfile(String token) {
+		response = client.get().uri("/api/v1/users/me").headers(headers -> headers.setBearerAuth(token)).exchange();
+	}
+
+	@Then("my username is {string}")
+	void profileUsername(String username) {
+		response.expectStatus().isOk().expectBody().jsonPath("$.username").isEqualTo(username);
 	}
 
 	@Given("I register the username {string}")
@@ -27,6 +49,18 @@ class UserSteps {
 	void register(String username) {
 		attemptRegistration(username, "first");
 		registered(username);
+	}
+
+	@When("I try to register again as {string} with a refreshed token")
+	void registerAgain(String username) {
+		attemptRegistration(username, "refreshed");
+	}
+
+	@When("I try to register with only a session cookie")
+	void registerWithCookie() {
+		response = client.post().uri("/api/v1/users").contentType(MediaType.APPLICATION_JSON)
+				.cookie("JSESSIONID", "first")
+				.body(Map.of("name", "Name", "username", "Alice")).exchange();
 	}
 
 	@When("another user tries to register {string}")
