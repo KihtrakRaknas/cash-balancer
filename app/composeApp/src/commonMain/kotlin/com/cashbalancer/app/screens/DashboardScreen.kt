@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cashbalancer.app.components.ActionChevronLink
 import com.cashbalancer.app.components.AvatarStack
 import com.cashbalancer.app.components.BalanceScaleLogo
 import com.cashbalancer.app.components.BottomDock
@@ -62,8 +63,11 @@ import com.cashbalancer.app.theme.MonoFamily
 
 @Composable
 fun DashboardScreen(state: AppStateHolder) {
-    val (owedToMe, iOwe, summaryCurrency) = state.overallBalanceSummary()
-    val net = owedToMe - iOwe
+    val summary = state.overallBalanceSummary()
+    val owedToYouMinor = summary.owedToYouMinor
+    val youOweMinor = summary.youOweMinor
+    val summaryCurrency = summary.currency
+    val net = summary.netMinor
     val activeGroups = state.activeGroups()
     val archivedGroups = state.archivedGroups()
     val pendingInvites = state.pendingInvitations()
@@ -175,19 +179,19 @@ fun DashboardScreen(state: AppStateHolder) {
                         Row {
                             Text("Owed: ", fontSize = 13.sp, color = CBColors.TextMuted)
                             Text(
-                                text = AllocationEngine.formatMinor(owedToMe, summaryCurrency),
+                                text = AllocationEngine.formatMinor(owedToYouMinor, summaryCurrency),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (owedToMe > 0L) CBColors.Action else CBColors.TextMuted,
+                                color = if (owedToYouMinor > 0L) CBColors.Action else CBColors.TextMuted,
                             )
                         }
                         Row {
                             Text("You owe: ", fontSize = 13.sp, color = CBColors.TextMuted)
                             Text(
-                                text = AllocationEngine.formatMinor(iOwe, summaryCurrency),
+                                text = AllocationEngine.formatMinor(youOweMinor, summaryCurrency),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (iOwe > 0L) CBColors.Red else CBColors.TextMuted,
+                                color = if (youOweMinor > 0L) CBColors.Red else CBColors.TextMuted,
                             )
                         }
                     }
@@ -241,16 +245,16 @@ fun DashboardScreen(state: AppStateHolder) {
                 // Slot 2: Needs Attention OR Recent Activity fallback
                 if (needsAttention.isNotEmpty()) {
                     val (topGroup, topExpense) = needsAttention.first()
-                    val uid = state.currentUserId
-                    val payerLabel = if (topExpense.primaryPayerId == uid) {
+                    val currentUserId = state.currentUserId
+                    val payerLabel = if (topExpense.primaryPayerId == currentUserId) {
                         "You"
                     } else {
                         topGroup.participantById(topExpense.primaryPayerId)?.firstName ?: "Member"
                     }
                     val waitingOthers = topExpense.participantIds
-                        .filter { it !in topExpense.reviewedBy && it != uid }
+                        .filter { it !in topExpense.reviewedBy && it != currentUserId }
                         .map { topGroup.participantById(it)?.firstName ?: "Member" }
-                    val needsMyReview = uid in topExpense.participantIds && uid !in topExpense.reviewedBy
+                    val needsMyReview = currentUserId in topExpense.participantIds && currentUserId !in topExpense.reviewedBy
                     val footerLeft = when {
                         needsMyReview -> "Your review is needed"
                         waitingOthers.isNotEmpty() -> "Waiting on ${waitingOthers.joinToString(" & ")}"
@@ -259,7 +263,7 @@ fun DashboardScreen(state: AppStateHolder) {
 
                     SectionHeaderRow(
                         title = "Needs Attention",
-                        actionText = "See all \u203a",
+                        actionText = "See all",
                         onAction = { state.navigateTo(Screen.ActivityFeed) },
                     )
 
@@ -304,18 +308,17 @@ fun DashboardScreen(state: AppStateHolder) {
                                 color = if (needsMyReview) CBColors.AmberText else CBColors.TextSubtle,
                                 fontWeight = if (needsMyReview) FontWeight.SemiBold else FontWeight.Normal,
                             )
-                            Text(
-                                text = "Review \u203a",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CBColors.Action,
+                            ActionChevronLink(
+                                text = "Review",
+                                fontSizeSp = 12.5f,
+                                iconSize = 15.dp,
                             )
                         }
                     }
                 } else if (recentTransactions.isNotEmpty()) {
                     SectionHeaderRow(
                         title = "Recent Activity",
-                        actionText = "See all \u203a",
+                        actionText = "See all",
                         onAction = { state.navigateTo(Screen.ActivityFeed) },
                     )
                     CreamCard(contentPadding = 14.dp) {
@@ -528,12 +531,11 @@ private fun SectionHeaderRow(
             fontWeight = FontWeight.Bold,
             color = CBColors.Ink,
         )
-        Text(
+        ActionChevronLink(
             text = actionText,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = CBColors.Action,
-            modifier = Modifier.clickable(onClick = onAction),
+            onClick = onAction,
+            fontSizeSp = 13.5f,
+            iconSize = 16.dp,
         )
     }
 }
@@ -574,9 +576,9 @@ private fun DashboardGroupRow(
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            AvatarStack(others.ifEmpty { group.activeMembers }, size = 32.dp)
+            AvatarStack(others.ifEmpty { group.activeMembers }, size = 28.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = group.name,
@@ -595,7 +597,7 @@ private fun DashboardGroupRow(
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             text = if (bal == 0L) "Settled" else AllocationEngine.formatMinor(bal, group.currency, showPlus = bal > 0L),
             fontFamily = MonoFamily,

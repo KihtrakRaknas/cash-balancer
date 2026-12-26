@@ -54,9 +54,97 @@ class LiveScreenSnapshotTest {
 
     @Test
     fun renderAllKeyScreensForVisualInspection() {
-        // 1. Welcome
+        // 1. Welcome (resting + mid-print emerging from slot)
         val sWelcome = AppStateHolder()
         renderScreenToPng("01_welcome", sWelcome)
+
+        outputDir.mkdirs()
+        val liveScene = ImageComposeScene(width = 796, height = 1688, density = Density(2f))
+        try {
+            val sLivePrint = AppStateHolder()
+            liveScene.setContent { App(state = sLivePrint) }
+            liveScene.render(nanoTime = 0L)
+            liveScene.render(nanoTime = 30_000_000L)
+            val midWelcome = liveScene.render(nanoTime = 170_000_000L) // ~140ms into 580ms thermal feed
+            File(outputDir, "01b_welcome_mid_print.png")
+                .writeBytes(midWelcome.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+
+            // Finish printing Welcome, then trigger Send verification code and capture mid-feed!
+            liveScene.render(nanoTime = 1_350_000_000L)
+            sLivePrint.requestOnboardingCode("+1", "(555) 123-4567")
+            liveScene.render(nanoTime = 1_370_000_000L) // Frame 0 of step change (effectiveFeedFraction == 1f)
+            liveScene.render(nanoTime = 1_390_000_000L) // Animation latches start
+            val midFeed = liveScene.render(nanoTime = 1_960_000_000L) // ~570ms into 1150ms stepped thermal print feed
+            File(outputDir, "02b_verify_mid_feed.png")
+                .writeBytes(midFeed.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        } finally {
+            liveScene.close()
+        }
+
+        // Render Back rip-off frame reusing the shared ReceiptPrinterController with printer slot kept anchored
+        val backRipScene = ImageComposeScene(width = 796, height = 1688, density = Density(2f))
+        try {
+            val sBackRipDemo = AppStateHolder()
+            sBackRipDemo.skipPhoneSetupOnWelcome()
+            val triggerBackRip = androidx.compose.runtime.mutableStateOf(false)
+            backRipScene.setContent {
+                val ctrl = com.cashbalancer.app.components.rememberReceiptPrinterController()
+                androidx.compose.runtime.LaunchedEffect(triggerBackRip.value) {
+                    if (triggerBackRip.value) ctrl.ripOffAndComplete(exitSlot = false) {}
+                }
+                com.cashbalancer.app.theme.CashBalancerTheme {
+                    com.cashbalancer.app.screens.OnboardingPrinterScreen(
+                        state = sBackRipDemo,
+                        onboarding = sBackRipDemo.currentScreen as com.cashbalancer.app.model.Screen.Onboarding,
+                        printerOverride = ctrl,
+                    )
+                }
+            }
+            backRipScene.render(nanoTime = 0L)
+            backRipScene.render(nanoTime = 1_350_000_000L)
+            triggerBackRip.value = true
+            backRipScene.render(nanoTime = 1_370_000_000L)
+            backRipScene.render(nanoTime = 1_390_000_000L)
+            val backRip = backRipScene.render(nanoTime = 1_750_000_000L) // Detached above anchored slot
+            File(outputDir, "02c_back_rip_slot_stays.png")
+                .writeBytes(backRip.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        } finally {
+            backRipScene.close()
+        }
+
+        // Render explicit receipt rip-off sequence frames from the shared ReceiptPrinterController
+        val ripScene = ImageComposeScene(width = 796, height = 1688, density = Density(2f))
+        try {
+            val sRipDemo = AppStateHolder()
+            sRipDemo.skipPhoneSetupOnWelcome()
+            val triggerRip = androidx.compose.runtime.mutableStateOf(false)
+            ripScene.setContent {
+                val ctrl = com.cashbalancer.app.components.rememberReceiptPrinterController()
+                androidx.compose.runtime.LaunchedEffect(triggerRip.value) {
+                    if (triggerRip.value) ctrl.ripOffAndComplete {}
+                }
+                com.cashbalancer.app.theme.CashBalancerTheme {
+                    com.cashbalancer.app.screens.OnboardingPrinterScreen(
+                        state = sRipDemo,
+                        onboarding = sRipDemo.currentScreen as com.cashbalancer.app.model.Screen.Onboarding,
+                        printerOverride = ctrl,
+                    )
+                }
+            }
+            ripScene.render(nanoTime = 0L)
+            ripScene.render(nanoTime = 1_350_000_000L)
+            triggerRip.value = true
+            ripScene.render(nanoTime = 1_370_000_000L) // LaunchedEffect starts ripOffAndComplete
+            ripScene.render(nanoTime = 1_390_000_000L)
+            val ripDetach = ripScene.render(nanoTime = 1_750_000_000L) // Beat 2: serrated bottom detached above slot
+            File(outputDir, "03b_rip_detach.png")
+                .writeBytes(ripDetach.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            val ripFlight = ripScene.render(nanoTime = 2_350_000_000L) // Beat 3: slow-to-faster diagonal tear-away
+            File(outputDir, "03c_rip_flight.png")
+                .writeBytes(ripFlight.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        } finally {
+            ripScene.close()
+        }
 
         // 2. Verify Phone
         val sVerify = AppStateHolder()
@@ -193,5 +281,10 @@ class LiveScreenSnapshotTest {
         val sSettings = signedInAliceState()
         sSettings.navigateTo(Screen.AppSettings)
         renderScreenToPng("19_app_settings", sSettings)
+
+        // 20. Create Group Modal (showcases FIELD-style shared CurrencyPicker)
+        val sCreateGroup = signedInAliceState()
+        sCreateGroup.showCreateGroupModal = true
+        renderScreenToPng("20_create_group_modal", sCreateGroup)
     }
 }

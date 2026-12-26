@@ -14,4 +14,4 @@ The paper feeds upward from the fixed slot, pushing Welcome up. A dashed zigzag 
 
 - **Add photo** opens the photo picker and returns to the form.
 - **Continue** saves the profile and opens [Dashboard](../dashboard/README.md). An animation makes it look like the receipt is "torn" off the printer. Slot then slides off screen.
-- **Back** tears off the entire strip at the slot. Once it clears, a fresh [Welcome](../welcome/README.md) receipt prints upward.
+- **Back** rips the current receipt off the slot (keeping the slot anchored) and prints the previous section ([Welcome](../welcome/README.md) when reached via **Set up later**, or [Verify your number](../phone-verification/README.md) after OTP) fresh upward from the slot.

@@ -11,7 +11,7 @@ A dashed divider separates the branding from the phone entry form: a country pic
 ## Actions leading here
 
 - Opening the app for the first time prints the welcome receipt.
-- **Back** on [Registration](../registration/README.md) tears off the entire strip at the slot. Once it clears, a fresh welcome receipt prints.
+- **Back** on [Verify your number](../phone-verification/README.md) or [Registration](../registration/README.md) (when reached via **Set up later**) rips the current receipt off the slot (keeping the slot anchored) and prints Welcome back out with prior input preserved.
 
 ## Where each action leads
 

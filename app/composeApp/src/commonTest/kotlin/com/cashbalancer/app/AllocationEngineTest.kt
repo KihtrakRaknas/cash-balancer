@@ -344,4 +344,43 @@ class AllocationEngineTest {
         val sammyGroup = api.listGroups(archived = false).first { it.name == "Sammy & Terry" }
         assertEquals(-2700L, sammyGroup.myBalanceMinor)
     }
+
+    @Test
+    fun onboardingScrollBackPreservesTearCounterAcrossOtpAndSkipPaths() {
+        val state = com.cashbalancer.app.state.AppStateHolder()
+
+        // Path 1: Welcome -> OTP -> Back -> Welcome (no tear/reload)
+        assertEquals(null, state.requestOnboardingCode("+1", "(555) 123-4567"))
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.VERIFY_PHONE, (state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding).step)
+        state.scrollBackOnboarding()
+        val afterOtpBack = state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.WELCOME, afterOtpBack.step)
+        assertEquals(0, state.onboardingTearCounter)
+
+        // Path 2: Welcome -> Set up later (Registration) -> Back -> Welcome (no tear/reload)
+        state.skipPhoneSetupOnWelcome()
+        val skipReg = state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.REGISTRATION, skipReg.step)
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.WELCOME, skipReg.previousStep)
+        state.scrollBackOnboarding()
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.WELCOME, (state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding).step)
+        assertEquals(0, state.onboardingTearCounter)
+
+        // Path 3: Welcome -> OTP (new number) -> Registration -> Back -> OTP -> Back -> Welcome
+        assertEquals(null, state.requestOnboardingCode("+1", "(202) 555-0199"))
+        assertEquals(null, state.submitOnboardingCode("482190"))
+        val otpReg = state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.REGISTRATION, otpReg.step)
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.VERIFY_PHONE, otpReg.previousStep)
+        state.scrollBackOnboarding()
+        val backToOtp = state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.VERIFY_PHONE, backToOtp.step)
+        assertEquals("+1 (202) 555-0199", backToOtp.phoneDisplay)
+        // Challenge remains active so user can verify again or go back to Welcome
+        assertNotNull(state.activeChallenge)
+        assertEquals(null, state.pendingVerifiedPhoneForRegistration)
+        state.scrollBackOnboarding()
+        assertEquals(com.cashbalancer.app.model.OnboardingStep.WELCOME, (state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding).step)
+        assertEquals(0, state.onboardingTearCounter)
+    }
 }

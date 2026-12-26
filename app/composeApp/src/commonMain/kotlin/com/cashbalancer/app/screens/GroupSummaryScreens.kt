@@ -62,7 +62,8 @@ import com.cashbalancer.app.components.CBCurrencyField
 import com.cashbalancer.app.components.CBTextField
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
-import com.cashbalancer.app.components.CurrencyPickerPill
+import com.cashbalancer.app.components.CurrencyPicker
+import com.cashbalancer.app.components.CurrencyPickerStyle
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.FullBillModeSelector
 import com.cashbalancer.app.components.FullBillParticipantSharesList
@@ -75,6 +76,7 @@ import com.cashbalancer.app.components.PillBackButton
 import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
 import com.cashbalancer.app.components.SegmentedControl
+import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.SerratedReceiptCard
 import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.math.AllocationEngine
@@ -393,6 +395,7 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                         LiquidGlassPill(
                             label = "Scan Receipt",
                             icon = Icons.Rounded.CropFree,
+                            iconSize = 18.dp,
                             tinted = false,
                             onClick = {
                                 state.showAddMenuForGroupId = null
@@ -402,6 +405,7 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                         LiquidGlassPill(
                             label = "Add Expense",
                             icon = Icons.Rounded.AttachMoney,
+                            iconSize = 20.dp,
                             tinted = false,
                             onClick = {
                                 state.showAddMenuForGroupId = null
@@ -411,6 +415,7 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                         LiquidGlassPill(
                             label = "Settle Up",
                             icon = Icons.Rounded.SwapHoriz,
+                            iconSize = 20.dp,
                             tinted = false,
                             onClick = {
                                 state.showAddMenuForGroupId = null
@@ -423,6 +428,7 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                 LiquidGlassPill(
                     label = if (menuExpanded) null else "Add",
                     icon = if (menuExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
+                    iconSize = 19.dp,
                     tinted = !menuExpanded,
                     onClick = {
                         state.showAddMenuForGroupId = if (menuExpanded) null else group.groupId
@@ -619,7 +625,7 @@ private fun GroupTransactionRow(
 
 /**
  * Combined Add Expense Sheet (`04 Add expense full bill sheet.png` & `05 Add expense by item sheet.png`).
- * Reuses `SegmentedControl("Full Bill", "By Item")`, `CurrencyPickerPill`, `FullBillModeSelector`,
+ * Reuses `SegmentedControl("Full Bill", "By Item")`, `CurrencyPicker`, `FullBillModeSelector`,
  * `FullBillParticipantSharesList`, `ItemAssignmentCard`, and `PaidBySelectorRow` from `SplitBuilderComponents`.
  */
 @Composable
@@ -685,32 +691,13 @@ fun AddExpenseSheet(state: AppStateHolder) {
             val currSpec = SupportedCurrency.fromCode(txCurrency)
 
             // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column {
-                    Text(
-                        text = "Add Expense",
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.4).sp,
-                        color = CBColors.Ink,
-                    )
-                    Text(
-                        text = group.name,
-                        fontSize = 12.5.sp,
-                        color = CBColors.TextMuted,
-                    )
-                }
-                CircleIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Close",
-                    onClick = { state.showAddExpenseForGroupId = null },
-                    size = 31.dp,
-                )
-            }
+            SheetHeader(
+                title = "Add Expense",
+                subtitle = group.name,
+                titleSizeSp = 21f,
+                closeButtonSize = 31.dp,
+                onClose = { state.showAddExpenseForGroupId = null },
+            )
 
             // Two-tab segmented toggle: Full Bill | By Item
             SegmentedControl(
@@ -773,9 +760,10 @@ fun AddExpenseSheet(state: AppStateHolder) {
                         label = "Amount",
                         large = true,
                         trailing = {
-                            CurrencyPickerPill(
+                            CurrencyPicker(
                                 selectedCurrency = txCurrency,
                                 onSelectCurrency = { txCurrency = it },
+                                style = CurrencyPickerStyle.PILL,
                             )
                         },
                     )
@@ -925,9 +913,10 @@ fun AddExpenseSheet(state: AppStateHolder) {
                         label = "What was it for?",
                         placeholder = "Dinner at Bistro, grocery run\u2026",
                         trailing = {
-                            CurrencyPickerPill(
+                            CurrencyPicker(
                                 selectedCurrency = txCurrency,
                                 onSelectCurrency = { txCurrency = it },
+                                style = CurrencyPickerStyle.PILL,
                             )
                         },
                     )
@@ -1215,35 +1204,16 @@ fun SettleUpSheet(state: AppStateHolder) {
             }
             val currSpec = SupportedCurrency.fromCode(txCurrency)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column {
-                    Text(
-                        text = "Settle Up",
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.4).sp,
-                        color = CBColors.Ink,
-                    )
-                    Text(
-                        text = "Record a payment in ${group.name}",
-                        fontSize = 12.5.sp,
-                        color = CBColors.TextMuted,
-                    )
-                }
-                CircleIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Close",
-                    onClick = {
-                        state.showSettleUpForGroupId = null
-                        state.settleUpPrefill = null
-                    },
-                    size = 31.dp,
-                )
-            }
+            SheetHeader(
+                title = "Settle Up",
+                subtitle = "Record a payment in ${group.name}",
+                titleSizeSp = 21f,
+                closeButtonSize = 31.dp,
+                onClose = {
+                    state.showSettleUpForGroupId = null
+                    state.settleUpPrefill = null
+                },
+            )
 
             CBCurrencyField(
                 value = amountText,
@@ -1252,9 +1222,10 @@ fun SettleUpSheet(state: AppStateHolder) {
                 label = "Amount",
                 large = true,
                 trailing = {
-                    CurrencyPickerPill(
+                    CurrencyPicker(
                         selectedCurrency = txCurrency,
                         onSelectCurrency = { txCurrency = it },
+                        style = CurrencyPickerStyle.PILL,
                     )
                 },
             )
@@ -1466,22 +1437,12 @@ fun GroupActivityHistorySheet(state: AppStateHolder) {
         onDismiss = { state.showGroupActivitySheetForId = null },
     ) {
         if (group != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text("Group History", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-                    Text(group.name, fontSize = 12.5.sp, color = CBColors.TextMuted)
-                }
-                CircleIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Close",
-                    onClick = { state.showGroupActivitySheetForId = null },
-                    size = 32.dp,
-                )
-            }
+            SheetHeader(
+                title = "Group History",
+                subtitle = group.name,
+                closeButtonSize = 32.dp,
+                onClose = { state.showGroupActivitySheetForId = null },
+            )
 
             Column(
                 modifier = Modifier

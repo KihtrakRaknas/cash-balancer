@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +31,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -95,6 +100,7 @@ class SerratedReceiptShape(
     private val toothCount: Int = 15,
     private val toothHeight: Dp = 9.dp,
     private val bottomRadius: Dp = 18.dp,
+    private val bottomSerrated: Boolean = false,
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -113,7 +119,15 @@ class SerratedReceiptShape(
                 lineTo(x0 + toothW * 0.5f, 0f)
                 lineTo(x0 + toothW, toothH)
             }
-            if (r > 0.5f) {
+            if (bottomSerrated) {
+                val botBaseY = size.height - toothH
+                lineTo(size.width, botBaseY)
+                for (i in count - 1 downTo 0) {
+                    val x0 = i * toothW
+                    lineTo(x0 + toothW * 0.5f, size.height)
+                    lineTo(x0, botBaseY)
+                }
+            } else if (r > 0.5f) {
                 lineTo(size.width, size.height - r)
                 arcTo(
                     rect = Rect(size.width - 2f * r, size.height - 2f * r, size.width, size.height),
@@ -710,7 +724,9 @@ fun PillBackButton(
         shadowElevation = 1.5.dp,
     ) {
         Row(
-            modifier = Modifier.padding(start = 7.dp, end = 13.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier
+                .height(34.dp)
+                .padding(start = 6.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -723,6 +739,9 @@ fun PillBackButton(
             Text(
                 text = label,
                 fontSize = 13.5.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+                softWrap = false,
                 fontWeight = FontWeight.SemiBold,
                 color = CBColors.Ink,
             )
@@ -770,17 +789,90 @@ fun StatusPill(
         PillTone.MUTED -> Triple(CBColors.AvatarGreyBg, CBColors.CardBorder, CBColors.TextMuted)
     }
     Surface(
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 22.dp),
         shape = CircleShape,
         color = bg,
         border = BorderStroke(1.dp, border),
     ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                fontSize = 11.sp,
+                lineHeight = 12.sp,
+                maxLines = 1,
+                softWrap = false,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+            )
+        }
+    }
+}
+
+/**
+ * Action text link paired with a crisp chevron icon (`See all ›`, `Review ›`, `Edit ›`).
+ */
+@Composable
+fun ActionChevronLink(
+    text: String,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    color: Color = CBColors.Action,
+    fontSizeSp: Float = 13f,
+    fontWeight: FontWeight = FontWeight.Bold,
+    iconSize: Dp = 15.dp,
+) {
+    Row(
+        modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+    ) {
         Text(
             text = text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp + 1f).sp,
+            maxLines = 1,
+            softWrap = false,
+            fontWeight = fontWeight,
+            color = color,
+        )
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+/**
+ * Crisp inline `· Reviewed ✓` status label using a vector checkmark instead of uneven Unicode glyph.
+ */
+@Composable
+fun InlineReviewedLabel(
+    fontSizeSp: Float = 11.5f,
+    prefixDot: Boolean = true,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = if (prefixDot) "\u00b7 Reviewed" else "Reviewed",
+            fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp + 1f).sp,
+            maxLines = 1,
+            softWrap = false,
+            fontWeight = FontWeight.Bold,
+            color = CBColors.Action,
+        )
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = CBColors.Action,
+            modifier = Modifier.size((fontSizeSp + 1.5f).dp),
         )
     }
 }
@@ -791,20 +883,28 @@ fun PersonAvatar(
     color: Color,
     size: Dp = 34.dp,
     ringColor: Color = CBColors.Canvas,
+    fontScale: Float = 0.34f,
+    ringWidth: Dp = 2.dp,
 ) {
+    val fontSizeSp = size.value * fontScale
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
             .background(color)
-            .border(2.dp, ringColor, CircleShape),
+            .border(ringWidth, ringColor, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = initials,
-            fontSize = (size.value * 0.34f).sp,
+            fontSize = fontSizeSp.sp,
+            lineHeight = fontSizeSp.sp,
+            letterSpacing = (-0.3).sp,
+            maxLines = 1,
+            softWrap = false,
             fontWeight = FontWeight.Bold,
             color = CBColors.Canvas,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -818,31 +918,45 @@ fun AvatarStack(
     val visible = participants.take(2)
     val overflow = (participants.size - 2).coerceAtLeast(0)
     val count = visible.size + if (overflow > 0) 1 else 0
+    // Use 0.80f stride + slightly smaller initials so two-letter initials (BM, JJ, MJ, SH) stay unclipped
+    val stride = size * 0.80f
     Box(
         modifier = Modifier
-            .width(size + (size * 0.65f) * (count - 1).coerceAtLeast(0))
+            .width(size + stride * (count - 1).coerceAtLeast(0))
             .height(size)
     ) {
         visible.forEachIndexed { idx, p ->
-            Box(modifier = Modifier.offset(x = (size * 0.65f) * idx)) {
-                PersonAvatar(p.initials, p.avatarColor, size = size, ringColor = ringColor)
+            Box(modifier = Modifier.offset(x = stride * idx)) {
+                PersonAvatar(
+                    initials = p.initials,
+                    color = p.avatarColor,
+                    size = size,
+                    ringColor = ringColor,
+                    fontScale = 0.28f,
+                    ringWidth = 1.6.dp,
+                )
             }
         }
         if (overflow > 0) {
+            val plusSizeSp = size.value * 0.31f
             Box(
                 modifier = Modifier
-                    .offset(x = (size * 0.65f) * visible.size)
+                    .offset(x = stride * visible.size)
                     .size(size)
                     .clip(CircleShape)
                     .background(CBColors.AvatarGreyBg)
-                    .border(2.dp, ringColor, CircleShape),
+                    .border(1.6.dp, ringColor, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "+$overflow",
-                    fontSize = 11.sp,
+                    fontSize = plusSizeSp.sp,
+                    lineHeight = plusSizeSp.sp,
+                    maxLines = 1,
+                    softWrap = false,
                     fontWeight = FontWeight.Bold,
                     color = CBColors.AvatarGreen,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -864,6 +978,7 @@ fun PrimaryButton(
             .fillMaxWidth()
             .height(50.dp),
         shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = CBColors.Action,
             contentColor = CBColors.OnAction,
@@ -874,9 +989,17 @@ fun PrimaryButton(
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = CBColors.OnAction, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
         }
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = CBColors.OnAction)
+        Text(
+            text = text,
+            fontSize = 15.sp,
+            lineHeight = 16.sp,
+            maxLines = 1,
+            softWrap = false,
+            fontWeight = FontWeight.SemiBold,
+            color = CBColors.OnAction,
+        )
     }
 }
 
@@ -894,6 +1017,7 @@ fun SecondaryOutlineButton(
             .fillMaxWidth()
             .height(48.dp),
         shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         border = BorderStroke(1.5.dp, if (enabled) CBColors.Action else CBColors.InputBorder),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = CBColors.Canvas,
@@ -904,6 +1028,9 @@ fun SecondaryOutlineButton(
         Text(
             text = text,
             fontSize = 14.5.sp,
+            lineHeight = 16.sp,
+            maxLines = 1,
+            softWrap = false,
             fontWeight = FontWeight.Bold,
             color = if (enabled) CBColors.Action else CBColors.TextDisabled,
         )
@@ -922,13 +1049,22 @@ fun DangerOutlineButton(
             .fillMaxWidth()
             .height(47.dp),
         shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         border = BorderStroke(1.3.dp, CBColors.RedBorder),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = CBColors.RedSoftBg,
             contentColor = CBColors.Red,
         ),
     ) {
-        Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Red)
+        Text(
+            text = text,
+            fontSize = 14.5.sp,
+            lineHeight = 16.sp,
+            maxLines = 1,
+            softWrap = false,
+            fontWeight = FontWeight.Bold,
+            color = CBColors.Red,
+        )
     }
 }
 
@@ -1008,6 +1144,9 @@ fun SegmentedControl(
                     Text(
                         text = label,
                         fontSize = 13.5.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 1,
+                        softWrap = false,
                         fontWeight = FontWeight.SemiBold,
                         color = if (active) CBColors.Ink else CBColors.TextMuted,
                     )
@@ -1027,6 +1166,7 @@ fun LiquidGlassPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tinted: Boolean = true,
+    iconSize: Dp = 19.dp,
 ) {
     val bgBrush = if (tinted) {
         Brush.linearGradient(
@@ -1048,24 +1188,38 @@ fun LiquidGlassPill(
 
     Box(
         modifier = modifier
+            .heightIn(min = 44.dp)
             .shadow(10.dp, CircleShape, ambientColor = CBColors.Ink.copy(alpha = 0.25f))
             .clip(CircleShape)
             .background(bgBrush)
             .border(1.dp, rimColor, CircleShape)
             .clickable(onClick = onClick)
             .padding(
-                horizontal = if (label != null) 18.dp else 13.dp,
-                vertical = 12.dp,
+                horizontal = if (label != null) 16.dp else 12.dp,
+                vertical = 11.dp,
             ),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(19.dp))
+            Box(
+                modifier = Modifier.size(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(iconSize))
+            }
             if (label != null) {
-                Text(label, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = contentColor)
+                Text(
+                    text = label,
+                    fontSize = 14.5.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor,
+                )
             }
         }
     }
@@ -1112,5 +1266,164 @@ fun BottomSheetOverlay(
                 }
             }
         }
+    }
+}
+
+/**
+ * Standard header shown at the top of every modal bottom sheet:
+ * bold title, optional muted subtitle, and a circular close (`X`) button on the right.
+ */
+@Composable
+fun SheetHeader(
+    title: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    titleSizeSp: Float = 20f,
+    closeButtonSize: Dp = 30.dp,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = if (subtitle != null) Alignment.Top else Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(
+                text = title,
+                fontSize = titleSizeSp.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.4).sp,
+                color = CBColors.Ink,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.5.sp,
+                    color = CBColors.TextMuted,
+                )
+            }
+        }
+        CircleIconButton(
+            icon = Icons.Rounded.Close,
+            contentDescription = "Close",
+            onClick = onClose,
+            size = closeButtonSize,
+        )
+    }
+}
+
+/**
+ * Top navigation bar for multi-step flows (for example, `Receipt` steps 1–3):
+ * a pill back button on the left and an optional step indicator (`Step 2 of 3`) on the right.
+ */
+@Composable
+fun StepHeaderBar(
+    backLabel: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    stepLabel: String? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PillBackButton(label = backLabel, onClick = onBack)
+        if (!stepLabel.isNullOrBlank()) {
+            Text(
+                text = stepLabel,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = CBColors.TextMuted,
+            )
+        }
+    }
+}
+
+/**
+ * Top navigation bar with a pill back button on the left and a truly centered page title.
+ * Uses a `Box` instead of a `Row` so the title stays centered regardless of the back label's width.
+ */
+@Composable
+fun CenteredNavBar(
+    backLabel: String,
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp),
+    ) {
+        PillBackButton(
+            label = backLabel,
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
+        Text(
+            text = title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = CBColors.Ink,
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
+}
+
+/**
+ * Standard large screen title with an optional muted description line underneath.
+ */
+@Composable
+fun ScreenTitleHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.5).sp,
+            color = CBColors.Ink,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                color = CBColors.TextMuted,
+            )
+        }
+    }
+}
+
+/**
+ * Single receipt summary row pairing a label on the left with a right-aligned money value
+ * (used for Sales Tax, Tip, Discount, etc.).
+ */
+@Composable
+fun AmountSummaryRow(
+    label: String,
+    amountText: String,
+    modifier: Modifier = Modifier,
+    labelColor: Color = CBColors.TextMuted,
+    amountColor: Color = CBColors.Ink,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, fontSize = 13.5.sp, color = labelColor)
+        Text(
+            text = amountText,
+            fontFamily = MonoFamily,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = amountColor,
+        )
     }
 }

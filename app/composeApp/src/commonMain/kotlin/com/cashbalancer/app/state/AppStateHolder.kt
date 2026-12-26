@@ -40,6 +40,19 @@ data class SettleUpPrefill(
     val amountMinor: Long,
 )
 
+/**
+ * Named summary of the signed-in user's balances across all active groups,
+ * converted into the primary currency when a group uses a different currency.
+ */
+data class BalanceSummary(
+    val owedToYouMinor: Long,
+    val youOweMinor: Long,
+    val currency: String,
+) {
+    val netMinor: Long
+        get() = owedToYouMinor - youOweMinor
+}
+
 class AppStateHolder(
     private val api: CashBalancerApi = MockCashBalancerApi(),
 ) {
@@ -159,23 +172,27 @@ class AppStateHolder(
     /**
      * Overall balance summary across active groups sharing the primary currency (or converted to USD).
      */
-    fun overallBalanceSummary(): Triple<Long, Long, String> {
+    fun overallBalanceSummary(): BalanceSummary {
         revision
         val groups = activeGroups()
         val primaryCurrency = groups.firstOrNull()?.currency ?: "USD"
-        var owedToMe = 0L
-        var iOwe = 0L
-        for (g in groups) {
-            val balInPrimary = if (g.currency == primaryCurrency) {
-                g.myBalanceMinor
+        var owedToYouMinor = 0L
+        var youOweMinor = 0L
+        for (group in groups) {
+            val balanceInPrimary = if (group.currency == primaryCurrency) {
+                group.myBalanceMinor
             } else {
-                val rate = api.getExchangeRate(g.currency, primaryCurrency).getOrNull()?.rate ?: 1.0
-                kotlin.math.round(g.myBalanceMinor * rate).toLong()
+                val rate = exchangeRate(group.currency, primaryCurrency)
+                kotlin.math.round(group.myBalanceMinor * rate).toLong()
             }
-            if (balInPrimary > 0L) owedToMe += balInPrimary
-            else if (balInPrimary < 0L) iOwe += -balInPrimary
+            if (balanceInPrimary > 0L) owedToYouMinor += balanceInPrimary
+            else if (balanceInPrimary < 0L) youOweMinor += -balanceInPrimary
         }
-        return Triple(owedToMe, iOwe, primaryCurrency)
+        return BalanceSummary(
+            owedToYouMinor = owedToYouMinor,
+            youOweMinor = youOweMinor,
+            currency = primaryCurrency,
+        )
     }
 
     /**
@@ -291,6 +308,36 @@ class AppStateHolder(
         )
     }
 
+    fun scrollBackOnboarding() {
+        val cur = currentScreen as? Screen.Onboarding ?: return
+        when (cur.step) {
+            OnboardingStep.WELCOME -> Unit
+            OnboardingStep.VERIFY_PHONE -> {
+                activeChallenge = null
+                currentScreen = Screen.Onboarding(
+                    step = OnboardingStep.WELCOME,
+                    previousStep = null,
+                )
+            }
+            OnboardingStep.REGISTRATION -> {
+                pendingVerifiedPhoneForRegistration = null
+                if (cur.previousStep == OnboardingStep.VERIFY_PHONE) {
+                    currentScreen = Screen.Onboarding(
+                        step = OnboardingStep.VERIFY_PHONE,
+                        previousStep = OnboardingStep.WELCOME,
+                        phoneDisplay = cur.phoneDisplay,
+                        phoneE164 = cur.phoneE164,
+                    )
+                } else {
+                    currentScreen = Screen.Onboarding(
+                        step = OnboardingStep.WELCOME,
+                        previousStep = null,
+                    )
+                }
+            }
+        }
+    }
+
     fun tearBackToWelcome() {
         activeChallenge = null
         pendingVerifiedPhoneForRegistration = null
@@ -298,13 +345,19 @@ class AppStateHolder(
         currentScreen = Screen.Onboarding(step = OnboardingStep.WELCOME, previousStep = null)
     }
 
-    fun submitOnboardingCode(code: String): String? {
+    fun submitOnboardingCode(
+        code: String,
+        navigateImmediately: Boolean = true,
+    ): String? {
         val challenge = activeChallenge ?: return "Request a verification code first."
         val res = api.confirmPhoneVerification(challenge.verificationId, code).getOrElse { return it.message }
         bump()
         when (res.outcome) {
-            VerificationOutcome.SIGNED_IN -> {
-                resetTo(Screen.Dashboard)
+            VerificationOutcome.SIGNED_IN,
+            VerificationOutcome.LINKED -> {
+                if (navigateImmediately) {
+                    resetTo(Screen.Dashboard)
+                }
             }
             VerificationOutcome.REGISTRATION_REQUIRED -> {
                 pendingVerifiedPhoneForRegistration = challenge.phoneNumber
@@ -316,14 +369,17 @@ class AppStateHolder(
                     phoneE164 = challenge.phoneNumber,
                 )
             }
-            VerificationOutcome.LINKED -> {
-                resetTo(Screen.Dashboard)
-            }
         }
         return null
     }
 
-    fun completeRegistration(name: String, username: String, hasPhoto: Boolean, avatarColorIndex: Int): String? {
+    fun completeRegistration(
+        name: String,
+        username: String,
+        hasPhoto: Boolean,
+        avatarColorIndex: Int,
+        navigateImmediately: Boolean = true,
+    ): String? {
         api.registerUser(
             name = name,
             username = username,
@@ -334,8 +390,14 @@ class AppStateHolder(
         pendingVerifiedPhoneForRegistration = null
         activeChallenge = null
         bump()
-        resetTo(Screen.Dashboard)
+        if (navigateImmediately) {
+            resetTo(Screen.Dashboard)
+        }
         return null
+    }
+
+    fun finishOnboardingToDashboard() {
+        resetTo(Screen.Dashboard)
     }
 
     // --- Invitations & Groups ---

@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cashbalancer.app.components.ActionChevronLink
 import com.cashbalancer.app.components.AvatarStack
 import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.BottomSheetOverlay
@@ -73,11 +74,13 @@ import com.cashbalancer.app.components.CBCurrencyField
 import com.cashbalancer.app.components.CBTextField
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
-import com.cashbalancer.app.components.CurrencyPickerPill
+import com.cashbalancer.app.components.CurrencyPicker
+import com.cashbalancer.app.components.CurrencyPickerStyle
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.FullBillModeSelector
 import com.cashbalancer.app.components.FullBillParticipantSharesList
 import com.cashbalancer.app.components.InfoBanner
+import com.cashbalancer.app.components.InlineReviewedLabel
 import com.cashbalancer.app.components.ItemAssignmentCard
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.PaidBySelectorRow
@@ -85,10 +88,13 @@ import com.cashbalancer.app.components.PersonAvatar
 import com.cashbalancer.app.components.PillBackButton
 import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
+import com.cashbalancer.app.components.ScreenTitleHeader
 import com.cashbalancer.app.components.SecondaryOutlineButton
 import com.cashbalancer.app.components.SegmentedControl
 import com.cashbalancer.app.components.SerratedReceiptCard
+import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.StatusPill
+import com.cashbalancer.app.components.StepHeaderBar
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.ExpenseItem
 import com.cashbalancer.app.model.FullBillMode
@@ -122,24 +128,13 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PillBackButton(
-                    label = "Retake",
-                    onClick = {
-                        state.navigateTo(Screen.ReceiptCapture(draft.groupId.ifEmpty { null }), pushBackStack = false)
-                    },
-                )
-                Text(
-                    text = "Step 1 of 3",
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CBColors.TextMuted,
-                )
-            }
+            StepHeaderBar(
+                backLabel = "Retake",
+                stepLabel = "Step 1 of 3",
+                onBack = {
+                    state.navigateTo(Screen.ReceiptCapture(draft.groupId.ifEmpty { null }), pushBackStack = false)
+                },
+            )
 
             // Editable Receipt Title + Currency selector
             Row(
@@ -184,21 +179,22 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = "Rename receipt",
                                 tint = CBColors.TextDisabled,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.padding(top = 2.dp).size(17.dp),
                             )
                         }
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Tap any item or charge to edit before continuing",
+                        text = "Tap any row to edit before continuing.",
                         fontSize = 13.sp,
                         color = CBColors.TextMuted,
                     )
                 }
 
-                CurrencyPickerPill(
+                CurrencyPicker(
                     selectedCurrency = billCurrency,
                     onSelectCurrency = { state.setDraftOriginalCurrency(it) },
+                    style = CurrencyPickerStyle.PILL,
                     tinted = false,
                 )
             }
@@ -316,17 +312,23 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                         Icon(Icons.Rounded.Edit, contentDescription = null, tint = CBColors.TextDisabled, modifier = Modifier.size(13.dp))
                     }
                     Surface(
+                        modifier = Modifier.height(30.dp),
                         shape = RoundedCornerShape(9.dp),
                         color = CBColors.Field,
                         border = BorderStroke(1.1.dp, CBColors.InputBorder),
                     ) {
-                        Text(
-                            text = AllocationEngine.formatMinor(draft.taxMinor, billCurrency),
-                            fontFamily = MonoFamily,
-                            fontSize = 13.5.sp,
-                            color = CBColors.Ink,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = AllocationEngine.formatMinor(draft.taxMinor, billCurrency),
+                                fontFamily = MonoFamily,
+                                fontSize = 13.5.sp,
+                                lineHeight = 14.sp,
+                                color = CBColors.Ink,
+                            )
+                        }
                     }
                 }
 
@@ -470,14 +472,7 @@ private fun EditReceiptChargesSheet(
     val sym = SupportedCurrency.fromCode(currency).symbol
 
     BottomSheetOverlay(visible = visible, onDismiss = onDismiss) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Edit tax & tip", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-            CircleIconButton(Icons.Rounded.Close, "Close", onDismiss, size = 30.dp)
-        }
+        SheetHeader(title = "Edit tax & tip", onClose = onDismiss)
         CBCurrencyField(value = taxStr, onValueChange = { taxStr = it }, currencySymbol = sym, label = "Sales Tax")
         CBCurrencyField(value = tipStr, onValueChange = { tipStr = it }, currencySymbol = sym, label = "Tip")
         CBCurrencyField(value = discStr, onValueChange = { discStr = it }, currencySymbol = sym, label = "General Discount (optional)")
@@ -527,37 +522,36 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PillBackButton("Review", onClick = { state.popBack() })
-                Text("Step 2 of 3", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = CBColors.TextMuted)
-            }
+            StepHeaderBar(
+                backLabel = "Review",
+                stepLabel = "Step 2 of 3",
+                onBack = { state.popBack() },
+            )
 
-            Column {
-                Text(
-                    text = "Who\u2019s splitting this?",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp,
-                    color = CBColors.Ink,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Add everyone on this bill so you can split items and track who owes what.",
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.sp,
-                    color = CBColors.TextMuted,
-                )
-            }
+            ScreenTitleHeader(
+                title = "Who\u2019s splitting this?",
+                subtitle = "Add everyone on this bill so you can split items and track who owes what.",
+            )
 
             CBTextField(
                 value = draft.newGroupName,
                 onValueChange = { state.receiptDraft = draft.copy(groupId = "", newGroupName = it) },
                 label = "Group name (optional)",
                 placeholder = draft.title,
+                containerColor = CBColors.Canvas,
+            )
+
+            CurrencyPicker(
+                selectedCurrency = draft.newGroupCurrency,
+                onSelectCurrency = { newCode ->
+                    state.receiptDraft = draft.copy(
+                        groupId = "",
+                        newGroupCurrency = newCode,
+                        currency = newCode,
+                    )
+                },
+                label = "Currency",
+                style = CurrencyPickerStyle.FIELD,
                 containerColor = CBColors.Canvas,
             )
 
@@ -728,30 +722,16 @@ fun ReceiptChooseGroupScreen(state: AppStateHolder) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PillBackButton("Review", onClick = { state.popBack() })
-                Text("Step 2 of 3", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = CBColors.TextMuted)
-            }
+            StepHeaderBar(
+                backLabel = "Review",
+                stepLabel = "Step 2 of 3",
+                onBack = { state.popBack() },
+            )
 
-            Column {
-                Text(
-                    text = "Which group?",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp,
-                    color = CBColors.Ink,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Pick an existing group or start a new one for this bill.",
-                    fontSize = 13.5.sp,
-                    color = CBColors.TextMuted,
-                )
-            }
+            ScreenTitleHeader(
+                title = "Which group?",
+                subtitle = "Pick an existing group or start a new one for this bill.",
+            )
 
             CreamCard(contentPadding = 15.dp) {
                 groups.forEachIndexed { idx, group ->
@@ -826,11 +806,10 @@ fun ReceiptChooseGroupScreen(state: AppStateHolder) {
                                         fontWeight = FontWeight.Medium,
                                         color = Color(0xFF1D4F35),
                                     )
-                                    Text(
-                                        text = "Edit \u203a",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = CBColors.Action,
+                                    ActionChevronLink(
+                                        text = "Edit",
+                                        fontSizeSp = 12.5f,
+                                        iconSize = 15.dp,
                                     )
                                 }
                             }
@@ -886,17 +865,11 @@ fun EditParticipantsSheet(state: AppStateHolder) {
         onDismiss = { state.showEditParticipantsSheet = false },
     ) {
         if (draft != null && group != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column {
-                    Text("Who\u2019s on this bill?", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-                    Text("Uncheck anyone who wasn\u2019t part of this split.", fontSize = 13.sp, color = CBColors.TextMuted)
-                }
-                CircleIconButton(Icons.Rounded.Close, "Close", { state.showEditParticipantsSheet = false }, size = 30.dp)
-            }
+            SheetHeader(
+                title = "Who\u2019s on this bill?",
+                subtitle = "Uncheck anyone who wasn\u2019t part of this split.",
+                onClose = { state.showEditParticipantsSheet = false },
+            )
 
             Column {
                 group.activeMembers.forEachIndexed { idx, member ->
@@ -1000,19 +973,11 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PillBackButton(
-                    label = if (isEditingSaved) "Cancel" else "People",
-                    onClick = { state.popBack() },
-                )
-                if (!isEditingSaved) {
-                    Text("Step 3 of 3", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = CBColors.TextMuted)
-                }
-            }
+            StepHeaderBar(
+                backLabel = if (isEditingSaved) "Cancel" else "People",
+                stepLabel = if (isEditingSaved) null else "Step 3 of 3",
+                onBack = { state.popBack() },
+            )
 
             Column {
                 Text(
@@ -1302,15 +1267,16 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                                         color = CBColors.Ink,
                                     )
                                     if (expense.itemizationMode == ItemizationMode.ALLOCATED) {
-                                        Text(
-                                            text = when {
-                                                reviewed -> "\u00b7 Reviewed \u2713"
-                                                person?.placeholder == true -> "\u00b7 Invite pending"
-                                                else -> "\u00b7 Unreviewed"
-                                            },
-                                            fontSize = 12.sp,
-                                            color = if (reviewed) CBColors.Action else CBColors.TextSubtle,
-                                        )
+                                        if (reviewed) {
+                                            InlineReviewedLabel(fontSizeSp = 12f)
+                                        } else {
+                                            Text(
+                                                text = if (person?.placeholder == true) "\u00b7 Invite pending" else "\u00b7 Unreviewed",
+                                                fontSize = 12.sp,
+                                                lineHeight = 13.sp,
+                                                color = CBColors.TextSubtle,
+                                            )
+                                        }
                                     }
                                 }
                                 Text(

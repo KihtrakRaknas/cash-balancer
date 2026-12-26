@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cashbalancer.app.components.ActionChevronLink
 import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.MintScreenContainer
@@ -142,11 +143,10 @@ fun ActivityFeedScreen(state: AppStateHolder) {
                                             color = CBColors.TextSubtle,
                                         )
                                     }
-                                    Text(
-                                        text = "Review \u203a",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = CBColors.Action,
+                                    ActionChevronLink(
+                                        text = "Review",
+                                        fontSizeSp = 13f,
+                                        iconSize = 15.dp,
                                     )
                                 }
                             }

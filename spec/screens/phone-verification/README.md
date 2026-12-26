@@ -13,4 +13,4 @@ After **Send verification code** on [Welcome](../welcome/README.md) successfully
 - **Verify** with a valid code opens [Dashboard](../dashboard/README.md) for an existing account or prints [Registration](../registration/README.md) beneath verification for a new number.
 - An invalid code keeps the user here and shows an inline error.
 - **Resend code** requests another code for the same number without printing another receipt.
-- **Back** tears off the strip and prints a fresh [Welcome](../welcome/README.md) receipt so the user can change the number or skip phone setup.
+- **Back** rips the current receipt off the slot (keeping the slot anchored) and prints a fresh [Welcome](../welcome/README.md) receipt with the entered number preserved so the user can edit it or skip phone setup.

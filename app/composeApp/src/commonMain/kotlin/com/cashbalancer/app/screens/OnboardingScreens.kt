@@ -1,31 +1,29 @@
 package com.cashbalancer.app.screens
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,30 +40,30 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.BalanceScaleLogo
@@ -73,9 +71,15 @@ import com.cashbalancer.app.components.CBTextField
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.PrimaryButton
-import com.cashbalancer.app.components.SecondaryOutlineButton
+import com.cashbalancer.app.components.ReceiptFeedDirection
+import com.cashbalancer.app.components.ReceiptPrinterController
+import com.cashbalancer.app.components.ReceiptPrinterSlotBar
+import com.cashbalancer.app.components.ReceiptPrinterSlotMouthOverlay
 import com.cashbalancer.app.components.SerratedReceiptShape
 import com.cashbalancer.app.components.ZigzagPerforationDivider
+import com.cashbalancer.app.components.commitAndRipReceipt
+import com.cashbalancer.app.components.receiptRollerJitterPx
+import com.cashbalancer.app.components.rememberReceiptPrinterController
 import com.cashbalancer.app.model.OnboardingStep
 import com.cashbalancer.app.model.Screen
 import com.cashbalancer.app.model.avatarPaletteColor
@@ -83,8 +87,6 @@ import com.cashbalancer.app.model.computeInitials
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private data class CountryDialOption(
     val flag: String,
@@ -102,59 +104,74 @@ private val DialOptions = listOf(
 )
 
 /**
- * Continuous receipt-printer strip onboarding implementing:
- * - `welcome/README.md`: ivory receipt emerges upward from a fixed black slot, jagged edge first.
- * - `phone-verification/README.md`: feeds upward on the same strip with a dashed zigzag perforation
- *   and faded non-interactive tail of the previous section above; 6 interactive digit boxes.
- * - `registration/README.md`: feeds upward with dashed zigzag perforation; Back tears off at the slot
- *   and prints a fresh Welcome receipt; Continue tears the receipt off and slides the slot off screen.
+ * Continuous physical receipt-printer onboarding implementing:
+ * - `welcome/README.md`: ivory receipt prints upward from a fixed black slot, jagged edge first.
+ * - `phone-verification/README.md`: feeds upward on the SAME continuous strip — pushing the real
+ *   Welcome section up off the top of the screen until only its faded non-interactive tail button
+ *   sits above a dashed zigzag perforation, while Verify emerges from the black slot below.
+ *   Back rips the receipt off (keeping the slot anchored) and prints Welcome fresh with state intact.
+ * - `registration/README.md`: feeds upward on the same strip with a dashed zigzag perforation;
+ *   Back rips the receipt off (keeping the slot anchored) and prints the previous screen fresh
+ *   (Welcome when skipped, or Verify after OTP); Continue (from either `Set up later` or OTP) and
+ *   existing-account Verify rip the receipt off and slide the slot off screen.
  */
 @Composable
 fun OnboardingPrinterScreen(
     state: AppStateHolder,
     onboarding: Screen.Onboarding,
+    printerOverride: ReceiptPrinterController? = null,
 ) {
-    val scope = rememberCoroutineScope()
+    val printer = printerOverride ?: rememberReceiptPrinterController()
 
-    // Feed-up animation (1f = recessed inside slot, 0f = printed position)
-    val printProgress = remember { Animatable(0f) }
-    // Tear-off upward exit animation (0f = attached, -1f = torn upward off screen)
-    val tearOffset = remember { Animatable(0f) }
-    // Printer slot exit offset when finishing onboarding
-    val slotExit = remember { Animatable(0f) }
+    // Derive the full stack of printed sections currently attached to this receipt strip
+    val sections: List<OnboardingStep> = remember(onboarding.step, onboarding.previousStep) {
+        when (onboarding.step) {
+            OnboardingStep.WELCOME -> listOf(OnboardingStep.WELCOME)
+            OnboardingStep.VERIFY_PHONE -> listOf(OnboardingStep.WELCOME, OnboardingStep.VERIFY_PHONE)
+            OnboardingStep.REGISTRATION -> {
+                if (onboarding.previousStep == OnboardingStep.VERIFY_PHONE) {
+                    listOf(OnboardingStep.WELCOME, OnboardingStep.VERIFY_PHONE, OnboardingStep.REGISTRATION)
+                } else {
+                    listOf(OnboardingStep.WELCOME, OnboardingStep.REGISTRATION)
+                }
+            }
+        }
+    }
 
-    var isAnimating by remember { mutableStateOf(false) }
+    // Track exact step transition synchronously during composition so Frame 0 starts at 1f
+    // (newly printing section 100% tucked below the black slot, whether advancing forward
+    // or reprinting the previous screen after a Back rip-off).
+    val stepKey = onboarding.step to state.onboardingTearCounter
+    var activeKey by remember { mutableStateOf(stepKey) }
+    val effectiveFeedFraction = if (activeKey != stepKey) 1f else printer.feedAnim.value
 
-    LaunchedEffect(onboarding.step, state.onboardingTearCounter) {
-        tearOffset.snapTo(0f)
-        slotExit.snapTo(0f)
-        printProgress.snapTo(0.22f)
-        printProgress.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+    // Exact measured pixel height of each printed block in `sections` (recorded during Layout, read in Draw)
+    val measuredBlockHeightsPx = remember { IntArray(4) }
+    val isTransitioningStep = activeKey != stepKey
+
+    LaunchedEffect(stepKey) {
+        printer.resetForStepTransition(
+            onPrepared = { activeKey = stepKey },
         )
     }
 
-    fun runTearToWelcome() {
-        if (isAnimating) return
-        isAnimating = true
-        scope.launch {
-            tearOffset.animateTo(
-                targetValue = -1f,
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-            )
-            state.tearBackToWelcome()
-            isAnimating = false
+    fun runRipBackToPrevious() {
+        if (onboarding.step == OnboardingStep.WELCOME || effectiveFeedFraction > 0.15f) return
+        printer.ripOffAndComplete(exitSlot = false) {
+            state.scrollBackOnboarding()
         }
     }
 
-    fun runCompleteTearAndFinish(onCommit: () -> String?, onError: (String) -> Unit) {
-        if (isAnimating) return
-        val err = onCommit()
-        if (err != null) {
-            onError(err)
-            return
+    fun runRipAndFinishToDashboard() {
+        printer.ripOffAndComplete(exitSlot = true) {
+            state.finishOnboardingToDashboard()
         }
+    }
+
+    val activeDirection = when {
+        printer.feedDirection != ReceiptFeedDirection.IDLE -> printer.feedDirection
+        activeKey != stepKey -> ReceiptFeedDirection.PRINTING
+        else -> ReceiptFeedDirection.IDLE
     }
 
     MintScreenContainer {
@@ -166,248 +183,380 @@ fun OnboardingPrinterScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = 10.dp, bottom = 34.dp),
+                    .padding(bottom = 56.dp),
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Clipping region strictly above the fixed black printer slot
-                Box(
+                // Viewport strictly above the fixed black printer slot (reaches y = 0 at the very top of screen).
+                // Clips top (y = 0) and bottom (printer slot mouth) while leaving generous horizontal margin
+                // so paper drop shadows and subtle tear-off tilt are never side-clipped.
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
-                        .clipToBounds(),
+                        .padding(horizontal = 6.dp)
+                        .drawWithContent {
+                            clipRect(
+                                left = -120f,
+                                top = 0f,
+                                right = size.width + 120f,
+                                bottom = size.height,
+                            ) {
+                                this@drawWithContent.drawContent()
+                            }
+                        },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
-                    val isFirstReceipt = onboarding.step == OnboardingStep.WELCOME
-                    val paperShape = remember(isFirstReceipt) {
-                        if (isFirstReceipt) {
-                            SerratedReceiptShape(toothCount = 15, toothHeight = 10.dp, bottomRadius = 0.dp)
-                        } else {
-                            RoundedCornerShape(0.dp)
-                        }
+                    val viewportHeightDp = maxHeight
+                    val viewportHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+
+                    // Target height for follow-up sections so each subsequent print pushes the previous
+                    // section upward until only its faded bottom button sits in the ~104.dp header region
+                    // above the dashed zigzag perforation. Welcome uses its cohesive natural receipt height.
+                    val followUpBodyMinHeight: Dp = (viewportHeightDp - 115.dp).coerceIn(480.dp, 665.dp)
+
+                    val paperShape = remember(printer.isTearingOff) {
+                        SerratedReceiptShape(
+                            toothCount = 15,
+                            toothHeight = 10.dp,
+                            bottomRadius = 0.dp,
+                            bottomSerrated = printer.isTearingOff,
+                        )
                     }
 
-                    Surface(
+                    // Single continuous ivory receipt paper holding ALL printed sections stacked vertically.
+                    // `unbounded = true` allows the 2- or 3-section paper strip to exceed viewportHeight
+                    // while anchoring its bottom edge flush inside the black printer slot.
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                translationY = (printProgress.value * 160f) + (tearOffset.value * 650f)
-                                alpha = (1f + tearOffset.value * 0.85f).coerceIn(0f, 1f)
-                            },
-                        shape = paperShape,
-                        color = CBColors.Canvas,
-                        border = BorderStroke(1.dp, CBColors.CardBorder),
-                        shadowElevation = 3.dp,
+                            .fillMaxSize()
+                            .wrapContentHeight(align = Alignment.Bottom, unbounded = true),
                     ) {
-                        Column(
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(
-                                    top = if (isFirstReceipt) 26.dp else 10.dp,
-                                    bottom = 20.dp,
-                                ),
+                                .graphicsLayer {
+                                    val lastIdx = sections.lastIndex
+                                    val activeBlockPx = measuredBlockHeightsPx[lastIdx]
+                                        .takeIf { it > 0 }
+                                        ?.toFloat()
+                                        ?: (viewportHeightPx * 0.85f)
+                                    // During the single composition frame before LaunchedEffect resets tear/feed state,
+                                    // suppress stale tear offsets: stay hidden after a Back rip-off (no flash of the
+                                    // previous screen), and hold the prior section steady on forward prints (no blink).
+                                    if (isTransitioningStep) {
+                                        alpha = if (printer.isTearingOff) 0f else 1f
+                                        translationX = 0f
+                                        translationY = if (printer.isTearingOff) viewportHeightPx else activeBlockPx
+                                        rotationZ = 0f
+                                        return@graphicsLayer
+                                    }
+                                    alpha = 1f
+                                    val feedTranslateY = effectiveFeedFraction * activeBlockPx
+                                    // Explicit rip-off: snap 28dp upward off cutter bar to expose serrated bottom,
+                                    // then peel diagonally upward clear of the viewport.
+                                    val detachLiftPx = -printer.detachProgress.value * 28.dp.toPx()
+                                    val flightY = -printer.tearFlightProgress.value * (viewportHeightPx * 1.18f)
+                                    val flightX = printer.tearFlightProgress.value * 22.dp.toPx()
+                                    val jitterX = receiptRollerJitterPx(
+                                        feedDirection = activeDirection,
+                                        effectiveFeedFraction = effectiveFeedFraction,
+                                        maxAmplitudePx = 0.55.dp.toPx(),
+                                    )
+                                    val liftScale = 1f + 0.02f * printer.detachProgress.value
+
+                                    translationX = flightX + jitterX
+                                    translationY = feedTranslateY + detachLiftPx + flightY
+                                    scaleX = liftScale
+                                    scaleY = liftScale
+                                    transformOrigin = TransformOrigin(0.28f, 0.85f)
+                                    rotationZ = if (printer.isTearingOff) {
+                                        1.2f * printer.detachProgress.value + 7.5f * printer.tearFlightProgress.value
+                                    } else {
+                                        0f
+                                    }
+                                },
+                            shape = paperShape,
+                            color = CBColors.Canvas,
+                            border = BorderStroke(1.dp, CBColors.CardBorder),
+                            shadowElevation = if (printer.isTearingOff) (3f + 10f * printer.detachProgress.value).dp else 3.dp,
                         ) {
-                            // Faded tail of the previous receipt section + zigzag perforation when fed upward
-                            if (!isFirstReceipt) {
-                                val fadedButtonLabel = when (onboarding.previousStep) {
-                                    OnboardingStep.VERIFY_PHONE -> "Back"
-                                    else -> "Set up later"
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 6.dp)
-                                        .alpha(0.28f),
-                                ) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(44.dp),
-                                        shape = RoundedCornerShape(11.dp),
-                                        color = CBColors.Canvas,
-                                        border = BorderStroke(1.4.dp, CBColors.TextDisabled),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = fadedButtonLabel,
-                                                fontSize = 14.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = CBColors.Ink,
-                                            )
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                sections.forEachIndexed { idx, step ->
+                                    key(step, state.onboardingTearCounter) {
+                                        val isCurrent = idx == sections.lastIndex
+                                        val stepsBehind = sections.lastIndex - idx
+
+                                        // During paper feed (effectiveFeedFraction: 1f -> 0f), the section
+                                        // directly above the newly printing one starts at 100% opacity and
+                                        // smoothly fades its upper body out while its bottom button settles
+                                        // into the faded non-interactive tail above the zigzag perforation.
+                                        val upperBodyAlpha = when {
+                                            isCurrent -> 1f
+                                            stepsBehind == 1 -> effectiveFeedFraction.coerceIn(0f, 1f)
+                                            else -> 0f
+                                        }
+                                        val tailFadeProgress = when {
+                                            isCurrent -> 0f
+                                            stepsBehind == 1 -> (1f - effectiveFeedFraction).coerceIn(0f, 1f)
+                                            else -> 1f
+                                        }
+
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .layout { measurable, incomingConstraints ->
+                                                    val placeable = measurable.measure(incomingConstraints)
+                                                    if (idx < measuredBlockHeightsPx.size) {
+                                                        measuredBlockHeightsPx[idx] = placeable.height
+                                                    }
+                                                    layout(placeable.width, placeable.height) {
+                                                        placeable.placeRelative(0, 0)
+                                                    }
+                                                }
+                                                .then(
+                                                    if (!isCurrent) Modifier.clearAndSetSemantics {}
+                                                    else Modifier
+                                                ),
+                                        ) {
+                                            if (idx > 0) {
+                                                ZigzagPerforationDivider(
+                                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                                )
+                                            }
+
+                                            val canAct = isCurrent && !printer.isActionLocked && effectiveFeedFraction < 0.08f
+                                            when (step) {
+                                                OnboardingStep.WELCOME -> WelcomeStripSection(
+                                                    state = state,
+                                                    isCurrentSection = isCurrent,
+                                                    canAct = canAct,
+                                                    upperBodyAlpha = upperBodyAlpha,
+                                                    tailFadeProgress = tailFadeProgress,
+                                                )
+                                                OnboardingStep.VERIFY_PHONE -> VerifyPhoneStripSection(
+                                                    state = state,
+                                                    phoneDisplay = onboarding.phoneDisplay,
+                                                    phoneE164 = onboarding.phoneE164,
+                                                    minSectionHeight = followUpBodyMinHeight,
+                                                    isCurrentSection = isCurrent,
+                                                    canAct = canAct,
+                                                    upperBodyAlpha = upperBodyAlpha,
+                                                    tailFadeProgress = tailFadeProgress,
+                                                    onBackTear = ::runRipBackToPrevious,
+                                                    onSignedInTearExit = ::runRipAndFinishToDashboard,
+                                                )
+                                                OnboardingStep.REGISTRATION -> RegistrationStripSection(
+                                                    state = state,
+                                                    minSectionHeight = followUpBodyMinHeight,
+                                                    isCurrentSection = isCurrent,
+                                                    canAct = canAct,
+                                                    upperBodyAlpha = upperBodyAlpha,
+                                                    tailFadeProgress = tailFadeProgress,
+                                                    onBackTear = ::runRipBackToPrevious,
+                                                    onRegisteredTearExit = ::runRipAndFinishToDashboard,
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                ZigzagPerforationDivider(modifier = Modifier.padding(horizontal = 8.dp))
-                                Spacer(Modifier.height(14.dp))
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                when (onboarding.step) {
-                                    OnboardingStep.WELCOME -> WelcomeStripSection(state)
-                                    OnboardingStep.VERIFY_PHONE -> VerifyPhoneStripSection(
-                                        state = state,
-                                        phoneDisplay = onboarding.phoneDisplay,
-                                        phoneE164 = onboarding.phoneE164,
-                                        onBackTear = ::runTearToWelcome,
-                                    )
-                                    OnboardingStep.REGISTRATION -> RegistrationStripSection(
-                                        state = state,
-                                        onBackTear = ::runTearToWelcome,
-                                        onAnimateExit = { commitBlock, onErr ->
-                                            runCompleteTearAndFinish(commitBlock, onErr)
-                                        },
-                                    )
-                                }
                             }
                         }
                     }
+
+                    ReceiptPrinterSlotMouthOverlay(
+                        feedDirection = activeDirection,
+                        isTearingOff = printer.isTearingOff,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
 
-                // Fixed black printer slot bar with subtle curved end caps matching the PNG specs
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .offset { IntOffset(0, (slotExit.value * 120f).roundToInt()) }
-                ) {
-                    val slotH = 5.dp.toPx()
-                    val y = size.height - slotH
-                    drawRoundRect(
-                        color = CBColors.PrinterSlot,
-                        topLeft = Offset(0f, y),
-                        size = Size(size.width, slotH),
-                        cornerRadius = CornerRadius(slotH * 0.5f, slotH * 0.5f),
-                    )
-                    // Subtle upward slot lip at left and right ends
-                    val lipW = 5.dp.toPx()
-                    drawRoundRect(
-                        color = CBColors.PrinterSlot,
-                        topLeft = Offset(0f, 0f),
-                        size = Size(lipW, size.height),
-                        cornerRadius = CornerRadius(lipW * 0.5f, lipW * 0.5f),
-                    )
-                    drawRoundRect(
-                        color = CBColors.PrinterSlot,
-                        topLeft = Offset(size.width - lipW, 0f),
-                        size = Size(lipW, size.height),
-                        cornerRadius = CornerRadius(lipW * 0.5f, lipW * 0.5f),
-                    )
-                }
+                ReceiptPrinterSlotBar(
+                    feedDirection = activeDirection,
+                    effectiveFeedFraction = effectiveFeedFraction,
+                    printHeadPos = printer.printHeadPos.value,
+                    printSettlePulse = printer.printSettlePulse.value,
+                    cutterFlash = printer.cutterFlash.value,
+                    slotExitProgress = printer.slotExitProgress.value,
+                )
             }
         }
     }
 }
 
+/**
+ * Bottom outline button on each receipt section (`Set up later` / `Back`) that smoothly transitions
+ * into the faded non-interactive receipt tail visible above the zigzag perforation when pushed upward.
+ */
 @Composable
-private fun WelcomeStripSection(state: AppStateHolder) {
+private fun ReceiptTailOutlineButton(
+    text: String,
+    enabled: Boolean,
+    fadeProgress: Float,
+    onClick: () -> Unit,
+) {
+    val borderColor = lerp(CBColors.Action, Color(0xFFD2D6D3), fadeProgress)
+    val textColor = lerp(CBColors.Action, Color(0xFFB5BCB8), fadeProgress)
+    val borderWidth = (1.5f - 0.3f * fadeProgress).dp
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .then(
+                if (enabled) Modifier.clickable(onClick = onClick)
+                else Modifier
+            ),
+        shape = RoundedCornerShape(12.dp),
+        color = CBColors.Canvas,
+        border = BorderStroke(borderWidth, borderColor),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WelcomeStripSection(
+    state: AppStateHolder,
+    isCurrentSection: Boolean,
+    canAct: Boolean,
+    upperBodyAlpha: Float,
+    tailFadeProgress: Float,
+) {
     var selectedDial by remember { mutableStateOf(DialOptions.first()) }
     var dialMenuExpanded by remember { mutableStateOf(false) }
     var phoneInput by remember { mutableStateOf("(555) 123-4567") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    BalanceScaleLogo(size = 72.dp)
-    Spacer(Modifier.height(10.dp))
-    Text(
-        text = "Cash Balancer",
-        fontSize = 31.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = (-0.7).sp,
-        color = CBColors.Ink,
-    )
-    Spacer(Modifier.height(6.dp))
-    Text(
-        text = "Scan receipts, split every item,\nand settle up with friends.",
-        fontSize = 14.5.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.Medium,
-        color = CBColors.Secondary,
-        textAlign = TextAlign.Center,
-    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 22.dp, end = 22.dp, top = 36.dp, bottom = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Branding header + form group
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(upperBodyAlpha),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BalanceScaleLogo(size = 88.dp)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Cash Balancer",
+                fontSize = 33.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.8).sp,
+                color = CBColors.Ink,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Scan receipts, split every item,\nand settle up with friends.",
+                fontSize = 15.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Medium,
+                color = CBColors.Secondary,
+                textAlign = TextAlign.Center,
+            )
 
-    Spacer(Modifier.height(10.dp))
-    DashedDivider(verticalPadding = 8.dp)
-    Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(16.dp))
+            DashedDivider(verticalPadding = 10.dp)
+            Spacer(Modifier.height(10.dp))
 
-    CBTextField(
-        value = phoneInput,
-        onValueChange = {
-            phoneInput = it
-            errorText = null
-        },
-        label = "Phone number",
-        placeholder = "(555) 123-4567",
-        helperText = "Used so friends can find you easily.",
-        errorText = errorText,
-        minHeight = 48.dp,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-        leading = {
-            Box {
-                Row(
-                    modifier = Modifier
-                        .clickable { dialMenuExpanded = true }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(text = selectedDial.flag, fontSize = 16.sp)
-                    Text(
-                        text = selectedDial.code,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CBColors.Ink,
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Country code",
-                        tint = CBColors.Ink,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(20.dp)
-                            .background(CBColors.InputBorder),
-                    )
-                }
-                DropdownMenu(
-                    expanded = dialMenuExpanded,
-                    onDismissRequest = { dialMenuExpanded = false },
-                ) {
-                    DialOptions.forEach { opt ->
-                        DropdownMenuItem(
-                            text = { Text("${opt.flag}  ${opt.label}") },
-                            onClick = {
-                                selectedDial = opt
-                                dialMenuExpanded = false
-                            },
-                        )
+            CBTextField(
+                value = phoneInput,
+                onValueChange = {
+                    if (canAct) {
+                        phoneInput = it
+                        errorText = null
                     }
-                }
-            }
-        },
-    )
+                },
+                label = "Phone number",
+                placeholder = "(555) 123-4567",
+                helperText = "Used so friends can find you easily.",
+                errorText = errorText,
+                enabled = isCurrentSection,
+                minHeight = 50.dp,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                leading = {
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .then(
+                                    if (canAct) Modifier.clickable { dialMenuExpanded = true }
+                                    else Modifier
+                                )
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(text = selectedDial.flag, fontSize = 16.sp)
+                            Text(
+                                text = selectedDial.code,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CBColors.Ink,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Country code",
+                                tint = CBColors.Ink,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(CBColors.InputBorder),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = dialMenuExpanded && canAct,
+                            onDismissRequest = { dialMenuExpanded = false },
+                        ) {
+                            DialOptions.forEach { opt ->
+                                DropdownMenuItem(
+                                    text = { Text("${opt.flag}  ${opt.label}") },
+                                    onClick = {
+                                        selectedDial = opt
+                                        dialMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
 
-    Spacer(Modifier.height(18.dp))
-    PrimaryButton(
-        text = "Send verification code",
-        onClick = {
-            val err = state.requestOnboardingCode(selectedDial.code, phoneInput)
-            if (err != null) errorText = err
-        },
-    )
-    Spacer(Modifier.height(10.dp))
-    SecondaryOutlineButton(
-        text = "Set up later",
-        onClick = { state.skipPhoneSetupOnWelcome() },
-    )
+            Spacer(Modifier.height(22.dp))
+            PrimaryButton(
+                text = "Send verification code",
+                enabled = isCurrentSection,
+                onClick = {
+                    if (!canAct) return@PrimaryButton
+                    val err = state.requestOnboardingCode(selectedDial.code, phoneInput)
+                    if (err != null) errorText = err
+                },
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        ReceiptTailOutlineButton(
+            text = "Set up later",
+            enabled = canAct,
+            fadeProgress = tailFadeProgress,
+            onClick = { state.skipPhoneSetupOnWelcome() },
+        )
+    }
 }
 
 @Composable
@@ -415,7 +564,13 @@ private fun VerifyPhoneStripSection(
     state: AppStateHolder,
     phoneDisplay: String,
     phoneE164: String,
+    minSectionHeight: Dp,
+    isCurrentSection: Boolean,
+    canAct: Boolean,
+    upperBodyAlpha: Float,
+    tailFadeProgress: Float,
     onBackTear: () -> Unit,
+    onSignedInTearExit: () -> Unit,
 ) {
     var code by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -432,9 +587,11 @@ private fun VerifyPhoneStripSection(
         label = "cursorAlpha",
     )
 
-    LaunchedEffect(Unit) {
-        delay(120)
-        runCatching { focusRequester.requestFocus() }
+    LaunchedEffect(isCurrentSection) {
+        if (isCurrentSection) {
+            delay(220)
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 
     LaunchedEffect(resendCooldown) {
@@ -444,165 +601,218 @@ private fun VerifyPhoneStripSection(
         }
     }
 
-    BalanceScaleLogo(size = 56.dp)
-    Spacer(Modifier.height(8.dp))
-    Text(
-        text = "Verify your number",
-        fontSize = 26.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = (-0.5).sp,
-        color = CBColors.Ink,
-    )
-    Spacer(Modifier.height(6.dp))
-    Text(
-        text = "Enter the 6-digit code we sent to",
-        fontSize = 14.sp,
-        color = CBColors.Secondary,
-        textAlign = TextAlign.Center,
-    )
-    Text(
-        text = phoneDisplay.ifBlank { phoneE164 },
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Bold,
-        color = CBColors.Ink,
-        textAlign = TextAlign.Center,
-    )
-
-    Spacer(Modifier.height(22.dp))
-
-    // Single hidden backing BasicTextField driving 6 crisp interactive digit boxes
-    BasicTextField(
-        value = code,
-        onValueChange = { raw ->
-            val digits = raw.filter { it.isDigit() }.take(6)
-            code = digits
-            errorText = null
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-        interactionSource = interactionSource,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .focusRequester(focusRequester),
-        decorationBox = {
-            Row(
+            .heightIn(min = minSectionHeight)
+            .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Header group
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(upperBodyAlpha),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BalanceScaleLogo(size = 66.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Verify your number",
+                fontSize = 27.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.6).sp,
+                color = CBColors.Ink,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Enter the 6-digit code we sent to",
+                fontSize = 14.5.sp,
+                color = CBColors.Secondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = phoneDisplay.ifBlank { phoneE164 },
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = CBColors.Ink,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        // 6-digit code boxes + Resend group
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(upperBodyAlpha),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicTextField(
+                value = code,
+                onValueChange = { raw ->
+                    if (canAct) {
+                        val digits = raw.filter { it.isDigit() }.take(6)
+                        code = digits
+                        errorText = null
+                    }
+                },
+                enabled = isCurrentSection,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                interactionSource = interactionSource,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        runCatching { focusRequester.requestFocus() }
-                    },
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                val activeIndex = code.length.coerceAtMost(5)
-                repeat(6) { idx ->
-                    val ch = code.getOrNull(idx)?.toString()
-                    val isNextTarget = idx == activeIndex && code.length < 6
-                    val isActiveBox = isNextTarget || (isFocused && code.length == 6 && idx == 5)
-                    Surface(
+                    .focusRequester(focusRequester),
+                decorationBox = {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp),
-                        shape = RoundedCornerShape(11.dp),
-                        color = CBColors.Field,
-                        border = BorderStroke(
-                            width = if (isActiveBox || ch != null) 1.8.dp else 1.dp,
-                            color = when {
-                                errorText != null -> CBColors.Red
-                                isActiveBox || ch != null -> CBColors.Action
-                                else -> CBColors.InputBorder
-                            },
-                        ),
+                            .fillMaxWidth()
+                            .then(
+                                if (canAct) {
+                                    Modifier.clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        runCatching { focusRequester.requestFocus() }
+                                    }
+                                } else Modifier
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (ch != null) {
-                                Text(
-                                    text = ch,
-                                    fontSize = 21.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CBColors.Ink,
-                                )
-                            } else if (isNextTarget) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(2.dp)
-                                        .height(22.dp)
-                                        .alpha(if (isFocused) cursorBlink else 0.85f)
-                                        .background(CBColors.Action),
-                                )
+                        val activeIndex = code.length.coerceAtMost(5)
+                        repeat(6) { idx ->
+                            val ch = code.getOrNull(idx)?.toString()
+                            val isNextTarget = isCurrentSection && idx == activeIndex && code.length < 6
+                            val isActiveBox = isCurrentSection && (isNextTarget || (isFocused && code.length == 6 && idx == 5))
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(56.dp),
+                                shape = RoundedCornerShape(11.dp),
+                                color = CBColors.Field,
+                                border = BorderStroke(
+                                    width = if (isActiveBox || ch != null) 1.8.dp else 1.dp,
+                                    color = when {
+                                        errorText != null -> CBColors.Red
+                                        isActiveBox || ch != null -> CBColors.Action
+                                        else -> CBColors.InputBorder
+                                    },
+                                ),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (ch != null) {
+                                        Text(
+                                            text = ch,
+                                            fontSize = 21.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CBColors.Ink,
+                                        )
+                                    } else if (isNextTarget) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(2.dp)
+                                                .height(22.dp)
+                                                .alpha(if (isFocused) cursorBlink else 0.85f)
+                                                .background(CBColors.Action),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+                },
+            )
+
+            if (errorText != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = errorText!!,
+                    fontSize = 12.5.sp,
+                    color = CBColors.Red,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Didn\u2019t get a code? ",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = CBColors.Ink.copy(alpha = 0.78f),
+                )
+                if (resendCooldown > 0) {
+                    Text(
+                        text = "Resend in ${resendCooldown}s",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CBColors.TextSubtle,
+                    )
+                } else {
+                    Text(
+                        text = "Resend code",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CBColors.Action,
+                        modifier = Modifier.then(
+                            if (canAct) {
+                                Modifier.clickable {
+                                    state.resendOnboardingCode(phoneE164).onSuccess {
+                                        resendCooldown = it.resendAfterSeconds
+                                        state.showToast("Sent a new verification code")
+                                    }
+                                }
+                            } else Modifier
+                        ),
+                    )
                 }
             }
-        },
-    )
+        }
 
-    if (errorText != null) {
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = errorText!!,
-            fontSize = 12.5.sp,
-            color = CBColors.Red,
-            textAlign = TextAlign.Center,
-        )
-    }
-
-    Spacer(Modifier.height(22.dp))
-    Row(
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "Didn\u2019t get a code? ",
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = CBColors.Ink.copy(alpha = 0.78f),
-        )
-        if (resendCooldown > 0) {
-            Text(
-                text = "Resend in ${resendCooldown}s",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = CBColors.TextSubtle,
-            )
-        } else {
-            Text(
-                text = "Resend code",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = CBColors.Action,
-                modifier = Modifier.clickable {
-                    state.resendOnboardingCode(phoneE164).onSuccess {
-                        resendCooldown = it.resendAfterSeconds
-                        state.showToast("Sent a new verification code")
-                    }
-                },
+        // Actions + bottom tail button
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.alpha(upperBodyAlpha)) {
+                PrimaryButton(
+                    text = "Verify",
+                    enabled = isCurrentSection,
+                    onClick = {
+                        commitAndRipReceipt(
+                            canAct = canAct,
+                            commit = { state.submitOnboardingCode(code, navigateImmediately = false) },
+                            shouldRip = {
+                                (state.currentScreen as? Screen.Onboarding)?.step == OnboardingStep.VERIFY_PHONE
+                            },
+                            onError = { errorText = it },
+                            onRipOut = onSignedInTearExit,
+                        )
+                    },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            ReceiptTailOutlineButton(
+                text = "Back",
+                enabled = canAct,
+                fadeProgress = tailFadeProgress,
+                onClick = onBackTear,
             )
         }
     }
-
-    Spacer(Modifier.height(24.dp))
-    PrimaryButton(
-        text = "Verify",
-        onClick = {
-            val err = state.submitOnboardingCode(code)
-            if (err != null) errorText = err
-        },
-    )
-    Spacer(Modifier.height(10.dp))
-    SecondaryOutlineButton(
-        text = "Back",
-        onClick = onBackTear,
-    )
 }
 
 @Composable
 private fun RegistrationStripSection(
     state: AppStateHolder,
+    minSectionHeight: Dp,
+    isCurrentSection: Boolean,
+    canAct: Boolean,
+    upperBodyAlpha: Float,
+    tailFadeProgress: Float,
     onBackTear: () -> Unit,
-    onAnimateExit: (onCommit: () -> String?, onError: (String) -> Unit) -> Unit,
+    onRegisteredTearExit: () -> Unit,
 ) {
     var fullName by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
@@ -610,141 +820,189 @@ private fun RegistrationStripSection(
     var avatarColorIdx by remember { mutableStateOf(0) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    BalanceScaleLogo(size = 56.dp)
-    Spacer(Modifier.height(6.dp))
-    Text(
-        text = "Set up your profile",
-        fontSize = 26.sp,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = (-0.5).sp,
-        color = CBColors.Ink,
-    )
-
-    Spacer(Modifier.height(16.dp))
-
-    // Circular profile avatar with bottom-right camera badge matching `Registration.png`
-    Box(
+    Column(
         modifier = Modifier
-            .size(80.dp)
-            .clickable {
-                if (!hasPhoto) {
-                    hasPhoto = true
-                    avatarColorIdx = 0
-                } else if (avatarColorIdx < 3) {
-                    avatarColorIdx++
-                } else {
-                    hasPhoto = false
-                }
-            },
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .heightIn(min = minSectionHeight)
+            .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Surface(
-            modifier = Modifier.size(74.dp),
-            shape = CircleShape,
-            color = if (hasPhoto) avatarPaletteColor(avatarColorIdx) else Color(0xFFDDF7E6),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (hasPhoto) {
-                    Text(
-                        text = computeInitials(fullName.ifBlank { "You" }),
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CBColors.White,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PersonOutline,
-                        contentDescription = "Profile photo",
-                        tint = CBColors.Ink,
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-            }
-        }
-        Surface(
+        // Header + Avatar group
+        Column(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(28.dp),
-            shape = CircleShape,
-            color = CBColors.Action,
-            border = BorderStroke(2.dp, CBColors.Canvas),
+                .fillMaxWidth()
+                .alpha(upperBodyAlpha),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.CameraAlt,
-                    contentDescription = "Choose photo",
-                    tint = CBColors.White,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
-    }
-
-    Spacer(Modifier.height(6.dp))
-    Text(
-        text = buildAnnotatedString {
-            withStyle(SpanStyle(color = CBColors.Action, fontWeight = FontWeight.Bold)) {
-                append(if (hasPhoto) "Change photo" else "Add photo")
-            }
-            withStyle(SpanStyle(color = CBColors.Placeholder, fontWeight = FontWeight.Medium)) {
-                append(" (optional)")
-            }
-        },
-        fontSize = 13.sp,
-        modifier = Modifier.clickable {
-            hasPhoto = !hasPhoto
-        },
-    )
-
-    Spacer(Modifier.height(14.dp))
-    CBTextField(
-        value = fullName,
-        onValueChange = {
-            fullName = it
-            if (username.isEmpty() && it.isNotBlank()) {
-                // Keep username untouched unless user types, or leave clean
-            }
-            errorText = null
-        },
-        label = "Full name",
-        placeholder = "Your real name",
-        minHeight = 46.dp,
-    )
-
-    Spacer(Modifier.height(12.dp))
-    CBTextField(
-        value = username,
-        onValueChange = {
-            username = it.removePrefix("@").lowercase()
-            errorText = null
-        },
-        label = "Username",
-        placeholder = "username",
-        errorText = errorText,
-        minHeight = 46.dp,
-        leading = {
+            BalanceScaleLogo(size = 64.dp)
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "@",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
+                text = "Set up your profile",
+                fontSize = 27.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.6).sp,
                 color = CBColors.Ink,
             )
-        },
-    )
 
-    Spacer(Modifier.height(18.dp))
-    PrimaryButton(
-        text = "Continue",
-        onClick = {
-            onAnimateExit(
-                { state.completeRegistration(fullName, username, hasPhoto, avatarColorIdx) },
-                { err -> errorText = err },
+            Spacer(Modifier.height(18.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .then(
+                        if (canAct) {
+                            Modifier.clickable {
+                                if (!hasPhoto) {
+                                    hasPhoto = true
+                                    avatarColorIdx = 0
+                                } else if (avatarColorIdx < 3) {
+                                    avatarColorIdx++
+                                } else {
+                                    hasPhoto = false
+                                }
+                            }
+                        } else Modifier
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier.size(78.dp),
+                    shape = CircleShape,
+                    color = if (hasPhoto) avatarPaletteColor(avatarColorIdx) else Color(0xFFDDF7E6),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (hasPhoto) {
+                            Text(
+                                text = computeInitials(fullName.ifBlank { "You" }),
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CBColors.White,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonOutline,
+                                contentDescription = "Profile photo",
+                                tint = CBColors.Ink,
+                                modifier = Modifier.size(42.dp),
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(29.dp),
+                    shape = CircleShape,
+                    color = CBColors.Action,
+                    border = BorderStroke(2.dp, CBColors.Canvas),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.CameraAlt,
+                            contentDescription = "Choose photo",
+                            tint = CBColors.White,
+                            modifier = Modifier.size(14.5.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = CBColors.Action, fontWeight = FontWeight.Bold)) {
+                        append(if (hasPhoto) "Change photo" else "Add photo")
+                    }
+                    withStyle(SpanStyle(color = CBColors.Placeholder, fontWeight = FontWeight.Medium)) {
+                        append(" (optional)")
+                    }
+                },
+                fontSize = 13.5.sp,
+                modifier = Modifier.then(
+                    if (canAct) Modifier.clickable { hasPhoto = !hasPhoto }
+                    else Modifier
+                ),
             )
-        },
-    )
-    Spacer(Modifier.height(10.dp))
-    SecondaryOutlineButton(
-        text = "Back",
-        onClick = onBackTear,
-    )
+        }
+
+        // Inputs group
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(upperBodyAlpha),
+        ) {
+            CBTextField(
+                value = fullName,
+                onValueChange = {
+                    if (canAct) {
+                        fullName = it
+                        errorText = null
+                    }
+                },
+                label = "Full name",
+                placeholder = "Your real name",
+                enabled = isCurrentSection,
+                minHeight = 48.dp,
+            )
+
+            Spacer(Modifier.height(14.dp))
+            CBTextField(
+                value = username,
+                onValueChange = {
+                    if (canAct) {
+                        username = it.removePrefix("@").lowercase()
+                        errorText = null
+                    }
+                },
+                label = "Username",
+                placeholder = "username",
+                errorText = errorText,
+                enabled = isCurrentSection,
+                minHeight = 48.dp,
+                leading = {
+                    Text(
+                        text = "@",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CBColors.Ink,
+                    )
+                },
+            )
+        }
+
+        // Actions + bottom tail button
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.alpha(upperBodyAlpha)) {
+                PrimaryButton(
+                    text = "Continue",
+                    enabled = isCurrentSection,
+                    onClick = {
+                        commitAndRipReceipt(
+                            canAct = canAct,
+                            commit = {
+                                state.completeRegistration(
+                                    name = fullName,
+                                    username = username,
+                                    hasPhoto = hasPhoto,
+                                    avatarColorIndex = avatarColorIdx,
+                                    navigateImmediately = false,
+                                )
+                            },
+                            shouldRip = { true },
+                            onError = { errorText = it },
+                            onRipOut = onRegisteredTearExit,
+                        )
+                    },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            ReceiptTailOutlineButton(
+                text = "Back",
+                enabled = canAct,
+                fadeProgress = tailFadeProgress,
+                onClick = onBackTear,
+            )
+        }
+    }
 }

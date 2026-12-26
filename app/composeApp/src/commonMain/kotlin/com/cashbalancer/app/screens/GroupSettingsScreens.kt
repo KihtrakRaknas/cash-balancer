@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.BottomSheetOverlay
 import com.cashbalancer.app.components.CBTextField
+import com.cashbalancer.app.components.CenteredNavBar
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.DangerOutlineButton
@@ -70,6 +72,7 @@ import com.cashbalancer.app.components.PillBackButton
 import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
 import com.cashbalancer.app.components.SecondaryOutlineButton
+import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.GroupArtworkPreset
@@ -102,7 +105,7 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp),
+                    .heightIn(min = 36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ChevronLeft,
@@ -343,15 +346,11 @@ fun EditGroupDetailsScreen(state: AppStateHolder, groupId: String) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(15.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PillBackButton("Settings", onClick = { state.popBack() })
-                Text("Edit group", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                Spacer(Modifier.width(68.dp))
-            }
+            CenteredNavBar(
+                backLabel = "Settings",
+                title = "Edit group",
+                onBack = { state.popBack() },
+            )
 
             Column(
                 modifier = Modifier
@@ -430,15 +429,11 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PillBackButton("Settings", onClick = { state.popBack() })
-                Text("Members", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                Spacer(Modifier.width(68.dp))
-            }
+            CenteredNavBar(
+                backLabel = "Settings",
+                title = "Members",
+                onBack = { state.popBack() },
+            )
 
             CreamCard(contentPadding = 15.dp) {
                 group.activeMembers.forEachIndexed { idx, member ->
@@ -470,17 +465,23 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
                                             color = CBColors.Ink,
                                         )
                                         if (member.placeholder) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Edit,
-                                                contentDescription = "Rename",
-                                                tint = CBColors.TextDisabled,
+                                            Box(
                                                 modifier = Modifier
-                                                    .size(14.dp)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
                                                     .clickable {
                                                         renamingParticipantId = member.participantId
                                                         renameText = member.name
                                                     },
-                                            )
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Edit,
+                                                    contentDescription = "Rename",
+                                                    tint = CBColors.TextDisabled,
+                                                    modifier = Modifier.size(13.5.dp),
+                                                )
+                                            }
                                         }
                                     }
                                     Text(
@@ -500,6 +501,7 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
                                     member.placeholder -> {
                                         Surface(
                                             modifier = Modifier
+                                                .height(24.dp)
                                                 .clip(CircleShape)
                                                 .clickable { state.openPlaceholderInviteLink(group.groupId, member.participantId) },
                                             shape = CircleShape,
@@ -507,14 +509,17 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
                                             border = BorderStroke(1.dp, CBColors.AmberBorder),
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                modifier = Modifier.padding(horizontal = 9.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
-                                                Icon(Icons.Rounded.Share, contentDescription = null, tint = CBColors.AmberText, modifier = Modifier.size(12.dp))
+                                                Icon(Icons.Rounded.Share, contentDescription = null, tint = CBColors.AmberText, modifier = Modifier.size(11.5.dp))
                                                 Text(
                                                     text = if (activeInvite != null) "Invited" else "Invite link",
                                                     fontSize = 11.sp,
+                                                    lineHeight = 12.sp,
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = CBColors.AmberText,
                                                 )
@@ -682,17 +687,11 @@ fun InvitationLinkSheet(state: AppStateHolder) {
         if (inv != null) {
             val group = state.groupById(inv.groupId)
             val personName = group?.participantById(inv.participantId)?.name ?: "Member"
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column {
-                    Text("Invite $personName", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-                    Text(group?.name.orEmpty(), fontSize = 12.5.sp, color = CBColors.TextMuted)
-                }
-                CircleIconButton(Icons.Rounded.Close, "Close", { state.showInvitationSheet = null }, size = 30.dp)
-            }
+            SheetHeader(
+                title = "Invite $personName",
+                subtitle = group?.name.orEmpty(),
+                onClose = { state.showInvitationSheet = null },
+            )
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),

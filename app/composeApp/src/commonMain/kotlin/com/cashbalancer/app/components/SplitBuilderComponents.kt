@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,60 +56,6 @@ import com.cashbalancer.app.model.Participant
 import com.cashbalancer.app.model.SupportedCurrency
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
-
-/**
- * Compact ISO 4217 currency dropdown pill (`USD ▾`) shared across Receipt Extraction,
- * Add Expense (Full Bill & By Item), and Settle Up.
- */
-@Composable
-fun CurrencyPickerPill(
-    selectedCurrency: String,
-    onSelectCurrency: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    tinted: Boolean = true,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier = modifier) {
-        Surface(
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable { expanded = true },
-            shape = CircleShape,
-            color = if (tinted) CBColors.MintTint else CBColors.Canvas,
-            border = BorderStroke(1.dp, if (tinted) CBColors.MintBorder else CBColors.CardBorder),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = selectedCurrency,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (tinted) CBColors.Action else CBColors.Ink,
-                )
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = "Currency",
-                    tint = CBColors.Action,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            SupportedCurrency.entries.forEach { c ->
-                DropdownMenuItem(
-                    text = { Text("${c.code} \u00b7 ${c.label}") },
-                    onClick = {
-                        onSelectCurrency(c.code)
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
-}
 
 /**
  * Compact `Paid by · You ▾` row shared across `ReceiptAssignScreen` and `AddExpenseSheet`.
@@ -191,6 +139,7 @@ fun FullBillModeSelector(
         FullBillModeChip(
             label = "Even",
             icon = Icons.Rounded.DragHandle,
+            iconSize = 16.dp,
             selected = selectedMode == FullBillMode.EVEN,
             onClick = { onSelectMode(FullBillMode.EVEN) },
             modifier = Modifier.weight(1f),
@@ -198,6 +147,7 @@ fun FullBillModeSelector(
         FullBillModeChip(
             label = "Ratio",
             icon = Icons.Rounded.PieChart,
+            iconSize = 14.5.dp,
             selected = selectedMode == FullBillMode.RATIO,
             onClick = { onSelectMode(FullBillMode.RATIO) },
             modifier = Modifier.weight(1f),
@@ -205,6 +155,7 @@ fun FullBillModeSelector(
         FullBillModeChip(
             label = "Amount",
             icon = Icons.Rounded.AttachMoney,
+            iconSize = 16.5.dp,
             selected = selectedMode == FullBillMode.AMOUNT,
             onClick = { onSelectMode(FullBillMode.AMOUNT) },
             modifier = Modifier.weight(1f),
@@ -219,9 +170,11 @@ fun FullBillModeChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconSize: Dp = 15.dp,
 ) {
     Surface(
         modifier = modifier
+            .height(36.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
@@ -229,20 +182,28 @@ fun FullBillModeChip(
         border = BorderStroke(1.dp, if (selected) CBColors.Action else Color(0xFFDED8CC)),
     ) {
         Row(
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) CBColors.OnAction else CBColors.AvatarGreen,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(Modifier.width(5.dp))
+            Box(
+                modifier = Modifier.size(17.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) CBColors.OnAction else CBColors.AvatarGreen,
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Text(
                 text = label,
                 fontSize = 12.5.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+                softWrap = false,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) CBColors.OnAction else CBColors.AvatarGreen,
             )
@@ -364,36 +325,52 @@ fun FullBillParticipantSharesList(
                         val w = ratioWeights[pid] ?: 1L
                         Row(
                             modifier = Modifier
+                                .height(32.dp)
                                 .clip(CircleShape)
                                 .background(CBColors.Field)
                                 .border(1.dp, CBColors.CardBorder, CircleShape)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Remove,
-                                contentDescription = "Decrease share",
-                                tint = CBColors.TextMuted,
+                            Box(
                                 modifier = Modifier
-                                    .size(17.dp)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
                                     .clickable { onAdjustRatio(pid, -1L) },
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = "Decrease share",
+                                    tint = CBColors.TextMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                             Text(
                                 text = "$w",
                                 fontFamily = MonoFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
+                                lineHeight = 15.sp,
+                                textAlign = TextAlign.Center,
                                 color = CBColors.Ink,
+                                modifier = Modifier.widthIn(min = 18.dp),
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Increase share",
-                                tint = CBColors.Action,
+                            Box(
                                 modifier = Modifier
-                                    .size(17.dp)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
                                     .clickable { onAdjustRatio(pid, 1L) },
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Increase share",
+                                    tint = CBColors.Action,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
 

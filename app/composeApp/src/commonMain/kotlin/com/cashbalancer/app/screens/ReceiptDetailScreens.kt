@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cashbalancer.app.components.AmountSummaryRow
 import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.BottomSheetOverlay
 import com.cashbalancer.app.components.CBCurrencyField
@@ -55,6 +56,7 @@ import com.cashbalancer.app.components.CBTextField
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.DangerOutlineButton
 import com.cashbalancer.app.components.DashedDivider
+import com.cashbalancer.app.components.InlineReviewedLabel
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.PersonAvatar
 import com.cashbalancer.app.components.PillBackButton
@@ -62,6 +64,7 @@ import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
 import com.cashbalancer.app.components.SecondaryOutlineButton
 import com.cashbalancer.app.components.SerratedReceiptCard
+import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.ItemizationMode
@@ -169,7 +172,7 @@ fun TransactionDetailScreen(
                                 color = CBColors.Ink,
                             )
                             val subtitle = when {
-                                needsMyReview -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 Your review is needed"
+                                needsMyReview -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 Needs your review"
                                 isAllocated && waitingNames.isNotEmpty() -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 Waiting on ${waitingNames.joinToString(" & ")}"
                                 isAllocated -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 All reviewed"
                                 else -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 ${tx.occurredAt}"
@@ -185,6 +188,7 @@ fun TransactionDetailScreen(
                         if (tx.hasReceiptImage) {
                             Surface(
                                 modifier = Modifier
+                                    .height(30.dp)
                                     .clip(CircleShape)
                                     .clickable { state.showReceiptImagePreviewForTitle = tx.title },
                                 shape = CircleShape,
@@ -192,7 +196,7 @@ fun TransactionDetailScreen(
                                 border = BorderStroke(1.dp, CBColors.CardBorder),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
@@ -200,9 +204,17 @@ fun TransactionDetailScreen(
                                         imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                                         contentDescription = null,
                                         tint = CBColors.Action,
-                                        modifier = Modifier.size(15.dp),
+                                        modifier = Modifier.size(13.5.dp),
                                     )
-                                    Text("Photo", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
+                                    Text(
+                                        text = "Photo",
+                                        fontSize = 12.sp,
+                                        lineHeight = 13.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CBColors.Ink,
+                                    )
                                 }
                             }
                         }
@@ -321,6 +333,7 @@ fun TransactionDetailScreen(
                                                 showAssignPill -> {
                                                     Surface(
                                                         modifier = Modifier
+                                                            .height(24.dp)
                                                             .clip(CircleShape)
                                                             .clickable {
                                                                 state.assignItemContext = Triple(group.groupId, tx.transactionId, item.itemId)
@@ -329,28 +342,52 @@ fun TransactionDetailScreen(
                                                         color = CBColors.AmberBg,
                                                         border = BorderStroke(1.dp, CBColors.AmberBorder),
                                                     ) {
-                                                        Text(
-                                                            text = "Assign",
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = CBColors.AmberText,
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                        )
+                                                        Box(
+                                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                text = "Assign",
+                                                                fontSize = 11.sp,
+                                                                lineHeight = 12.sp,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = CBColors.AmberText,
+                                                            )
+                                                        }
                                                     }
                                                 }
                                                 else -> {
                                                     Surface(
+                                                        modifier = Modifier.height(24.dp),
                                                         shape = CircleShape,
                                                         color = if (iClaimed) CBColors.Action else CBColors.MintTint,
                                                         border = BorderStroke(1.dp, if (iClaimed) CBColors.Action else CBColors.MintBorder),
                                                     ) {
-                                                        Text(
-                                                            text = if (iClaimed) "Mine \u2713" else "Claim",
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = if (iClaimed) CBColors.OnAction else CBColors.Action,
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                        )
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = if (iClaimed) "Mine" else "Claim",
+                                                                fontSize = 11.sp,
+                                                                lineHeight = 12.sp,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (iClaimed) CBColors.OnAction else CBColors.Action,
+                                                            )
+                                                            if (iClaimed) {
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.Check,
+                                                                    contentDescription = null,
+                                                                    tint = CBColors.OnAction,
+                                                                    modifier = Modifier.size(12.dp),
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -369,42 +406,26 @@ fun TransactionDetailScreen(
                             if (!tx.adjustments.isEmpty) {
                                 DashedDivider(verticalPadding = 10.dp)
                                 if (tx.adjustments.taxMinor > 0L) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Sales Tax", fontSize = 13.5.sp, color = CBColors.TextMuted)
-                                        Text(
-                                            text = AllocationEngine.formatMinor(tx.adjustments.taxMinor, billCurrency),
-                                            fontFamily = MonoFamily,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = CBColors.Ink,
-                                        )
-                                    }
+                                    AmountSummaryRow(
+                                        label = "Sales Tax",
+                                        amountText = AllocationEngine.formatMinor(tx.adjustments.taxMinor, billCurrency),
+                                    )
                                 }
                                 if (tx.adjustments.tipMinor > 0L) {
                                     Spacer(Modifier.height(5.dp))
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Tip", fontSize = 13.5.sp, color = CBColors.TextMuted)
-                                        Text(
-                                            text = AllocationEngine.formatMinor(tx.adjustments.tipMinor, billCurrency),
-                                            fontFamily = MonoFamily,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = CBColors.Ink,
-                                        )
-                                    }
+                                    AmountSummaryRow(
+                                        label = "Tip",
+                                        amountText = AllocationEngine.formatMinor(tx.adjustments.tipMinor, billCurrency),
+                                    )
                                 }
                                 if (tx.adjustments.discountMinor > 0L) {
                                     Spacer(Modifier.height(5.dp))
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Discount", fontSize = 13.5.sp, color = CBColors.Action)
-                                        Text(
-                                            text = AllocationEngine.formatMinor(-tx.adjustments.discountMinor, billCurrency),
-                                            fontFamily = MonoFamily,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = CBColors.Action,
-                                        )
-                                    }
+                                    AmountSummaryRow(
+                                        label = "Discount",
+                                        amountText = AllocationEngine.formatMinor(-tx.adjustments.discountMinor, billCurrency),
+                                        labelColor = CBColors.Action,
+                                        amountColor = CBColors.Action,
+                                    )
                                 }
                             }
                             DashedDivider(verticalPadding = 11.dp)
@@ -498,21 +519,17 @@ fun TransactionDetailScreen(
                                                 color = CBColors.Ink,
                                             )
                                             if (isAllocated) {
-                                                val revText = when {
-                                                    personReviewed -> "\u00b7 Reviewed \u2713"
-                                                    isMe -> "\u00b7 Not reviewed"
-                                                    else -> "\u00b7 Pending"
+                                                if (personReviewed) {
+                                                    InlineReviewedLabel(fontSizeSp = 11f)
+                                                } else {
+                                                    Text(
+                                                        text = if (isMe) "\u00b7 Not reviewed" else "\u00b7 Pending",
+                                                        fontSize = 11.sp,
+                                                        lineHeight = 12.sp,
+                                                        fontWeight = if (isMe) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (isMe) CBColors.AmberText else CBColors.TextSubtle,
+                                                    )
                                                 }
-                                                Text(
-                                                    text = revText,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (personReviewed || isMe) FontWeight.Bold else FontWeight.Medium,
-                                                    color = when {
-                                                        personReviewed -> CBColors.Action
-                                                        isMe -> CBColors.AmberText
-                                                        else -> CBColors.TextSubtle
-                                                    },
-                                                )
                                             }
                                         }
                                         Text(
@@ -672,29 +689,18 @@ fun AssignItemSheet(state: AppStateHolder) {
     ) {
         if (group != null && expense != null && item != null) {
             val billCurrency = expense.originalCurrency ?: group.currency
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column {
-                    Text(
-                        text = "Assign ${item.title}",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = CBColors.Ink,
-                    )
-                    val priceFmt = AllocationEngine.formatMinor(item.amountMinor, billCurrency)
-                    val sub = if (selectedIds.isEmpty()) {
-                        "$priceFmt \u00b7 Leave empty to keep unclaimed"
-                    } else {
-                        val each = item.amountMinor / selectedIds.size
-                        "$priceFmt \u00b7 ${AllocationEngine.formatMinor(each, billCurrency)} each (${selectedIds.size} selected)"
-                    }
-                    Text(text = sub, fontSize = 12.5.sp, color = CBColors.TextMuted)
-                }
-                CircleIconButton(Icons.Rounded.Close, "Close", { state.assignItemContext = null }, size = 30.dp)
+            val formattedPrice = AllocationEngine.formatMinor(item.amountMinor, billCurrency)
+            val subtitleText = if (selectedIds.isEmpty()) {
+                "$formattedPrice \u00b7 Leave empty to keep unclaimed"
+            } else {
+                val perPersonAmount = item.amountMinor / selectedIds.size
+                "$formattedPrice \u00b7 ${AllocationEngine.formatMinor(perPersonAmount, billCurrency)} each (${selectedIds.size} selected)"
             }
+            SheetHeader(
+                title = "Assign ${item.title}",
+                subtitle = subtitleText,
+                onClose = { state.assignItemContext = null },
+            )
 
             Column {
                 expense.participantIds.forEachIndexed { idx, pid ->
@@ -767,21 +773,11 @@ fun ShareReceiptSheet(state: AppStateHolder) {
             val shortToken = expense.transactionId.takeLast(7)
             val shareUrl = "https://cashbalancer.app/r/$shortToken"
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column {
-                    Text("Share receipt", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-                    Text(
-                        text = "${expense.title} \u00b7 ${AllocationEngine.formatMinor(expense.totalMinor, group.currency)}",
-                        fontSize = 13.sp,
-                        color = CBColors.TextMuted,
-                    )
-                }
-                CircleIconButton(Icons.Rounded.Close, "Close", { state.showShareSheetContext = null }, size = 30.dp)
-            }
+            SheetHeader(
+                title = "Share receipt",
+                subtitle = "${expense.title} \u00b7 ${AllocationEngine.formatMinor(expense.totalMinor, group.currency)}",
+                onClose = { state.showShareSheetContext = null },
+            )
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -890,14 +886,10 @@ fun EditReceiptItemSheet(state: AppStateHolder) {
         onDismiss = { state.editingDraftItem = null },
     ) {
         if (item != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Edit item", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-                CircleIconButton(Icons.Rounded.Close, "Close", { state.editingDraftItem = null }, size = 30.dp)
-            }
+            SheetHeader(
+                title = "Edit item",
+                onClose = { state.editingDraftItem = null },
+            )
 
             if (item.rawOcrLine != null) {
                 Surface(
@@ -1003,14 +995,10 @@ fun ReceiptPhotoPreviewSheet(state: AppStateHolder) {
         onDismiss = { state.showReceiptImagePreviewForTitle = null },
     ) {
         if (receiptTitle != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Receipt Photo", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-                CircleIconButton(Icons.Rounded.Close, "Close", { state.showReceiptImagePreviewForTitle = null }, size = 30.dp)
-            }
+            SheetHeader(
+                title = "Receipt Photo",
+                onClose = { state.showReceiptImagePreviewForTitle = null },
+            )
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),

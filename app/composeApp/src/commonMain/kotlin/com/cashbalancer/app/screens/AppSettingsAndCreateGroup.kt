@@ -48,6 +48,8 @@ import com.cashbalancer.app.components.BottomSheetOverlay
 import com.cashbalancer.app.components.CBTextField
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
+import com.cashbalancer.app.components.CurrencyPicker
+import com.cashbalancer.app.components.CurrencyPickerStyle
 import com.cashbalancer.app.components.DangerOutlineButton
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.MintScreenContainer
@@ -55,6 +57,7 @@ import com.cashbalancer.app.components.PersonAvatar
 import com.cashbalancer.app.components.PillBackButton
 import com.cashbalancer.app.components.PrimaryButton
 import com.cashbalancer.app.components.SecondaryOutlineButton
+import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.model.Participant
 import com.cashbalancer.app.model.PhoneVerificationChallenge
 import com.cashbalancer.app.model.SupportedCurrency
@@ -79,14 +82,10 @@ fun CreateGroupModal(state: AppStateHolder) {
         visible = state.showCreateGroupModal,
         onDismiss = { state.showCreateGroupModal = false },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("New group", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-            CircleIconButton(Icons.Rounded.Close, "Close", { state.showCreateGroupModal = false }, size = 30.dp)
-        }
+        SheetHeader(
+            title = "New group",
+            onClose = { state.showCreateGroupModal = false },
+        )
 
         CBTextField(
             value = groupName,
@@ -96,33 +95,12 @@ fun CreateGroupModal(state: AppStateHolder) {
         )
 
         // Permanent ISO 4217 group currency selector (`GroupCreate.currency`)
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("Currency", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = CBColors.Ink)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SupportedCurrency.entries.forEach { c ->
-                    val active = currency == c.code
-                    Surface(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { currency = c.code },
-                        shape = CircleShape,
-                        color = if (active) CBColors.Action else CBColors.Field,
-                        border = BorderStroke(1.dp, if (active) CBColors.Action else CBColors.InputBorder),
-                    ) {
-                        Text(
-                            text = "${c.symbol} ${c.code}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) CBColors.OnAction else CBColors.Ink,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-        }
+        CurrencyPicker(
+            selectedCurrency = currency,
+            onSelectCurrency = { currency = it },
+            label = "Currency",
+            style = CurrencyPickerStyle.FIELD,
+        )
 
         CBTextField(
             value = search,
@@ -385,14 +363,10 @@ fun EditProfileSheet(state: AppStateHolder) {
         onDismiss = { state.showEditProfileSheet = false },
     ) {
         if (profile != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Edit profile", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
-                CircleIconButton(Icons.Rounded.Close, "Close", { state.showEditProfileSheet = false }, size = 30.dp)
-            }
+            SheetHeader(
+                title = "Edit profile",
+                onClose = { state.showEditProfileSheet = false },
+            )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -474,19 +448,10 @@ fun LinkPhoneSheet(state: AppStateHolder) {
         visible = state.showLinkPhoneSheet,
         onDismiss = { state.showLinkPhoneSheet = false },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (challenge == null) "Verify phone number" else "Enter 6-digit code",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = CBColors.Ink,
-            )
-            CircleIconButton(Icons.Rounded.Close, "Close", { state.showLinkPhoneSheet = false }, size = 30.dp)
-        }
+        SheetHeader(
+            title = if (challenge == null) "Verify phone number" else "Enter 6-digit code",
+            onClose = { state.showLinkPhoneSheet = false },
+        )
 
         if (challenge == null) {
             CBTextField(
