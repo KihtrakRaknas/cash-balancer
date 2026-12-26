@@ -3,6 +3,7 @@ package com.kihtrak.cashbalancer.infrastructure.memory;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
+import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
@@ -28,7 +29,7 @@ public class InMemoryUserRepository implements UserRepository {
 		return profiles.values().stream()
 				.map(VersionedProfile::profile)
 				.filter(profile -> profile.username().equalsIgnoreCase(username))
-				.map(Profile::userId).findFirst();
+				.map(UserProfile::userId).findFirst();
 	}
 
 	@Override
@@ -36,11 +37,11 @@ public class InMemoryUserRepository implements UserRepository {
 		return profiles.values().stream()
 				.map(VersionedProfile::profile)
 				.filter(profile -> profile.verifiedPhone().filter(phoneNumber::equals).isPresent())
-				.map(Profile::userId).findFirst();
+				.map(UserProfile::userId).findFirst();
 	}
 
 	@Override
-	public synchronized void createUser(Profile profile) throws DuplicateRecordException {
+	public synchronized void createUser(UserProfile profile) throws DuplicateRecordException {
 		if (profiles.containsKey(profile.userId())) {
 			throw new DuplicateRecordException("Account ID already exists");
 		}
@@ -48,7 +49,7 @@ public class InMemoryUserRepository implements UserRepository {
 	}
 
 	@Override
-	public synchronized void updateUser(Profile profile, long expectedRevision)
+	public synchronized void updateUser(UserProfile profile, long expectedRevision)
 			throws StaleRevisionException, DuplicateRecordException {
 		var current = findById(profile.userId())
 				.filter(stored -> stored.revision() == expectedRevision)
@@ -56,7 +57,7 @@ public class InMemoryUserRepository implements UserRepository {
 		save(profile, current.revision() + 1);
 	}
 
-	private void save(Profile profile, long revision) {
+	private void save(UserProfile profile, long revision) {
 		if (findByUsername(profile.username()).filter(id -> !id.equals(profile.userId())).isPresent()) {
 			throw new DuplicateRecordException("Username already taken");
 		}
