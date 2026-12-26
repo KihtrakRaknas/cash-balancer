@@ -28,3 +28,12 @@ Feature: Account registration - sad path
   Scenario: Display name exceeds 50 characters
     When I register with a username of 10 characters and a display name of 51 characters
     Then the request is rejected with status 400 and code "INVALID_REQUEST"
+
+  Scenario: A refreshed token cannot create a second account
+    Given I register the username "Alice"
+    When I try to register again as "Bob" with a refreshed token
+    Then the request is rejected with status 409 and code "CONFLICT"
+
+  Scenario: A session cookie cannot authenticate registration
+    When I try to register with only a session cookie
+    Then the request is rejected with status 401 and code "UNAUTHENTICATED"
