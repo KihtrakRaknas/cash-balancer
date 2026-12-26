@@ -4,6 +4,7 @@ import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordExce
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -40,37 +41,41 @@ class InMemoryUserRepositoryTests {
 		assertThatThrownBy(() -> users.createUser(new ExternalIdentity("issuer", "other"), duplicate)).isInstanceOf(DuplicateRecordException.class);
 	}
 
-	@Test
-	void updateAdvancesTheProfileRevision() {
-		users.createUser(identity, profile("alice"));
-		var original = users.findById(userId).orElseThrow();
+	@Nested
+	class UpdateUser {
 
-		users.updateUser(profile("alex"), original.revision());
+		@Test
+		void updateAdvancesTheProfileRevision() {
+			users.createUser(identity, profile("alice"));
+			var original = users.findById(userId).orElseThrow();
 
-		var updated = users.findById(userId).orElseThrow();
-		assertThat(updated.profile()).isEqualTo(profile("alex"));
-		assertThat(updated.revision()).isEqualTo(original.revision() + 1);
-	}
+			users.updateUser(profile("alex"), original.revision());
 
-	@Test
-	void staleUpdateCannotOverwriteANewerProfile() {
-		users.createUser(identity, profile("alice"));
-		long revision = users.findById(userId).orElseThrow().revision();
-		users.updateUser(profile("alex"), revision);
+			var updated = users.findById(userId).orElseThrow();
+			assertThat(updated.profile()).isEqualTo(profile("alex"));
+			assertThat(updated.revision()).isEqualTo(original.revision() + 1);
+		}
 
-		assertThatThrownBy(() -> users.updateUser(profile("bob"), revision))
-				.isInstanceOf(StaleRevisionException.class);
-		assertThat(users.findById(userId).orElseThrow().profile()).isEqualTo(profile("alex"));
-	}
+		@Test
+		void staleUpdateCannotOverwriteANewerProfile() {
+			users.createUser(identity, profile("alice"));
+			long revision = users.findById(userId).orElseThrow().revision();
+			users.updateUser(profile("alex"), revision);
 
-	@Test
-	void updateCannotRecreateADeletedUser() {
-		users.createUser(identity, profile("alice"));
-		long revision = users.findById(userId).orElseThrow().revision();
-		users.deleteUser(userId);
+			assertThatThrownBy(() -> users.updateUser(profile("bob"), revision))
+					.isInstanceOf(StaleRevisionException.class);
+			assertThat(users.findById(userId).orElseThrow().profile()).isEqualTo(profile("alex"));
+		}
 
-		assertThatThrownBy(() -> users.updateUser(profile("alex"), revision))
-				.isInstanceOf(StaleRevisionException.class);
+		@Test
+		void updateCannotRecreateADeletedUser() {
+			users.createUser(identity, profile("alice"));
+			long revision = users.findById(userId).orElseThrow().revision();
+			users.deleteUser(userId);
+
+			assertThatThrownBy(() -> users.updateUser(profile("alex"), revision))
+					.isInstanceOf(StaleRevisionException.class);
+		}
 	}
 
 	private UserProfile profile(String username) {
