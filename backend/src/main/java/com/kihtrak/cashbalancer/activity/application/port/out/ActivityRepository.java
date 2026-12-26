@@ -1,6 +1,7 @@
 package com.kihtrak.cashbalancer.activity.application.port.out;
 
 import com.kihtrak.cashbalancer.activity.domain.Activity;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 
 import java.time.Instant;
 import java.util.List;
@@ -40,6 +41,7 @@ public interface ActivityRepository {
 	 * @param limit maximum number of entries to return, from 1 to 100
 	 * @param after position from the previous page for this group, or empty for the first page
 	 * @return a page with at most {@code limit} entries and a position for continuing, if any
+	 * @throws ReadFailureException if the repository cannot load the activity history
 	 */
-	Page listGroupActivity(UUID groupId, int limit, Optional<Position> after);
+	Page listGroupActivity(UUID groupId, int limit, Optional<Position> after) throws ReadFailureException;
 }
