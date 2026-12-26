@@ -4,6 +4,7 @@ import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordExce
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 
 import java.util.Optional;
@@ -48,13 +49,23 @@ public interface UserRepository {
 	Optional<UUID> findByVerifiedPhone(String phoneNumber) throws ReadFailureException;
 
 	/**
-	 * Creates a profile and reserves its unique identifiers atomically.
+	 * Resolves the account linked to a provider identity.
 	 *
+	 * @param identity issuer and subject from a verified credential
+	 * @return the linked account ID, or empty before registration
+	 * @throws ReadFailureException if the lookup fails
+	 */
+	Optional<UUID> findByIdentity(ExternalIdentity identity) throws ReadFailureException;
+
+	/**
+	 * Creates a profile and reserves its identifiers and identity link atomically.
+	 *
+	 * @param identity external identity to link to this account
 	 * @param profile initial account data
-	 * @throws DuplicateRecordException if the ID, username or verified phone is taken
+	 * @throws DuplicateRecordException if the identity, ID, username or verified phone is taken
 	 * @throws WriteFailureException if the repository cannot commit the profile
 	 */
-	void createUser(UserProfile profile) throws DuplicateRecordException, WriteFailureException;
+	void createUser(ExternalIdentity identity, UserProfile profile) throws DuplicateRecordException, WriteFailureException;
 
 	/**
 	 * Atomically replaces the profile and advances its revision if the stored revision matches.
@@ -69,7 +80,7 @@ public interface UserRepository {
 			throws StaleRevisionException, DuplicateRecordException, WriteFailureException;
 
 	/**
-	 * Removes personal data and devices while preserving obligations under Deleted User placeholders.
+	 * Removes the identity link, personal data and devices while preserving obligations under Deleted User placeholders.
 	 *
 	 * @param userId account to delete
 	 * @throws WriteFailureException if the repository cannot commit the deletion

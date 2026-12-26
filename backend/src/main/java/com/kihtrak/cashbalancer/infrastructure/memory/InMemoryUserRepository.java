@@ -3,6 +3,7 @@ package com.kihtrak.cashbalancer.infrastructure.memory;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
+import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
@@ -17,7 +18,13 @@ import java.util.UUID;
 @Profile("local")
 public class InMemoryUserRepository implements UserRepository {
 
+	private final Map<ExternalIdentity, UUID> accounts = new HashMap<>();
 	private final Map<UUID, VersionedProfile> profiles = new HashMap<>();
+
+	@Override
+	public synchronized Optional<UUID> findByIdentity(ExternalIdentity identity) {
+		return Optional.ofNullable(accounts.get(identity));
+	}
 
 	@Override
 	public synchronized Optional<VersionedProfile> findById(UUID userId) {
@@ -41,11 +48,12 @@ public class InMemoryUserRepository implements UserRepository {
 	}
 
 	@Override
-	public synchronized void createUser(UserProfile profile) throws DuplicateRecordException {
-		if (profiles.containsKey(profile.userId())) {
+	public synchronized void createUser(ExternalIdentity identity, UserProfile profile) throws DuplicateRecordException {
+		if (accounts.containsKey(identity) || profiles.containsKey(profile.userId())) {
 			throw new DuplicateRecordException("Account ID already exists");
 		}
 		save(profile, 1);
+		accounts.put(identity, profile.userId());
 	}
 
 	@Override
@@ -72,5 +80,6 @@ public class InMemoryUserRepository implements UserRepository {
 	@Override
 	public synchronized void deleteUser(UUID userId) {
 		profiles.remove(userId);
+		accounts.values().remove(userId);
 	}
 }

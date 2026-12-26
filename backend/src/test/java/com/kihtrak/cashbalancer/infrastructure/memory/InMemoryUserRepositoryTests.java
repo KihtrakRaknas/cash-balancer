@@ -2,6 +2,7 @@ package com.kihtrak.cashbalancer.infrastructure.memory;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
+import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.junit.jupiter.api.Test;
 
@@ -14,19 +15,34 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class InMemoryUserRepositoryTests {
 
 	private final InMemoryUserRepository users = new InMemoryUserRepository();
+	private final ExternalIdentity identity = new ExternalIdentity("issuer", "user");
 	private final UUID userId = UUID.randomUUID();
 
 	@Test
+	void identityIsScopedToItsIssuer() {
+		users.createUser(identity, profile("alice"));
+		assertThat(users.findByIdentity(identity)).contains(userId);
+		assertThat(users.findByIdentity(new ExternalIdentity("other", "user"))).isEmpty();
+	}
+
+	@Test
+	void deletingAnAccountReleasesItsIdentity() {
+		users.createUser(identity, profile("alice"));
+		users.deleteUser(userId);
+		assertThat(users.findByIdentity(identity)).isEmpty();
+	}
+
+	@Test
 	void usernameUniquenessIgnoresCase() {
-		users.createUser(profile("Alex"));
+		users.createUser(identity, profile("Alex"));
 		var duplicate = new UserProfile(UUID.randomUUID(), "Bob", "alex", true, Optional.empty(), Optional.empty());
 
-		assertThatThrownBy(() -> users.createUser(duplicate)).isInstanceOf(DuplicateRecordException.class);
+		assertThatThrownBy(() -> users.createUser(new ExternalIdentity("issuer", "other"), duplicate)).isInstanceOf(DuplicateRecordException.class);
 	}
 
 	@Test
 	void updateAdvancesTheProfileRevision() {
-		users.createUser(profile("alice"));
+		users.createUser(identity, profile("alice"));
 		var original = users.findById(userId).orElseThrow();
 
 		users.updateUser(profile("alex"), original.revision());
@@ -38,7 +54,7 @@ class InMemoryUserRepositoryTests {
 
 	@Test
 	void staleUpdateCannotOverwriteANewerProfile() {
-		users.createUser(profile("alice"));
+		users.createUser(identity, profile("alice"));
 		long revision = users.findById(userId).orElseThrow().revision();
 		users.updateUser(profile("alex"), revision);
 
@@ -49,7 +65,7 @@ class InMemoryUserRepositoryTests {
 
 	@Test
 	void updateCannotRecreateADeletedUser() {
-		users.createUser(profile("alice"));
+		users.createUser(identity, profile("alice"));
 		long revision = users.findById(userId).orElseThrow().revision();
 		users.deleteUser(userId);
 
