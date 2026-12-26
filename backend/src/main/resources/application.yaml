@@ -3,3 +3,23 @@ spring:
     name: cash-balancer
   profiles:
     default: local
+
+bucket4j:
+  cache-provider: caffeine
+  proxy:
+    expiration:
+      strategy: refill-up-to-max
+      duration: 10s
+  filters:
+    - cache-name: username-checks
+      url: ^/api/v1/users/username-availability$
+      http-content-type: application/json
+      http-response-body: '{"code":"RATE_LIMITED","message":"Too many username checks"}'
+      rate-limits:
+        - cache-key: getRemoteAddr()
+          execute-condition: "getMethod() == 'GET'"
+          bandwidths:
+            - capacity: ${cashbalancer.username.checks-per-minute:30}
+              time: 1
+              unit: minutes
+              refill-speed: interval

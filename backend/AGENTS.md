@@ -8,6 +8,10 @@ Obtain explicit human approval before editing the OpenAPI spec. After an approve
 
 All interfaces and public methods require JavaDoc describing their purpose and behavior. Include `@param` for each parameter and type parameter, and `@return` describing the return type and value for every non-void method.
 
+Constructors that only inject dependencies do not require JavaDoc.
+
+Inherited JavaDoc satisfies this requirement. Use explicit `{@inheritDoc}` when overriding methods from generated code so readers know where to find the documentation. For handwritten interfaces, omit standalone `{@inheritDoc}` comments.
+
 Repository ports explicitly declare expected exceptions in method signatures, including unchecked exceptions, and document each failure condition with `@throws`. Adapters translate provider errors into application exceptions and preserve the original cause.
 
 Prefer `Optional<T>` over `null` wherever it can represent an absent value, including in record components and method return types.
