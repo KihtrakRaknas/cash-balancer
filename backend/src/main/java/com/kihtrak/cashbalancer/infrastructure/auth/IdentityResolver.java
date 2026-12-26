@@ -1,6 +1,6 @@
 package com.kihtrak.cashbalancer.infrastructure.auth;
 
-import com.kihtrak.cashbalancer.infrastructure.firebase.auth.FirebaseIdentityExtractor;
+import com.kihtrak.cashbalancer.auth.adapter.out.firebase.FirebaseIdentityExtractor;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
