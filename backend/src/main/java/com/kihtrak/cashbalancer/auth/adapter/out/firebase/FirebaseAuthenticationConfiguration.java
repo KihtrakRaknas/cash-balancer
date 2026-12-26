@@ -1,4 +1,4 @@
-package com.kihtrak.cashbalancer.infrastructure.firebase.auth;
+package com.kihtrak.cashbalancer.auth.adapter.out.firebase;
 
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;

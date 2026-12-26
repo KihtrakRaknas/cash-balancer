@@ -1,4 +1,4 @@
-package com.kihtrak.cashbalancer.infrastructure.memory;
+package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;

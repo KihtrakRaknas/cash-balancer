@@ -1,4 +1,4 @@
-package com.kihtrak.cashbalancer.infrastructure.firebase.auth;
+package com.kihtrak.cashbalancer.auth.adapter.out.firebase;
 
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
