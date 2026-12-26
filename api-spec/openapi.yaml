@@ -88,6 +88,42 @@ paths:
           $ref: '#/components/responses/Error429'
         '500':
           $ref: '#/components/responses/Error500'
+  /users:
+    post:
+      tags:
+      - Registration
+      operationId: registerUser
+      summary: Create an account
+      description: >
+        Register the identity represented by the bearer credential. Phone-free identities
+        are supported. After phone verification returns registrationRequired, use the
+        registration credential to associate the verified number. Never accept a phone
+        number or user ID from the request body. Reserve the username atomically,
+        ignoring case. A failed registration does not reserve the username.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegistration'
+      responses:
+        '201':
+          description: Account created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '409':
+          $ref: '#/components/responses/Error409'
+          description: The identity, verified phone number or case-insensitive username is already registered.
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
   /users/username-availability:
     get:
       tags:
@@ -103,9 +139,7 @@ paths:
         in: query
         required: true
         schema:
-          type: string
-          minLength: 1
-          pattern: '.*\S.*'
+          $ref: '#/components/schemas/Username'
         example: alice
       responses:
         '200':
@@ -120,7 +154,7 @@ paths:
                 $ref: '#/components/schemas/UsernameAvailability'
         '400':
           $ref: '#/components/responses/Error400'
-          description: Missing or blank username.
+          description: Missing, blank or overlong username.
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -1403,6 +1437,28 @@ components:
       required:
       - code
       - message
+    Username:
+      type: string
+      minLength: 1
+      maxLength: 30
+      pattern: '.*\S.*'
+    DisplayName:
+      type: string
+      minLength: 1
+      maxLength: 50
+      pattern: '.*\S.*'
+    UserRegistration:
+      type: object
+      additionalProperties: false
+      required: [name, username]
+      properties:
+        name:
+          $ref: '#/components/schemas/DisplayName'
+        username:
+          $ref: '#/components/schemas/Username'
+        notificationsEnabled:
+          type: boolean
+          default: false
     UsernameAvailability:
       type: object
       additionalProperties: false
@@ -1429,8 +1485,7 @@ components:
       additionalProperties: false
       properties:
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/DisplayName'
       required:
       - name
     GroupInvitation:
@@ -1471,11 +1526,9 @@ components:
           type: string
           format: uuid
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/DisplayName'
         username:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/Username'
         notificationsEnabled:
           type: boolean
         phoneNumber:
@@ -1514,11 +1567,9 @@ components:
       type: object
       properties:
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/DisplayName'
         username:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/Username'
         notificationsEnabled:
           type: boolean
       additionalProperties: false
@@ -1530,8 +1581,7 @@ components:
           type: string
           format: uuid
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/DisplayName'
         placeholder:
           type: boolean
         active:
@@ -1771,8 +1821,7 @@ components:
       type: object
       properties:
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/DisplayName'
       additionalProperties: false
       required:
       - name
@@ -1784,8 +1833,7 @@ components:
           pattern: ^\+[1-9][0-9]{1,14}$
           description: Recipient phone number in E.164 format.
         username:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/Username'
         transactionId:
           type: string
           format: uuid
