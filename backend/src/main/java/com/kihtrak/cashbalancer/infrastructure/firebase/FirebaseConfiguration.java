@@ -2,6 +2,8 @@ package com.kihtrak.cashbalancer.infrastructure.firebase;
 
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.firestore.Firestore;
+import com.google.cloud.storage.Storage;
+import com.google.cloud.storage.StorageOptions;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.cloud.FirestoreClient;
@@ -23,6 +25,17 @@ class FirebaseConfiguration {
 				.setCredentials(GoogleCredentials.getApplicationDefault())
 				.build();
 		return FirebaseApp.initializeApp(options);
+	}
+
+	/**
+	 * Creates a Cloud Storage client using application default credentials.
+	 *
+	 * @param projectId Firebase project ID
+	 * @return the storage client for the configured project
+	 */
+	@Bean
+	Storage storage(@Value("${firebase.project.id}") String projectId) {
+		return StorageOptions.newBuilder().setProjectId(projectId).build().getService();
 	}
 
 	// FirebaseApp.delete() closes its managed Firestore client.

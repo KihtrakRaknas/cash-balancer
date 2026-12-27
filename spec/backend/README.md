@@ -26,6 +26,16 @@ App Clip phone sign-in still needs a physical-device test covering the reCAPTCHA
 
 Set `SPRING_PROFILES_ACTIVE` to one profile, for example `SPRING_PROFILES_ACTIVE=qa`. Firestore stores user profiles in `qa` and `prod`.
 
+## Image storage
+
+For QA and production, set `FIREBASE_STORAGE_BUCKET` to the private bucket name without `gs://`. The credentials must support object creation, reading, deletion and V4 URL signing. Download links expire after 15 minutes.
+
+## Storage tests
+
+Run `FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 ./mvnw verify` from `backend` with the Firebase Storage emulator running. Each run uses a dedicated emulator bucket without credentials, verifies stored bytes and metadata, and clears the bucket after the suite. The test client uses resumable uploads because the emulator rejects the Java SDK’s multipart headers.
+
+An unset or unreachable emulator falls back to Mockito. URL signing and provider failures always use Mockito.
+
 ## Firestore tests
 
 Run `./mvnw verify` from `backend` to use Mockito. To use the Firestore emulator, run `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 ./mvnw verify` with the emulator’s address. Tests use an isolated emulator project per test and fall back to Mockito if the emulator is unreachable at startup. Provider failure tests always use Mockito.

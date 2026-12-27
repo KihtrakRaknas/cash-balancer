@@ -13,7 +13,7 @@ Firestore stores application data in QA and production. Firebase Authentication 
 
 ## Storage rules
 
-- Store money in integer minor units with the applicable currency. Store image bytes in object storage and keep only object references in Firestore.
+- Store money in integer minor units with the applicable currency. Store image bytes in object storage and store the full object key in Firestore, including the `profiles/`, `groups/` or `transactions/` prefix. The bucket name comes from environment configuration.
 - Retain participant records when membership ends so transaction history can still show their names. Account deletion preserves the participant ID and balances and changes the participant to a **Deleted User** placeholder. Accepting an invitation transfers the placeholder’s references and balance to the accepting account. Declining keeps the placeholder.
 - Check uniqueness of `username`, `verifiedPhone` and the pair (`identityIssuer`, `identitySubject`) with indexed queries inside the profile write transaction. Check only new or changed values.
 - Commit transaction changes, group balance updates and activity records together. Clear a member’s archive flag in the same write that makes their balance nonzero.

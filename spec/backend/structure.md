@@ -19,10 +19,12 @@ transactions/                    Expenses, settlements, item assignments and rev
     port/out/                    TransactionRepository
   adapter/
     in/http/                     TransactionController, TransactionMapper
+shared/
+  application/port/out/          ImageStorage
+  adapter/out/firebase/          CloudImageStorage
 infrastructure/
   auth/                          IdentityResolver
   http/                          Security and error handling
-  storage/                       Image storage
   notifications/                 Push notification delivery
   firebase/                      Shared FirebaseApp, Firestore client and FirestoreRepository
 generated/                       Build output
