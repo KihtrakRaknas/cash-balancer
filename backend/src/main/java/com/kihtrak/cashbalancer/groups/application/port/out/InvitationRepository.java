@@ -37,18 +37,14 @@ public interface InvitationRepository {
 		 * @param number destination phone number in E.164 format
 		 */
 		record Phone(String number) implements RedemptionPolicy {}
-		/**
-		 * An untargeted invitation. The invitation ID alone grants no access.
-		 *
-		 * @param tokenDigest digest used to verify the secret supplied with the share link
-		 */
-		record Link(String tokenDigest) implements RedemptionPolicy {}
+		/** Any signed-in account with the active invitation UUID can accept or reject this link. */
+		record Link() implements RedemptionPolicy {}
 	}
 
 	/**
 	 * An invitation to take over an existing placeholder's participation in a group.
 	 *
-	 * @param invitationId unique identifier for this invitation
+	 * @param invitationId cryptographically random UUIDv4 that also serves as the secret for untargeted links
 	 * @param groupId group offering membership
 	 * @param participantId placeholder whose assignments and balance transfer on acceptance
 	 * @param invitedBy account that issued the invitation
