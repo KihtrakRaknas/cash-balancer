@@ -78,7 +78,8 @@ class ProfileController implements ProfilesApi {
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Void> deleteProfileImage() {
-		return ResponseEntity.status(501).build();
+		profileService.deleteProfileImage(getAuthenticatedAccountPrincipal());
+		return ResponseEntity.noContent().build();
 	}
 
 	private AccountPrincipal getAuthenticatedAccountPrincipal() {

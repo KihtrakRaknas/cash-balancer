@@ -28,3 +28,11 @@ Feature: Profile image - sad path
   Scenario: Reject an upload before registration
     When I upload "JPEG" as my profile image
     Then the request is rejected with status 401 and code "UNAUTHENTICATED"
+
+  Scenario: Delete a profile image before registration
+    When I delete my profile image
+    Then the request is rejected with status 404 and code "NOT_FOUND"
+
+  Scenario: Delete a profile image without credentials
+    When I delete my profile image without credentials
+    Then the request is rejected with status 401 and code "UNAUTHENTICATED"

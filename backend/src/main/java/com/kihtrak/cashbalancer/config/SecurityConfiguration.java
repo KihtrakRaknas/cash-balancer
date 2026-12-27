@@ -54,6 +54,7 @@ class SecurityConfiguration {
 						.requestMatchers(HttpMethod.POST, "/api/v1/users").authenticated()
 						.requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
 						.requestMatchers(HttpMethod.PUT, "/api/v1/users/me/image").authenticated()
+						.requestMatchers(HttpMethod.DELETE, "/api/v1/users/me/image").authenticated()
 						.requestMatchers(HttpMethod.PATCH, "/api/v1/users/me").authenticated()
 						.anyRequest().hasAuthority(REGISTERED.getAuthority()))
 				.oauth2ResourceServer(oauth -> oauth.authenticationEntryPoint(unauthorized)

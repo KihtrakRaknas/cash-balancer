@@ -98,4 +98,15 @@ class ProfileControllerTests {
 		assertThat(response.getStatusCode().value()).isEqualTo(204);
 		assertThat(response.getBody()).isNull();
 	}
+	/** Verifies deletion targets the authenticated account and returns no content. */
+	@Test
+	void deleteProfileImageReturnsNoContent() {
+		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
+
+		ResponseEntity<Void> response = profileController.deleteProfileImage();
+
+		verify(profileService).deleteProfileImage(ACCOUNT_PRINCIPAL);
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+		assertThat(response.getBody()).isNull();
+	}
 }

@@ -96,6 +96,19 @@ public class ProfileService {
 		previous.ifPresent(this::deleteUnusedImage);
 	}
 
+	/**
+	 * Clears the profile image if present. Storage cleanup is best effort after the update succeeds.
+	 *
+	 * @param accountPrincipal signed-in account
+	 * @throws MissingAccountException if the account is missing
+	 * @throws WriteFailureException if the profile update cannot be confirmed
+	 */
+	public void deleteProfileImage(AccountPrincipal accountPrincipal) {
+		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		Optional<String> previous = userRepository.updateProfileImage(userId, Optional.empty());
+		previous.ifPresent(this::deleteUnusedImage);
+	}
+
 	private void deleteUnusedImage(String key) {
 		try {
 			imageStorage.deleteImage(key);

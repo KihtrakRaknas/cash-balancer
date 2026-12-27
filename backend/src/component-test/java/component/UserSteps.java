@@ -240,4 +240,16 @@ class UserSteps {
 	void responseBodyIsEmpty() {
 		response.expectBody().isEmpty();
 	}
+	/** Requests deletion for the signed-in identity. */
+	@When("I delete my profile image")
+	void deleteProfileImage() {
+		response = client.delete().uri("/api/v1/users/me/image")
+				.headers(headers -> headers.setBearerAuth("first")).exchange();
+	}
+
+	/** Sends a deletion request without a bearer token. */
+	@When("I delete my profile image without credentials")
+	void deleteProfileImageWithoutCredentials() {
+		response = client.delete().uri("/api/v1/users/me/image").exchange();
+	}
 }

@@ -218,4 +218,60 @@ class ProfileServiceTests {
 			verify(imageStorage, never()).deleteImage(NEW_KEY);
 		}
 	}
+	@Nested
+	class DeleteProfileImage {
+
+		/** Deletes the object previously referenced by the profile. */
+		@Test
+		void deletesPreviousImage() {
+			when(userRepository.updateProfileImage(USER_ID, Optional.empty())).thenReturn(Optional.of(PREVIOUS_KEY));
+
+			profileService.deleteProfileImage(REGISTERED_PRINCIPAL);
+
+			verify(imageStorage).deleteImage(PREVIOUS_KEY);
+		}
+
+		/** An absent image requires no storage operation. */
+		@Test
+		void skipsStorageWhenImageIsAbsent() {
+			when(userRepository.updateProfileImage(USER_ID, Optional.empty())).thenReturn(Optional.empty());
+
+			profileService.deleteProfileImage(REGISTERED_PRINCIPAL);
+
+			verifyNoInteractions(imageStorage);
+		}
+
+		/** Rejects an identity without a registered account. */
+		@Test
+		void rejectsUnregisteredIdentity() {
+			assertThatThrownBy(() -> profileService.deleteProfileImage(UNREGISTERED_PRINCIPAL))
+					.isInstanceOf(MissingAccountException.class);
+
+			verifyNoInteractions(userRepository, imageStorage);
+		}
+
+		/** Preserves the object when the profile might still reference it. */
+		@Test
+		void skipsStorageWhenUpdateFails() {
+			when(userRepository.updateProfileImage(USER_ID, Optional.empty()))
+					.thenThrow(new WriteFailureException("timeout", new IOException()));
+
+			assertThatThrownBy(() -> profileService.deleteProfileImage(REGISTERED_PRINCIPAL))
+					.isInstanceOf(WriteFailureException.class);
+
+			verifyNoInteractions(imageStorage);
+		}
+
+		/** A failed cleanup does not invalidate a committed profile change. */
+		@Test
+		void toleratesCleanupFailure() {
+			when(userRepository.updateProfileImage(USER_ID, Optional.empty())).thenReturn(Optional.of(PREVIOUS_KEY));
+			doThrow(new WriteFailureException("delete failed", new IOException()))
+					.when(imageStorage).deleteImage(PREVIOUS_KEY);
+
+			profileService.deleteProfileImage(REGISTERED_PRINCIPAL);
+
+			verify(imageStorage).deleteImage(PREVIOUS_KEY);
+		}
+	}
 }
