@@ -6,6 +6,7 @@ import com.google.api.gax.rpc.AlreadyExistsException;
 import com.google.cloud.firestore.CollectionReference;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
+import com.google.cloud.firestore.FieldValue;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.Query;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
@@ -58,6 +59,20 @@ public final class MockFirestore {
 		});
 		lenient().when(transaction.set(any(), anyMap())).thenAnswer(call -> {
 			documents.put(call.getArgument(0), call.getArgument(1));
+			return transaction;
+		});
+		lenient().when(transaction.update(any(DocumentReference.class), anyMap())).thenAnswer(call -> {
+			DocumentReference reference = call.getArgument(0);
+			Map<String, Object> fields = new HashMap<>(documents.get(reference));
+			Map<String, Object> changes = call.getArgument(1);
+			changes.forEach((key, value) -> {
+				if (FieldValue.delete().equals(value)) {
+					fields.remove(key);
+				} else {
+					fields.put(key, value);
+				}
+			});
+			documents.put(reference, fields);
 			return transaction;
 		});
 		lenient().when(transaction.delete(any())).thenAnswer(call -> {
