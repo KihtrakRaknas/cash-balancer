@@ -38,7 +38,7 @@ class RegistrationControllerTests {
 
 	@BeforeEach
 	void setUp() {
-		controller = new RegistrationController(service, new ProfileConverter());
+		controller = new RegistrationController(service, new UserProfileToProfileConverter());
 	}
 
 	@AfterEach

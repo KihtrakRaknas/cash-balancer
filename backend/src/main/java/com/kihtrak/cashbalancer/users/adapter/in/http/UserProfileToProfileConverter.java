@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 /** Converts a stored user profile to the account owner's HTTP response. */
 @Component
-final class ProfileConverter implements Converter<UserProfile, Profile> {
+final class UserProfileToProfileConverter implements Converter<UserProfile, Profile> {
 
 	@Override
 	public Profile convert(UserProfile user) {
