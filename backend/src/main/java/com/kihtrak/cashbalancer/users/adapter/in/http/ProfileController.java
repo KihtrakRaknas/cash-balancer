@@ -9,8 +9,8 @@ import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordExce
 import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
+import com.kihtrak.cashbalancer.users.application.ProfileDetails;
 import com.kihtrak.cashbalancer.users.application.ProfileService;
-import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.convert.converter.Converter;
@@ -34,29 +34,29 @@ class ProfileController implements ProfilesApi {
 
 	private final HttpServletRequest httpServletRequest;
 	private final ProfileService profileService;
-	private final Converter<UserProfile, Profile> userProfileToProfileConverter;
+	private final Converter<ProfileDetails, Profile> profileDetailsToProfileConverter;
 
-	ProfileController(ProfileService profileService, Converter<UserProfile, Profile> userProfileToProfileConverter,
+	ProfileController(ProfileService profileService, Converter<ProfileDetails, Profile> profileDetailsToProfileConverter,
 			HttpServletRequest httpServletRequest) {
 		this.httpServletRequest = httpServletRequest;
 		this.profileService = profileService;
-		this.userProfileToProfileConverter = userProfileToProfileConverter;
+		this.profileDetailsToProfileConverter = profileDetailsToProfileConverter;
 	}
 
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Profile> getProfile() {
-		UserProfile user = profileService.findProfile(getAuthenticatedAccountPrincipal())
+		ProfileDetails details = profileService.findProfile(getAuthenticatedAccountPrincipal())
 				.orElseThrow(MissingAccountException::new);
-		return ResponseEntity.ok(userProfileToProfileConverter.convert(user));
+		return ResponseEntity.ok(profileDetailsToProfileConverter.convert(details));
 	}
 
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Profile> updateProfile(ProfileUpdate patch) {
-		UserProfile user = profileService.updateProfile(getAuthenticatedAccountPrincipal(), Optional.ofNullable(patch.getName()),
-				Optional.ofNullable(patch.getUsername()));
-		return ResponseEntity.ok(userProfileToProfileConverter.convert(user));
+		ProfileDetails details = profileService.updateProfile(getAuthenticatedAccountPrincipal(),
+				Optional.ofNullable(patch.getName()), Optional.ofNullable(patch.getUsername()));
+		return ResponseEntity.ok(profileDetailsToProfileConverter.convert(details));
 	}
 
 	/** {@inheritDoc} */

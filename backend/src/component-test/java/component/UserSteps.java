@@ -14,8 +14,11 @@ import org.springframework.util.LinkedMultiValueMap;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import javax.imageio.ImageIO;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 class UserSteps {
 
@@ -251,5 +254,20 @@ class UserSteps {
 	@When("I delete my profile image without credentials")
 	void deleteProfileImageWithoutCredentials() {
 		response = client.delete().uri("/api/v1/users/me/image").exchange();
+	}
+	/** Checks that the link uses HTTPS and expires in the future. */
+	@Then("my profile includes a temporary image URL")
+	void profileIncludesImageDownload() {
+		response.expectBody()
+				.jsonPath("$.imageUrl").value(String.class, url -> assertThat(url).startsWith("https://"))
+				.jsonPath("$.imageUrlExpiresAt").value(String.class, expiry ->
+						assertThat(OffsetDateTime.parse(expiry)).isAfter(OffsetDateTime.now()));
+	}
+
+	/** Checks that both image properties are absent from the JSON. */
+	@Then("my profile omits the image URL and expiration")
+	void profileOmitsImageDownload() {
+		response.expectBody().jsonPath("$.imageUrl").doesNotHaveJsonPath()
+				.jsonPath("$.imageUrlExpiresAt").doesNotHaveJsonPath();
 	}
 }

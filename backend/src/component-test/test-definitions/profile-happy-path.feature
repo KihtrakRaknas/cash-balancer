@@ -21,3 +21,31 @@ Feature: Profile - happy path
     Given I register the username "Alice"
     When I patch my profile with '{"username":"123"}'
     Then my username is "123"
+
+  Scenario: Read a profile with an image
+    Given I register the username "Alice"
+    When I upload "JPEG" as my profile image
+    Then the response status is 204
+    When I request my profile with a refreshed token
+    Then the response status is 200
+    And my profile includes a temporary image URL
+
+  Scenario: Edit a profile with an image
+    Given I register the username "Alice"
+    When I upload "JPEG" as my profile image
+    Then the response status is 204
+    When I patch my profile with '{"name":"Alice Smith"}'
+    Then the response status is 200
+    And my profile includes a temporary image URL
+
+  Scenario: Read a profile without an image
+    Given I register the username "Alice"
+    When I request my profile with a refreshed token
+    Then the response status is 200
+    And my profile omits the image URL and expiration
+
+  Scenario: Edit a profile without an image
+    Given I register the username "Alice"
+    When I patch my profile with '{"name":"Alice Smith"}'
+    Then the response status is 200
+    And my profile omits the image URL and expiration

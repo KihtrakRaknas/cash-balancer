@@ -3,6 +3,7 @@ package component;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.FirestoreOptions;
 import com.google.cloud.storage.Blob;
+import com.google.cloud.storage.BlobInfo;
 import com.google.cloud.storage.Storage;
 import com.kihtrak.cashbalancer.shared.adapter.out.firebase.StorageEmulator;
 import org.springframework.beans.factory.DisposableBean;
@@ -11,8 +12,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 
+import java.net.URI;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 
 /** Wires Firebase adapters to isolated emulator resources for one Cucumber scenario. */
 @TestConfiguration(proxyBeanMethods = false)
@@ -64,7 +70,16 @@ class EmulatorConfiguration {
 	Storage storage() {
 		Storage client = StorageEmulator.connect(bucket).orElseThrow(() ->
 				new IllegalStateException("Set FIREBASE_STORAGE_EMULATOR_HOST to the running Storage emulator"));
-		return StorageEmulator.adaptUploads(client);
+		Storage storage = StorageEmulator.adaptUploads(client);
+		// The emulator has no signing credentials. Check the real object before issuing a test URL.
+		doAnswer(call -> {
+			BlobInfo image = call.getArgument(0);
+			if (client.get(image.getBlobId()) == null) {
+				throw new IllegalStateException("Missing emulator image");
+			}
+			return URI.create("https://images.invalid/" + UUID.randomUUID()).toURL();
+		}).when(storage).signUrl(any(BlobInfo.class), anyLong(), any(TimeUnit.class), any(Storage.SignUrlOption.class));
+		return storage;
 	}
 
 	/**

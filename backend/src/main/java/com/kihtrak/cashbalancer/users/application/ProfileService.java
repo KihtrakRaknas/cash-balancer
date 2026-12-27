@@ -1,5 +1,6 @@
 package com.kihtrak.cashbalancer.users.application;
 
+import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import com.kihtrak.cashbalancer.shared.application.ImageService;
 import com.kihtrak.cashbalancer.shared.application.ImageType;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
@@ -38,10 +39,15 @@ public class ProfileService {
 	 *
 	 * @param accountPrincipal authenticated identity and its account mapping
 	 * @return the authenticated user's profile, or empty before registration or after deletion
-	 * @throws ReadFailureException if the profile lookup fails
+	 * @throws ReadFailureException if the profile lookup or image URL generation fails
 	 */
-	public Optional<UserProfile> findProfile(AccountPrincipal accountPrincipal) {
-		return accountPrincipal.userId().flatMap(userRepository::findById);
+	public Optional<ProfileDetails> findProfile(AccountPrincipal accountPrincipal) {
+		return accountPrincipal.userId().flatMap(userRepository::findById).map(this::resolveProfileDetails);
+	}
+
+	private ProfileDetails resolveProfileDetails(UserProfile profile) {
+		Optional<ImageDownload> imageDownload = profile.imageKey().map(imageStorage::generateDownloadUrl);
+		return new ProfileDetails(profile, imageDownload);
 	}
 
 	/**
@@ -55,9 +61,9 @@ public class ProfileService {
 	 * @throws MissingAccountException if the authenticated user has no registered account
 	 * @throws DuplicateRecordException if the username is taken
 	 * @throws WriteFailureException if the update cannot be confirmed
-	 * @throws ReadFailureException if retrieving the saved profile fails
+	 * @throws ReadFailureException if retrieving the saved profile or generating its image URL fails
 	 */
-	public UserProfile updateProfile(AccountPrincipal accountPrincipal, Optional<String> name, Optional<String> username) {
+	public ProfileDetails updateProfile(AccountPrincipal accountPrincipal, Optional<String> name, Optional<String> username) {
 		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
 		if (name.isPresent() == username.isPresent()) {
 			throw new IllegalArgumentException("Provide exactly one of name or username");
@@ -67,7 +73,7 @@ public class ProfileService {
 		} else {
 			userRepository.updateUsername(userId, username.orElseThrow());
 		}
-		return userRepository.findById(userId).orElseThrow(MissingAccountException::new);
+		return findProfile(accountPrincipal).orElseThrow(MissingAccountException::new);
 	}
 
 	/**

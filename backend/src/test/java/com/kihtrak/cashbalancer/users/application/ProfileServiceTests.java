@@ -1,6 +1,8 @@
 package com.kihtrak.cashbalancer.users.application;
 
+import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import com.kihtrak.cashbalancer.shared.application.ImageService;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.ImageType;
 import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
@@ -17,6 +19,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -41,6 +45,13 @@ class ProfileServiceTests {
 			new AccountPrincipal(IDENTITY, Optional.empty(), Optional.empty());
 
 	private static final String PREVIOUS_KEY = "profiles/old.jpg";
+	private static final UserProfile USER_WITH_IMAGE = new UserProfile(
+			USER_ID, USER.name(), USER.username(), Optional.empty(), Optional.of(PREVIOUS_KEY));
+	private static final ImageDownload IMAGE_DOWNLOAD = new ImageDownload(
+			URI.create("https://example.org/image"), OffsetDateTime.parse("2026-01-01T00:15:00Z"));
+	private static final ProfileDetails EXPECTED_DETAILS = new ProfileDetails(USER, Optional.empty());
+	private static final ProfileDetails EXPECTED_DETAILS_WITH_IMAGE =
+			new ProfileDetails(USER_WITH_IMAGE, Optional.of(IMAGE_DOWNLOAD));
 	private static final String NEW_KEY = "profiles/new.jpg";
 
 	@Mock
@@ -68,22 +79,55 @@ class ProfileServiceTests {
 		void returnsTheAuthenticatedUsersProfile() {
 			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
 
-			assertThat(profileService.findProfile(REGISTERED_PRINCIPAL)).contains(USER);
+			assertThat(profileService.findProfile(REGISTERED_PRINCIPAL)).contains(EXPECTED_DETAILS);
+			verifyNoInteractions(imageStorage);
+		}
+
+		/** Resolves the current image key when reading a profile. */
+		@Test
+		void includesImageDownload() {
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER_WITH_IMAGE));
+			when(imageStorage.generateDownloadUrl(PREVIOUS_KEY)).thenReturn(IMAGE_DOWNLOAD);
+
+			assertThat(profileService.findProfile(REGISTERED_PRINCIPAL)).contains(EXPECTED_DETAILS_WITH_IMAGE);
+		}
+
+		/** Reports signing failures instead of returning an incomplete profile. */
+		@Test
+		void propagatesImageSigningFailure() {
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER_WITH_IMAGE));
+			when(imageStorage.generateDownloadUrl(PREVIOUS_KEY))
+					.thenThrow(new ReadFailureException("Signing failed", new IOException()));
+
+			assertThatThrownBy(() -> profileService.findProfile(REGISTERED_PRINCIPAL))
+					.isInstanceOf(ReadFailureException.class);
 		}
 	}
 
 	@Nested
 	class UpdateProfile {
 
+		/** Resolves the image on the saved profile after an edit. */
+		@Test
+		void includesImageDownload() {
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER_WITH_IMAGE));
+			when(imageStorage.generateDownloadUrl(PREVIOUS_KEY)).thenReturn(IMAGE_DOWNLOAD);
+
+			ProfileDetails saved = profileService.updateProfile(
+					REGISTERED_PRINCIPAL, Optional.of(USER.name()), Optional.empty());
+
+			assertThat(saved).isEqualTo(EXPECTED_DETAILS_WITH_IMAGE);
+		}
+
 		/** Verifies a display name edit returns the stored account. */
 		@Test
 		void updatesDisplayName() {
 			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
 
-			UserProfile saved = profileService.updateProfile(REGISTERED_PRINCIPAL, Optional.of(USER.name()), Optional.empty());
+			ProfileDetails saved = profileService.updateProfile(REGISTERED_PRINCIPAL, Optional.of(USER.name()), Optional.empty());
 
 			verify(userRepository).updateDisplayName(USER_ID, USER.name());
-			assertThat(saved).isEqualTo(USER);
+			assertThat(saved).isEqualTo(EXPECTED_DETAILS);
 		}
 
 		/** Verifies the stored lowercase username is returned to the caller. */
@@ -91,10 +135,10 @@ class ProfileServiceTests {
 		void updatesUsername() {
 			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
 
-			UserProfile saved = profileService.updateProfile(REGISTERED_PRINCIPAL, Optional.empty(), Optional.of("Alice"));
+			ProfileDetails saved = profileService.updateProfile(REGISTERED_PRINCIPAL, Optional.empty(), Optional.of("Alice"));
 
 			verify(userRepository).updateUsername(USER_ID, "Alice");
-			assertThat(saved).isEqualTo(USER);
+			assertThat(saved).isEqualTo(EXPECTED_DETAILS);
 		}
 
 		/** Verifies that a two-field patch cannot partially update a profile. */

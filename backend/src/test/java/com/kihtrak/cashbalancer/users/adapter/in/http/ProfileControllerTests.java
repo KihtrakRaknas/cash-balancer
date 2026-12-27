@@ -3,6 +3,7 @@ package com.kihtrak.cashbalancer.users.adapter.in.http;
 import com.kihtrak.cashbalancer.generated.model.Profile;
 import com.kihtrak.cashbalancer.generated.model.ProfileUpdate;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
+import com.kihtrak.cashbalancer.users.application.ProfileDetails;
 import com.kihtrak.cashbalancer.users.application.ProfileService;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
@@ -36,6 +37,7 @@ class ProfileControllerTests {
 	private static final ExternalIdentity IDENTITY = new ExternalIdentity("issuer", "subject");
 	private static final UserProfile USER = new UserProfile(
 			USER_ID, "Alice", "alice", Optional.empty(), Optional.empty());
+	private static final ProfileDetails PROFILE_DETAILS = new ProfileDetails(USER, Optional.empty());
 	private static final AccountPrincipal ACCOUNT_PRINCIPAL =
 			new AccountPrincipal(IDENTITY, Optional.of(USER_ID), Optional.empty());
 
@@ -49,7 +51,7 @@ class ProfileControllerTests {
 	private ProfileService profileService;
 
 	@Mock
-	private Converter<UserProfile, Profile> userProfileToProfileConverter;
+	private Converter<ProfileDetails, Profile> profileDetailsToProfileConverter;
 
 	@InjectMocks
 	private ProfileController profileController;
@@ -62,9 +64,9 @@ class ProfileControllerTests {
 	@Test
 	void getProfileReturnsTheAuthenticatedUsersProfile() {
 		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
-		when(profileService.findProfile(ACCOUNT_PRINCIPAL)).thenReturn(Optional.of(USER));
+		when(profileService.findProfile(ACCOUNT_PRINCIPAL)).thenReturn(Optional.of(PROFILE_DETAILS));
 		Profile profile = new Profile(USER_ID, USER.name(), USER.username());
-		when(userProfileToProfileConverter.convert(USER)).thenReturn(profile);
+		when(profileDetailsToProfileConverter.convert(PROFILE_DETAILS)).thenReturn(profile);
 
 		ResponseEntity<Profile> response = profileController.getProfile();
 
@@ -75,9 +77,9 @@ class ProfileControllerTests {
 	@Test
 	void updateProfileReturnsSavedProfile() {
 		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
-		when(profileService.updateProfile(ACCOUNT_PRINCIPAL, Optional.of(USER.name()), Optional.empty())).thenReturn(USER);
+		when(profileService.updateProfile(ACCOUNT_PRINCIPAL, Optional.of(USER.name()), Optional.empty())).thenReturn(PROFILE_DETAILS);
 		Profile expected = new Profile(USER_ID, USER.name(), USER.username());
-		when(userProfileToProfileConverter.convert(USER)).thenReturn(expected);
+		when(profileDetailsToProfileConverter.convert(PROFILE_DETAILS)).thenReturn(expected);
 
 		ResponseEntity<Profile> response = profileController.updateProfile(new ProfileUpdate().name(USER.name()));
 
