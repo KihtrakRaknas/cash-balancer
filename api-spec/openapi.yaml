@@ -1424,8 +1424,7 @@ components:
           type: string
           format: uuid
         groupName:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/GroupName'
         participantId:
           type: string
           format: uuid
@@ -1533,14 +1532,27 @@ components:
       additionalProperties: false
       required:
       - simplifyPayments
+    GroupName:
+      type: string
+      description: Accept Unicode text including emoji. Trim surrounding whitespace and reject blank names.
+      minLength: 1
+      maxLength: 50
+      pattern: '[\s\S]*\S[\s\S]*'
+    GroupDescription:
+      type: string
+      description: Accept Unicode text including emoji. Trim surrounding whitespace and omit blank descriptions.
+      maxLength: 500
+    StoredGroupDescription:
+      $ref: '#/components/schemas/GroupDescription'
+      minLength: 1
+      pattern: '[\s\S]*\S[\s\S]*'
     GroupCreate:
       type: object
       properties:
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/GroupName'
         description:
-          type: string
+          $ref: '#/components/schemas/GroupDescription'
         settings:
           $ref: '#/components/schemas/GroupSettings'
         currency:
@@ -1555,11 +1567,11 @@ components:
       type: object
       properties:
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/GroupName'
         description:
+          description: Omit to keep the current description. Send null or blank text to clear it.
           anyOf:
-          - type: string
+          - $ref: '#/components/schemas/GroupDescription'
           - type: 'null'
         settings:
           type: object
@@ -1577,8 +1589,7 @@ components:
           type: string
           format: uuid
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/GroupName'
         archived:
           type: boolean
         currency:
@@ -1660,8 +1671,7 @@ components:
           type: string
           format: uuid
         name:
-          type: string
-          minLength: 1
+          $ref: '#/components/schemas/GroupName'
         archived:
           type: boolean
         currency:
@@ -1683,7 +1693,7 @@ components:
           type: string
           format: date-time
         description:
-          type: string
+          $ref: '#/components/schemas/StoredGroupDescription'
         settings:
           $ref: '#/components/schemas/GroupSettings'
         balances:
@@ -1925,7 +1935,7 @@ components:
       properties:
         action: {type: string, const: groupCreated}
         groupId: {type: string, format: uuid}
-        name: {type: string}
+        name: {$ref: '#/components/schemas/GroupName'}
     GroupUpdated:
       allOf: [{$ref: '#/components/schemas/ActivityMetadata'}]
       unevaluatedProperties: false
@@ -2066,8 +2076,16 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
-        name: {$ref: '#/components/schemas/TextChange'}
-        description: {$ref: '#/components/schemas/TextChange'}
+        name:
+          allOf: [{$ref: '#/components/schemas/TextChange'}]
+          properties:
+            old: {anyOf: [{$ref: '#/components/schemas/GroupName'}, {type: 'null'}]}
+            new: {anyOf: [{$ref: '#/components/schemas/GroupName'}, {type: 'null'}]}
+        description:
+          allOf: [{$ref: '#/components/schemas/TextChange'}]
+          properties:
+            old: {anyOf: [{$ref: '#/components/schemas/StoredGroupDescription'}, {type: 'null'}]}
+            new: {anyOf: [{$ref: '#/components/schemas/StoredGroupDescription'}, {type: 'null'}]}
         simplifyPayments: {$ref: '#/components/schemas/BooleanChange'}
     TransactionChanges:
       type: object
