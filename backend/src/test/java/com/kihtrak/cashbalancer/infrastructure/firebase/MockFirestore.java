@@ -135,6 +135,11 @@ public final class MockFirestore {
 		DocumentReference reference = mock(DocumentReference.class);
 		lenient().when(reference.getId()).thenReturn(id);
 		lenient().when(reference.get()).thenAnswer(call -> ApiFutures.immediateFuture(snapshot(reference)));
+		lenient().when(reference.set(anyMap())).thenAnswer(call -> {
+			Map<String, Object> fields = call.getArgument(0);
+			documents.put(reference, new HashMap<>(fields));
+			return ApiFutures.immediateFuture(mock(WriteResult.class));
+		});
 		lenient().when(reference.update(anyString(), any())).thenAnswer(call ->
 				updateField(reference, call.getArgument(0), call.getArgument(1)));
 		return reference;

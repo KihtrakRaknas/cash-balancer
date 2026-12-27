@@ -8,8 +8,8 @@ config/                          Spring Boot wiring
 auth/adapter/out/firebase/       Firebase ID token verification and identity extraction
 users/                           Profiles and device registration
   adapter/out/
-    firebase/                    FirestoreUserRepository, UserDocument and converters
-    memory/                      InMemoryUserRepository
+    firebase/                    FirestoreUserRepository, FirestoreDeviceRepository and converters
+    memory/                      InMemoryUserRepository and InMemoryDeviceRepository
 groups/                          Membership, placeholders, invitations and balances
 activity/                        Group activity history
 exchange/                        Exchange rate lookups

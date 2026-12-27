@@ -1,9 +1,7 @@
 package com.kihtrak.cashbalancer.users.application.port.out;
 
-import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 
-import java.util.List;
 import java.util.UUID;
 
 /** Stores push notification registrations by installation and account. */
@@ -28,7 +26,8 @@ public interface DeviceRepository {
 	void register(UUID userId, Registration registration) throws WriteFailureException;
 
 	/**
-	 * Removes the installation's registration for the specified account.
+	 * Removes the registration only if the specified account still owns the installation.
+	 * Missing registrations and registrations owned by another account are unchanged.
 	 *
 	 * @param userId account owning the registration
 	 * @param deviceId installation to unregister
