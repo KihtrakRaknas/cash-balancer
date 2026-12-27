@@ -19,11 +19,11 @@ import java.util.UUID;
  * @param updatedAt time of the most recent server update
  * @param occurredAt editable time of the expense or payment, used to order transaction history
  * @param totalMinor positive total in the group's currency
- * @param original original amount and currency for a foreign transaction, otherwise empty
+ * @param originalCurrencyAmount amount and currency before conversion for a foreign transaction, otherwise empty
  * @param details expense allocation or settlement payment details
  */
 public record Transaction(UUID groupId, UUID transactionId, Instant createdAt, Instant updatedAt,
-		Instant occurredAt, long totalMinor, Optional<ForeignAmount> original, Details details) {
+		Instant occurredAt, long totalMinor, Optional<ForeignAmount> originalCurrencyAmount, Details details) {
 
 	/**
 	 * The amount before conversion to the group's currency.
