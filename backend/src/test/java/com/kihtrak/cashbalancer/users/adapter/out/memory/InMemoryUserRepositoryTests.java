@@ -2,7 +2,6 @@ package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
-import com.kihtrak.cashbalancer.users.application.port.out.UserRepository.UserUpdate;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.junit.jupiter.api.Nested;
@@ -101,16 +100,16 @@ class InMemoryUserRepositoryTests {
 	}
 
 	@Nested
-	class UpdateUser {
+	class UpdateProfileText {
 
-		/** Verifies the callback receives the current account and returns its result. */
+		/** Verifies a username change preserves the display name and verified phone. */
 		@Test
 		void savesUpdatedFields() {
 			users.createUser(IDENTITY, ORIGINAL_PROFILE);
 
-			String previous = users.updateUser(USER_ID, current -> new UserUpdate<>(UPDATED_PROFILE, current.username()));
+			UserProfile saved = users.updateProfileText(USER_ID, Optional.empty(), Optional.of("Alex"));
 
-			assertThat(previous).isEqualTo(ORIGINAL_PROFILE.username());
+			assertThat(saved).isEqualTo(UPDATED_PROFILE);
 			assertThat(users.findById(USER_ID)).contains(UPDATED_PROFILE);
 		}
 
@@ -120,7 +119,38 @@ class InMemoryUserRepositoryTests {
 			users.createUser(IDENTITY, ORIGINAL_PROFILE);
 			users.deleteUser(USER_ID);
 
-			assertThatThrownBy(() -> users.updateUser(USER_ID, current -> new UserUpdate<>(UPDATED_PROFILE, current)))
+			assertThatThrownBy(() -> users.updateProfileText(USER_ID, Optional.of("Alicia"), Optional.empty()))
+					.isInstanceOf(MissingAccountException.class);
+		}
+	}
+
+	@Nested
+	class UpdateProfileImage {
+
+		/** Verifies the replaced key is returned for cleanup. */
+		@Test
+		void replacesImage() {
+			users.createUser(IDENTITY, ORIGINAL_PROFILE);
+			Optional<String> previous = users.updateProfileImage(USER_ID, Optional.of("new"));
+
+			assertThat(previous).isEqualTo(ORIGINAL_PROFILE.imageKey());
+			assertThat(users.findById(USER_ID).orElseThrow().imageKey()).contains("new");
+		}
+
+		/** Verifies clearing an image releases the old key. */
+		@Test
+		void removesImage() {
+			users.createUser(IDENTITY, ORIGINAL_PROFILE);
+			users.updateProfileImage(USER_ID, Optional.of("new"));
+
+			assertThat(users.updateProfileImage(USER_ID, Optional.empty())).contains("new");
+			assertThat(users.findById(USER_ID).orElseThrow().imageKey()).isEmpty();
+		}
+
+		/** Verifies an image update cannot create an account. */
+		@Test
+		void rejectsMissingAccount() {
+			assertThatThrownBy(() -> users.updateProfileImage(USER_ID, Optional.of("new")))
 					.isInstanceOf(MissingAccountException.class);
 		}
 	}

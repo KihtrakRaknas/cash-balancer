@@ -2,7 +2,7 @@ package com.kihtrak.cashbalancer.users.application.port.out;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
-import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
+import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
@@ -14,21 +14,13 @@ import java.util.UUID;
 public interface UserRepository {
 
 	/**
-	 * A profile and its revision read together.
-	 *
-	 * @param profile stored account data
-	 * @param revision version to supply when updating the profile
-	 */
-	record VersionedProfile(UserProfile profile, long revision) {}
-
-	/**
 	 * Looks up an account by its permanent ID.
 	 *
 	 * @param userId account identifier
-	 * @return the profile and its revision, or empty if the account does not exist
+	 * @return the profile, or empty if the account does not exist
 	 * @throws ReadFailureException if the profile lookup fails
 	 */
-	Optional<VersionedProfile> findById(UUID userId) throws ReadFailureException;
+	Optional<UserProfile> findById(UUID userId) throws ReadFailureException;
 
 	/**
 	 * Resolves a username without regard to case.
@@ -68,16 +60,31 @@ public interface UserRepository {
 	void createUser(ExternalIdentity identity, UserProfile profile) throws DuplicateRecordException, WriteFailureException;
 
 	/**
-	 * Atomically replaces the profile and advances its revision if the stored revision matches.
+	 * Atomically updates only the fields whose {@code Optional} contains a value.
+	 * An empty {@code Optional} leaves the corresponding field unchanged.
 	 *
-	 * @param profile updated account data
-	 * @param expectedRevision revision read before preparing the update
-	 * @throws StaleRevisionException if the revision differs or the profile was deleted
-	 * @throws DuplicateRecordException if another account owns the username or verified phone
+	 * @param userId account to update
+	 * @param name new display name, or empty to keep the current name
+	 * @param username new username, or empty to keep the current username
+	 * @return the saved profile with its lowercase username
+	 * @throws MissingAccountException if the account no longer exists
+	 * @throws DuplicateRecordException if another account owns the username
 	 * @throws WriteFailureException if the repository cannot commit the update
 	 */
-	void updateUser(UserProfile profile, long expectedRevision)
-			throws StaleRevisionException, DuplicateRecordException, WriteFailureException;
+	UserProfile updateProfileText(UUID userId, Optional<String> name, Optional<String> username)
+			throws MissingAccountException, DuplicateRecordException, WriteFailureException;
+
+	/**
+	 * Atomically replaces or clears the profile image reference.
+	 *
+	 * @param userId account to update
+	 * @param imageKey new storage key, or empty to remove the image
+	 * @return the previous storage key, or empty if the account had no image
+	 * @throws MissingAccountException if the account no longer exists
+	 * @throws WriteFailureException if the repository cannot commit the update
+	 */
+	Optional<String> updateProfileImage(UUID userId, Optional<String> imageKey)
+			throws MissingAccountException, WriteFailureException;
 
 	/**
 	 * Removes the identity link, personal data and devices while preserving obligations under Deleted User placeholders.

@@ -12,7 +12,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
 
 /** Process-local profiles for development and tests. All identifiers are checked under the same lock. */
 @Repository
@@ -56,14 +55,19 @@ public class InMemoryUserRepository implements UserRepository {
 	}
 
 	@Override
-	public synchronized <T> T updateUser(UUID userId, Function<UserProfile, UserUpdate<T>> change) {
+	public synchronized UserProfile updateProfileText(UUID userId, Optional<String> name, Optional<String> username) {
 		UserProfile current = findById(userId).orElseThrow(MissingAccountException::new);
-		UserUpdate<T> update = change.apply(current);
-		if (!userId.equals(update.profile().userId())) {
-			throw new IllegalArgumentException("Cannot change account ID");
-		}
-		save(update.profile());
-		return update.result();
+		UserProfile updated = new UserProfile(userId, name.orElse(current.name()), username.orElse(current.username()),
+				current.verifiedPhone(), current.imageKey());
+		save(updated);
+		return updated;
+	}
+
+	@Override
+	public synchronized Optional<String> updateProfileImage(UUID userId, Optional<String> imageKey) {
+		UserProfile current = findById(userId).orElseThrow(MissingAccountException::new);
+		profiles.put(userId, new UserProfile(userId, current.name(), current.username(), current.verifiedPhone(), imageKey));
+		return current.imageKey();
 	}
 
 	private void save(UserProfile profile) {
