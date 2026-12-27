@@ -6,6 +6,8 @@ Obtain explicit human approval before editing the OpenAPI spec. After an approve
 
 ## Code style
 
+Declare local variables with explicit types. Avoid `var`.
+
 All interfaces and public methods require JavaDoc describing their purpose and behavior. Include `@param` for each parameter and type parameter, and `@return` describing the return type and value for every non-void method.
 
 Constructors that only inject dependencies do not require JavaDoc.
@@ -22,6 +24,6 @@ Every implementation must have unit tests for each public method. Mirror the sou
 
 Group multiple tests for a method in a JUnit `@Nested` class named after the method in PascalCase, for example `FindById`. If a method has only one test, put it directly in the outer test class.
 
-Declare the class under test and its mocked dependencies as fields on the test class. Annotate each mocked dependency with Mockito’s `@Mock`. Use `@InjectMocks` when Mockito can supply all dependencies, or initialize the subject in `@BeforeEach` when it needs explicit setup.
+Declare the class under test and its mocked dependencies as fields on the test class. Annotate each mocked dependency with Mockito’s `@Mock`. Always annotate the class-under-test field with Mockito’s `@InjectMocks`.
 
 Declare fixed, immutable test data as class-level `private static final` constants named in `UPPER_SNAKE_CASE`. Create mutable fixtures separately for each test.
