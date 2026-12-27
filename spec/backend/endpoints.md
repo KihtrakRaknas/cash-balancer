@@ -45,7 +45,7 @@ An archived group automatically returns to a member’s active list when their b
 
 ## Group invitations
 
-Inviting a new person creates a placeholder UUID that can be used in transactions immediately. The placeholder remains if the invitation is ignored or rejected.
+Inviting a new person creates a placeholder UUID that can be used in transactions immediately. The placeholder remains if the invitation is ignored or rejected. Accept and reject use the invitation UUID in the path with no request body. For untargeted links, any signed-in account with the active UUID can respond. Account and phone invitations require the matching recipient.
 
 | Method | Path | Purpose |
 |---|---|---|

@@ -605,9 +605,9 @@ paths:
 
         List pending invitations addressed to the caller. Bind usernames to immutable accounts and require
         verified phone ownership for phone invites. Only the target may redeem those invitations. For
-        an untargeted link, require the secret token from shareUrl in the JSON body on accept or reject.
-        The invitation ID alone grants no access. Establish an account first, including via a phone-free
-        flow. Consume the invitation once, atomically.
+        untargeted links, use a cryptographically random UUIDv4 as the invitation ID and link secret.
+        Any signed-in account with the active ID can accept or reject it. Resending uses the same ID.
+        Rotation creates a fresh ID. Consume the invitation once, atomically.
 
 
         Replace the placeholder ID throughout membership and transactions while retaining historical attribution
@@ -631,12 +631,6 @@ paths:
           $ref: '#/components/responses/Error429'
         '500':
           $ref: '#/components/responses/Error500'
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LinkProof'
   /group-invitations/{invitationId}/reject:
     parameters:
     - $ref: '#/components/parameters/invitationId'
@@ -645,7 +639,9 @@ paths:
       - Group invitations
       operationId: rejectGroupInvitation
       summary: Reject my invitation
-      description: Remove from pending invitations and preserve the placeholder and its balance.
+      description: |
+        Preserve the placeholder and its balance. Only the target can reject an account or phone
+        invitation. Any signed-in account with an active untargeted invitation UUID can reject it.
       responses:
         '204':
           description: Success without a response body
@@ -664,12 +660,6 @@ paths:
           $ref: '#/components/responses/Error429'
         '500':
           $ref: '#/components/responses/Error500'
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LinkProof'
   /groups/{groupId}/transactions:
     parameters:
     - $ref: '#/components/parameters/groupId'
@@ -1786,6 +1776,7 @@ components:
           type: string
           format: uuid
         shareUrl:
+          description: HTTPS link containing the invitation UUID. For untargeted invitations this UUID is the link secret.
           type: string
           format: uri
           pattern: ^https://
@@ -1811,23 +1802,14 @@ components:
 
         List pending invitations addressed to the caller. Bind usernames to immutable accounts and require
         verified phone ownership for phone invites. Only the target may redeem those invitations. For
-        an untargeted link, require the secret token from shareUrl in the JSON body on accept or reject.
-        The invitation ID alone grants no access. Establish an account first, including via a phone-free
-        flow. Consume the invitation once, atomically.
+        untargeted links, use a cryptographically random UUIDv4 as the invitation ID and link secret.
+        Any signed-in account with the active ID can accept or reject it. Resending uses the same ID.
+        Rotation creates a fresh ID. Consume the invitation once, atomically.
 
 
         Replace the placeholder ID throughout membership and transactions while retaining historical attribution
         and balances. For an existing member, merge only if no transaction contains both identities, including
         as payers, participants or settlement parties. Otherwise return 409 without changes.'
-    LinkProof:
-      type: object
-      properties:
-        token:
-          type: string
-          minLength: 1
-      additionalProperties: false
-      required:
-      - token
     ExchangeRate:
       type: object
       properties:
