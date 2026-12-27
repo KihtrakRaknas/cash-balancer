@@ -24,9 +24,14 @@ App Clip phone sign-in still needs a physical-device test covering the reCAPTCHA
 | `qa` | Quality assurance | Firebase |
 | `prod` | Production | Firebase |
 
-Set `SPRING_PROFILES_ACTIVE` to one profile, for example `SPRING_PROFILES_ACTIVE=qa`. Only `local` can start until the Firestore repository is implemented.
+Set `SPRING_PROFILES_ACTIVE` to one profile, for example `SPRING_PROFILES_ACTIVE=qa`. Firestore stores user profiles in `qa` and `prod`.
+
+## Firestore tests
+
+Run `./mvnw verify` from `backend` to use Mockito. To use the Firestore emulator, run `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 ./mvnw verify` with the emulator’s address. Tests use an isolated emulator project per test and fall back to Mockito if the emulator is unreachable at startup. Provider failure tests always use Mockito.
 
 ## More
 - [Code structure](structure.md)
+- [Firestore schema](firestore-schema.md)
 - [Endpoints](endpoints.md)
 - [Acceptance tests](acceptance-tests.md)
