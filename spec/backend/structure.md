@@ -24,7 +24,7 @@ infrastructure/
   http/                          Security and error handling
   storage/                       Image storage
   notifications/                 Push notification delivery
-  firebase/                      Shared FirebaseApp and Firestore client
+  firebase/                      Shared FirebaseApp, Firestore client and FirestoreRepository
 generated/                       Build output
   api/                           Spring HTTP interfaces
   model/                         Request and response DTOs

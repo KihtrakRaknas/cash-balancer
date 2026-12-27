@@ -4,7 +4,7 @@ Firestore stores application data in QA and production. Firebase Authentication 
 
 | Document path | What it stores |
 |---|---|
-| `users/{userId}` | Name, lowercase `username`, revision, `identityIssuer` and `identitySubject` (Firebase UID), optional `verifiedPhone` and optional image reference. |
+| `users/{userId}` | Name, lowercase `username`, `identityIssuer` and `identitySubject` (Firebase UID), optional `verifiedPhone` and optional image reference. |
 | `devices/{deviceId}` | Owner user UUID, platform and push token for one app installation. |
 | `groups/{groupId}` | Group details, currency, settings, image reference, revision and last activity time. Holds participant records, balances and per-user archive status. Account deletion uses `members`, `accountIds` and `archivedBy`. |
 | `groups/{groupId}/transactions/{transactionId}` | An expense or settlement, its revision, dates, amounts, participant IDs, and split or item assignments where applicable. Also holds review markers and an optional receipt image reference. |
@@ -30,11 +30,10 @@ Each block uses JSON Schema Draft 2020-12. Paths supply the document ID and pare
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["name", "username", "revision", "identityIssuer", "identitySubject"],
+  "required": ["name", "username", "identityIssuer", "identitySubject"],
   "properties": {
     "name": {"type": "string", "minLength": 1, "maxLength": 50},
     "username": {"type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_]+$"},
-    "revision": {"type": "integer", "minimum": 1},
     "identityIssuer": {"type": "string"},
     "identitySubject": {"type": "string"},
     "verifiedPhone": {"type": "string"},
