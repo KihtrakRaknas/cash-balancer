@@ -306,4 +306,28 @@ class UserSteps {
 				.contentType(MediaType.APPLICATION_JSON)
 				.body(Map.of("token", "push-token", "platform", "ios")).exchange();
 	}
+
+	/** Removes the test installation from the signed-in account. */
+	@When("I unregister my device")
+	void unregisterDevice() {
+		response = client.delete().uri(DEVICE_PATH, DEVICE_ID)
+				.headers(headers -> headers.setBearerAuth("first")).exchange();
+	}
+
+	/**
+	 * Requests removal with an explicit installation identifier.
+	 *
+	 * @param deviceId path value to validate
+	 */
+	@When("I unregister a device with installation ID {string}")
+	void unregisterDeviceWithId(String deviceId) {
+		response = client.delete().uri(DEVICE_PATH, deviceId)
+				.headers(headers -> headers.setBearerAuth("first")).exchange();
+	}
+
+	/** Attempts removal without a bearer token. */
+	@When("I unregister my device without credentials")
+	void unregisterDeviceWithoutCredentials() {
+		response = client.delete().uri(DEVICE_PATH, DEVICE_ID).exchange();
+	}
 }

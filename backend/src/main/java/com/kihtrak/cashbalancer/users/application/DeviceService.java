@@ -30,4 +30,18 @@ public class DeviceService {
 		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
 		deviceRepository.register(userId, new DeviceRepository.Registration(deviceId, platform, token));
 	}
+
+	/**
+	 * Removes the installation only if it still belongs to the signed-in account.
+	 * Missing registrations and registrations owned by another account are unchanged.
+	 *
+	 * @param accountPrincipal authenticated identity and account mapping
+	 * @param deviceId installation UUID
+	 * @throws MissingAccountException if the identity has no registered account
+	 * @throws WriteFailureException if the removal cannot be confirmed
+	 */
+	public void unregisterDevice(AccountPrincipal accountPrincipal, UUID deviceId) {
+		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		deviceRepository.unregister(userId, deviceId);
+	}
 }

@@ -54,4 +54,16 @@ class UserControllerTests {
 		assertThat(response.getStatusCode().value()).isEqualTo(204);
 		assertThat(response.getBody()).isNull();
 	}
+
+	/** Forwards the authenticated account and installation and returns no content. */
+	@Test
+	void unregisterDeviceReturnsNoContent() {
+		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
+
+		ResponseEntity<Void> response = userController.unregisterDevice(DEVICE_ID);
+
+		verify(deviceService).unregisterDevice(ACCOUNT_PRINCIPAL, DEVICE_ID);
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+		assertThat(response.getBody()).isNull();
+	}
 }

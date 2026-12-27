@@ -56,4 +56,25 @@ class DeviceServiceTests {
 			verifyNoInteractions(deviceRepository);
 		}
 	}
+
+	@Nested
+	class UnregisterDevice {
+
+		/** Limits removal to the signed-in account and the requested installation. */
+		@Test
+		void unregistersForAuthenticatedAccount() {
+			deviceService.unregisterDevice(REGISTERED, DEVICE_ID);
+
+			verify(deviceRepository).unregister(USER_ID, DEVICE_ID);
+		}
+
+		/** An identity without a profile cannot remove a registration. */
+		@Test
+		void rejectsUnregisteredIdentity() {
+			assertThatThrownBy(() -> deviceService.unregisterDevice(UNREGISTERED, DEVICE_ID))
+					.isInstanceOf(MissingAccountException.class);
+
+			verifyNoInteractions(deviceRepository);
+		}
+	}
 }
