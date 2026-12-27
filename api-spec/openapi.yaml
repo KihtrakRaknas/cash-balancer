@@ -105,7 +105,7 @@ paths:
           $ref: '#/components/responses/Error500'
     patch:
       tags:
-      - Users
+      - Profiles
       operationId: updateProfile
       summary: Update my profile
       requestBody:
@@ -150,7 +150,7 @@ paths:
   /users/me/image:
     put:
       tags:
-      - Users
+      - Profiles
       operationId: putProfileImage
       summary: Upload or replace the profile image
       requestBody:
@@ -173,7 +173,7 @@ paths:
           $ref: '#/components/responses/Error500'
     delete:
       tags:
-      - Users
+      - Profiles
       operationId: deleteProfileImage
       summary: Remove the profile image
       responses:
