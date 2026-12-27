@@ -60,18 +60,26 @@ public interface UserRepository {
 	void createUser(ExternalIdentity identity, UserProfile profile) throws DuplicateRecordException, WriteFailureException;
 
 	/**
-	 * Atomically updates only the fields whose {@code Optional} contains a value.
-	 * An empty {@code Optional} leaves the corresponding field unchanged.
+	 * Updates only the account's display name.
 	 *
 	 * @param userId account to update
-	 * @param name new display name, or empty to keep the current name
-	 * @param username new username, or empty to keep the current username
-	 * @return the saved profile with its lowercase username
+	 * @param name new display name
+	 * @throws MissingAccountException if the account no longer exists
+	 * @throws WriteFailureException if the repository cannot commit the update
+	 */
+	void updateDisplayName(UUID userId, String name)
+			throws MissingAccountException, WriteFailureException;
+
+	/**
+	 * Stores the username in lowercase and enforces uniqueness atomically.
+	 *
+	 * @param userId account to update
+	 * @param username new username
 	 * @throws MissingAccountException if the account no longer exists
 	 * @throws DuplicateRecordException if another account owns the username
 	 * @throws WriteFailureException if the repository cannot commit the update
 	 */
-	UserProfile updateProfileText(UUID userId, Optional<String> name, Optional<String> username)
+	void updateUsername(UUID userId, String username)
 			throws MissingAccountException, DuplicateRecordException, WriteFailureException;
 
 	/**
