@@ -30,6 +30,25 @@ Set `SPRING_PROFILES_ACTIVE` to one profile, for example `SPRING_PROFILES_ACTIVE
 
 For QA and production, set `FIREBASE_STORAGE_BUCKET` to the private bucket name without `gs://`. The credentials must support object creation, reading, deletion and V4 URL signing. Download links expire after 15 minutes.
 
+## Component tests
+
+Run from `backend`. Both modes use test JWTs and reset state between scenarios.
+
+**In memory** (default)
+
+```sh
+./mvnw test -Dtest=CucumberTestSuite
+```
+
+**Firestore and Storage emulators** (requires the Firebase CLI)
+
+```sh
+firebase emulators:exec --config src/component-test/firebase.json --only firestore,storage --project demo-cash-balancer \
+  './mvnw test -Dtest=CucumberTestSuite -Dcomponent.store=emulator'
+```
+
+The CLI starts and stops both emulators. To reuse running emulators, set `FIRESTORE_EMULATOR_HOST` and `FIREBASE_STORAGE_EMULATOR_HOST` to their respective `host:port` values and run the inner Maven command. Emulator mode requires both services and uses a separate demo project and bucket per scenario.
+
 ## Storage tests
 
 Run `FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 ./mvnw verify` from `backend` with the Firebase Storage emulator running. Each run uses a dedicated emulator bucket without credentials, verifies stored bytes and metadata, and clears the bucket after the suite. The test client uses resumable uploads because the emulator rejects the Java SDK’s multipart headers.

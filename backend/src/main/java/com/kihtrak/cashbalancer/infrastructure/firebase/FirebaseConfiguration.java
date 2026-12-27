@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Profile;
 import java.io.IOException;
 
 @Configuration(proxyBeanMethods = false)
-@Profile("!local")
+@Profile("!local & !component-emulator")
 class FirebaseConfiguration {
 
 	@Bean(destroyMethod = "delete")

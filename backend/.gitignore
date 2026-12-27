@@ -30,3 +30,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Firebase Emulator Suite ###
+/firebase-debug.log
+/firestore-debug.log

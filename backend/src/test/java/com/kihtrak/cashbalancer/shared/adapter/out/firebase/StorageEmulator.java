@@ -23,7 +23,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 /** Detects the Firebase Storage emulator without loading Google credentials. */
-final class StorageEmulator {
+public final class StorageEmulator {
 
 	private StorageEmulator() {}
 
@@ -35,7 +35,7 @@ final class StorageEmulator {
 	 * @param client credential-free emulator client
 	 * @return a client that preserves the create-only upload precondition
 	 */
-	static Storage adaptUploads(Storage client) {
+	public static Storage adaptUploads(Storage client) {
 		Storage adapter = mock(Storage.class, delegatesTo(client));
 		doAnswer(call -> {
 			BlobInfo metadata = call.getArgument(0);
@@ -51,10 +51,9 @@ final class StorageEmulator {
 	 * @param bucket test bucket to probe
 	 * @return a credential-free client, or empty if the emulator is unset or unreachable
 	 */
-	static Optional<Storage> connect(String bucket) {
+	public static Optional<Storage> connect(String bucket) {
 		String host = System.getenv("FIREBASE_STORAGE_EMULATOR_HOST");
 		if (host == null || host.isBlank()) {
-			System.out.println("Storage tests use Mockito");
 			return Optional.empty();
 		}
 
@@ -70,7 +69,7 @@ final class StorageEmulator {
 				throw new IllegalStateException("Storage emulator probe returned HTTP " + response.statusCode());
 			}
 		} catch (ConnectException | HttpTimeoutException unavailable) {
-			System.err.println("Storage emulator unavailable at " + host + ", using Mockito");
+			System.err.println("Storage emulator unavailable at " + host);
 			return Optional.empty();
 		} catch (InterruptedException interrupted) {
 			Thread.currentThread().interrupt();

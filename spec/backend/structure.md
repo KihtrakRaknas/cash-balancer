@@ -23,6 +23,7 @@ shared/
   application/                   ImageService, ImageDownload and ImageType
     port/out/                    ImageStorage
   adapter/out/firebase/          CloudImageStorage
+  adapter/out/memory/            InMemoryImageStorage
 infrastructure/
   auth/                          IdentityResolver
   http/                          Security and error handling

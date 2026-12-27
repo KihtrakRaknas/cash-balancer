@@ -14,7 +14,7 @@ import org.springframework.security.oauth2.jwt.MappedJwtClaimSetConverter;
 import java.util.Map;
 
 @Configuration(proxyBeanMethods = false)
-@Profile("!local")
+@Profile("!local & !component-emulator")
 class FirebaseAuthenticationConfiguration {
 
 	@Bean
