@@ -1259,8 +1259,8 @@ components:
                 format: binary
             required:
             - image
-      description: One JPEG file, at most 500000 bytes and 12 megapixels. Validate decoded data
-        and strip metadata.
+      description: One JPEG file, at most 500000 bytes. Validate JPEG structure and strip metadata
+        without decoding pixels.
   responses:
     Error400:
       description: Invalid request or cursor (INVALID_REQUEST)
@@ -1860,8 +1860,8 @@ components:
         Payer, item and split maps contain changes keyed by UUID.
         Never include image URLs, contact details, credentials or private data.
 
-        Upload a single multipart image through the API. Target 200–300 KB, enforce 500000
-        bytes and 12 megapixels, accept JPEG and strip EXIF. Keep one optional image per expense
+        Upload a single multipart image through the API. Target 200-300 KB, enforce 500000
+        bytes, validate JPEG structure and strip metadata without decoding pixels. Keep one optional image per expense
         indefinitely until replaced, removed or the expense is deleted. Clean up superseded files. Restrict
         receipt access to active members. Treat signed HTTPS URLs as secrets. Refresh expired URLs by
         reading the parent resource. Cache using imageUrlExpiresAt.
