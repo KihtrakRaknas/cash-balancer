@@ -36,6 +36,8 @@ Every implementation must have unit tests for each public method. Mirror the sou
 
 Group multiple tests for a method in a JUnit `@Nested` class named after the method in PascalCase, for example `FindById`. If a method has only one test, put it directly in the outer test class.
 
+Call the method under test directly in each test. Helpers may prepare fixtures and inputs, but must not wrap the call being tested.
+
 Declare the class under test and its mocked dependencies as fields on the test class. Annotate each mocked dependency with Mockito’s `@Mock`. Always annotate the class-under-test field with Mockito’s `@InjectMocks`.
 
 Declare fixed, immutable test data as class-level `private static final` constants named in `UPPER_SNAKE_CASE`. Give constants descriptive names that reflect their role in the test. Prefix constants used exclusively as expected results with `EXPECTED_`, for example `EXPECTED_VERSIONED_PROFILE`. Create mutable fixtures separately for each test.

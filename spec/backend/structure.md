@@ -20,7 +20,8 @@ transactions/                    Expenses, settlements, item assignments and rev
   adapter/
     in/http/                     TransactionController, TransactionMapper
 shared/
-  application/port/out/          ImageStorage
+  application/                   ImageService, ImageDownload and ImageType
+    port/out/                    ImageStorage
   adapter/out/firebase/          CloudImageStorage
 infrastructure/
   auth/                          IdentityResolver
