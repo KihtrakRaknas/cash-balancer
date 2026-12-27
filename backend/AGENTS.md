@@ -8,6 +8,8 @@ Obtain explicit human approval before editing the OpenAPI spec. After an approve
 
 Declare local variables with explicit types. Avoid `var`.
 
+Use descriptive method names that state the action and what the method returns or changes. Distinguish related operations, such as `updateProfileText` and `updateProfileImage`. Make important failure behavior clear when it affects the caller, as in `getUserDocumentOrThrow`.
+
 Name injected bean fields and constructor parameters after their declared type in lower camel case, for example `FirestoreUserRepository firestoreUserRepository`.
 
 All interfaces and non-private methods require JavaDoc describing their purpose and behavior. This includes public, protected and package-private methods, both static and instance. Include `@param` for each parameter and type parameter, and `@return` describing the return type and value for every non-void method.
