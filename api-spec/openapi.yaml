@@ -166,7 +166,7 @@ paths:
           $ref: '#/components/responses/Error413'
         '422':
           $ref: '#/components/responses/Error422'
-          description: The uploaded file is not a valid JPEG or WebP image.
+          description: The uploaded file is not a valid JPEG image.
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -374,7 +374,7 @@ paths:
           $ref: '#/components/responses/Error413'
         '422':
           $ref: '#/components/responses/Error422'
-          description: The uploaded file is not a valid JPEG or WebP image.
+          description: The uploaded file is not a valid JPEG image.
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -1050,7 +1050,7 @@ paths:
           $ref: '#/components/responses/Error413'
         '422':
           $ref: '#/components/responses/Error422'
-          description: The uploaded file is not a valid JPEG or WebP image.
+          description: The uploaded file is not a valid JPEG image.
         '428':
           $ref: '#/components/responses/Error428'
         '429':
@@ -1256,7 +1256,7 @@ components:
                 format: binary
             required:
             - image
-      description: One JPEG or WebP file, at most 500000 bytes and 12 megapixels. Validate decoded data
+      description: One JPEG file, at most 500000 bytes and 12 megapixels. Validate decoded data
         and strip metadata.
   responses:
     Error400:
@@ -1856,7 +1856,7 @@ components:
         Never include image URLs, contact details, credentials or private data.
 
         Upload a single multipart image through the API. Target 200–300 KB, enforce 500000
-        bytes and 12 megapixels, accept JPEG or WebP and strip EXIF. Keep one optional image per expense
+        bytes and 12 megapixels, accept JPEG and strip EXIF. Keep one optional image per expense
         indefinitely until replaced, removed or the expense is deleted. Clean up superseded files. Restrict
         receipt access to active members. Treat signed HTTPS URLs as secrets. Refresh expired URLs by
         reading the parent resource. Cache using imageUrlExpiresAt.
