@@ -9,7 +9,6 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -23,13 +22,11 @@ import java.util.List;
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {
 
-	private static final SimpleGrantedAuthority REGISTERED = new SimpleGrantedAuthority("REGISTERED");
-
 	@Bean
 	@Order(1)
-	SecurityFilterChain apiSecurity(HttpSecurity http, IdentityResolver identities,
+	SecurityFilterChain apiSecurity(HttpSecurity http, IdentityResolver identityResolver,
 			ObjectProvider<JwtDecoder> decoders) {
-		var decoder = decoders.getIfAvailable(() -> token -> {
+		JwtDecoder decoder = decoders.getIfAvailable(() -> token -> {
 			throw new BadJwtException("No trusted JWT issuer configured");
 		});
 		AuthenticationEntryPoint unauthorized = (request, response, exception) -> writeUnauthorized(response);
@@ -51,18 +48,10 @@ class SecurityConfiguration {
 						}))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(HttpMethod.GET, "/api/v1/users/username-availability").permitAll()
-						.requestMatchers(HttpMethod.POST, "/api/v1/users").authenticated()
-						.requestMatchers(HttpMethod.GET, "/api/v1/users/me").authenticated()
-						.requestMatchers(HttpMethod.PUT, "/api/v1/users/me/image").authenticated()
-						.requestMatchers(HttpMethod.DELETE, "/api/v1/users/me/image").authenticated()
-						.requestMatchers(HttpMethod.PATCH, "/api/v1/users/me").authenticated()
-						.anyRequest().hasAuthority(REGISTERED.getAuthority()))
+						.anyRequest().authenticated())
 				.oauth2ResourceServer(oauth -> oauth.authenticationEntryPoint(unauthorized)
-						.jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(token -> {
-							var principal = identities.resolve(token);
-							return new JwtAuthenticationToken(token, principal,
-									principal.userId().isPresent() ? List.of(REGISTERED) : List.of());
-						})))
+						.jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(token ->
+								new JwtAuthenticationToken(token, identityResolver.resolve(token), List.of()))))
 				.build();
 	}
 
