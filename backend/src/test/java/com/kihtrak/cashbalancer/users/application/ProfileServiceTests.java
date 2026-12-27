@@ -1,7 +1,6 @@
 package com.kihtrak.cashbalancer.users.application;
 
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
-import com.kihtrak.cashbalancer.users.application.port.out.UserRepository.VersionedProfile;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.junit.jupiter.api.Nested;
@@ -25,7 +24,6 @@ class ProfileServiceTests {
 	private static final ExternalIdentity IDENTITY = new ExternalIdentity("issuer", "subject");
 	private static final UserProfile USER = new UserProfile(
 			USER_ID, "Alice", "alice", Optional.empty(), Optional.empty());
-	private static final VersionedProfile STORED_PROFILE = new VersionedProfile(USER, 1);
 	private static final AccountPrincipal REGISTERED_CALLER =
 			new AccountPrincipal(IDENTITY, Optional.of(USER_ID), Optional.empty());
 	private static final AccountPrincipal UNREGISTERED_CALLER =
@@ -48,7 +46,7 @@ class ProfileServiceTests {
 
 		@Test
 		void returnsTheCallersProfile() {
-			when(users.findById(USER_ID)).thenReturn(Optional.of(STORED_PROFILE));
+			when(users.findById(USER_ID)).thenReturn(Optional.of(USER));
 
 			assertThat(service.findProfile(REGISTERED_CALLER)).contains(USER);
 		}

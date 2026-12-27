@@ -1,7 +1,7 @@
 package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
-import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
+import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 /** Process-local profiles for development and tests. All identifiers are checked under the same lock. */
 @Repository
@@ -19,7 +20,7 @@ import java.util.UUID;
 public class InMemoryUserRepository implements UserRepository {
 
 	private final Map<ExternalIdentity, UUID> accounts = new HashMap<>();
-	private final Map<UUID, VersionedProfile> profiles = new HashMap<>();
+	private final Map<UUID, UserProfile> profiles = new HashMap<>();
 
 	@Override
 	public synchronized Optional<UUID> findByIdentity(ExternalIdentity identity) {
@@ -27,14 +28,13 @@ public class InMemoryUserRepository implements UserRepository {
 	}
 
 	@Override
-	public synchronized Optional<VersionedProfile> findById(UUID userId) {
+	public synchronized Optional<UserProfile> findById(UUID userId) {
 		return Optional.ofNullable(profiles.get(userId));
 	}
 
 	@Override
 	public synchronized Optional<UUID> findByUsername(String username) {
 		return profiles.values().stream()
-				.map(VersionedProfile::profile)
 				.filter(profile -> profile.username().equalsIgnoreCase(username))
 				.map(UserProfile::userId).findFirst();
 	}
@@ -42,7 +42,6 @@ public class InMemoryUserRepository implements UserRepository {
 	@Override
 	public synchronized Optional<UUID> findByVerifiedPhone(String phoneNumber) {
 		return profiles.values().stream()
-				.map(VersionedProfile::profile)
 				.filter(profile -> profile.verifiedPhone().filter(phoneNumber::equals).isPresent())
 				.map(UserProfile::userId).findFirst();
 	}
@@ -52,20 +51,22 @@ public class InMemoryUserRepository implements UserRepository {
 		if (accounts.containsKey(identity) || profiles.containsKey(profile.userId())) {
 			throw new DuplicateRecordException("Account ID already exists");
 		}
-		save(profile, 1);
+		save(profile);
 		accounts.put(identity, profile.userId());
 	}
 
 	@Override
-	public synchronized void updateUser(UserProfile profile, long expectedRevision)
-			throws StaleRevisionException, DuplicateRecordException {
-		var current = findById(profile.userId())
-				.filter(stored -> stored.revision() == expectedRevision)
-				.orElseThrow(() -> new StaleRevisionException("User", profile.userId(), expectedRevision));
-		save(profile, current.revision() + 1);
+	public synchronized <T> T updateUser(UUID userId, Function<UserProfile, UserUpdate<T>> change) {
+		UserProfile current = findById(userId).orElseThrow(MissingAccountException::new);
+		UserUpdate<T> update = change.apply(current);
+		if (!userId.equals(update.profile().userId())) {
+			throw new IllegalArgumentException("Cannot change account ID");
+		}
+		save(update.profile());
+		return update.result();
 	}
 
-	private void save(UserProfile profile, long revision) {
+	private void save(UserProfile profile) {
 		if (findByUsername(profile.username()).filter(id -> !id.equals(profile.userId())).isPresent()) {
 			throw new DuplicateRecordException("Username already taken");
 		}
@@ -73,7 +74,7 @@ public class InMemoryUserRepository implements UserRepository {
 				.filter(id -> !id.equals(profile.userId())).isPresent()) {
 			throw new DuplicateRecordException("Phone number already registered");
 		}
-		profiles.put(profile.userId(), new VersionedProfile(profile, revision));
+		profiles.put(profile.userId(), profile);
 	}
 
 	/** Removes the local profile and releases its identifiers. */

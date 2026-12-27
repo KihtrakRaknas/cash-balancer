@@ -22,7 +22,6 @@ final class UserDocumentToMapConverter implements Converter<UserDocument, Map<St
 
 		fields.put("name", profile.name());
 		fields.put("username", profile.username());
-		fields.put("revision", document.revision());
 		fields.put("identityIssuer", identity.issuer());
 		fields.put("identitySubject", identity.subject());
 		if (profile.verifiedPhone().isPresent()) {

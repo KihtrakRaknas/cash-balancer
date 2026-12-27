@@ -1,8 +1,8 @@
 package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
-import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
-import com.kihtrak.cashbalancer.users.application.port.out.UserRepository.VersionedProfile;
+import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.users.application.port.out.UserRepository.UserUpdate;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.junit.jupiter.api.Nested;
@@ -33,11 +33,6 @@ class InMemoryUserRepositoryTests {
 			OTHER_USER_ID, "Bob", UPPERCASE_USERNAME, Optional.empty(), Optional.empty());
 	private static final UserProfile UPDATED_PROFILE = new UserProfile(
 			USER_ID, "Alice", "alex", Optional.of(VERIFIED_PHONE), Optional.empty());
-	private static final UserProfile STALE_PROFILE = new UserProfile(
-			USER_ID, "Alice", "bob", Optional.of(VERIFIED_PHONE), Optional.empty());
-	private static final long INITIAL_REVISION = 1L;
-	private static final VersionedProfile EXPECTED_UPDATED_PROFILE =
-			new VersionedProfile(UPDATED_PROFILE, INITIAL_REVISION + 1);
 
 	@InjectMocks
 	private InMemoryUserRepository users;
@@ -47,7 +42,7 @@ class InMemoryUserRepositoryTests {
 	void findByIdReturnsTheStoredProfile() {
 		users.createUser(IDENTITY, ORIGINAL_PROFILE);
 
-		assertThat(users.findById(USER_ID).orElseThrow().profile()).isEqualTo(ORIGINAL_PROFILE);
+		assertThat(users.findById(USER_ID).orElseThrow()).isEqualTo(ORIGINAL_PROFILE);
 	}
 
 	/** Verifies that username lookup ignores capitalization. */
@@ -108,35 +103,25 @@ class InMemoryUserRepositoryTests {
 	@Nested
 	class UpdateUser {
 
-		/** Verifies that an update saves the replacement profile and advances its revision. */
+		/** Verifies the callback receives the current account and returns its result. */
 		@Test
-		void updateAdvancesTheProfileRevision() {
+		void savesUpdatedFields() {
 			users.createUser(IDENTITY, ORIGINAL_PROFILE);
 
-			users.updateUser(UPDATED_PROFILE, INITIAL_REVISION);
+			String previous = users.updateUser(USER_ID, current -> new UserUpdate<>(UPDATED_PROFILE, current.username()));
 
-			assertThat(users.findById(USER_ID)).contains(EXPECTED_UPDATED_PROFILE);
+			assertThat(previous).isEqualTo(ORIGINAL_PROFILE.username());
+			assertThat(users.findById(USER_ID)).contains(UPDATED_PROFILE);
 		}
 
-		/** Verifies that a stale write preserves the latest profile and revision. */
-		@Test
-		void staleUpdateCannotOverwriteANewerProfile() {
-			users.createUser(IDENTITY, ORIGINAL_PROFILE);
-			users.updateUser(UPDATED_PROFILE, INITIAL_REVISION);
-
-			assertThatThrownBy(() -> users.updateUser(STALE_PROFILE, INITIAL_REVISION))
-					.isInstanceOf(StaleRevisionException.class);
-			assertThat(users.findById(USER_ID)).contains(EXPECTED_UPDATED_PROFILE);
-		}
-
-		/** Verifies that an update using the revision of a deleted account fails. */
+		/** Verifies that an update cannot recreate a deleted account. */
 		@Test
 		void updateCannotRecreateADeletedUser() {
 			users.createUser(IDENTITY, ORIGINAL_PROFILE);
 			users.deleteUser(USER_ID);
 
-			assertThatThrownBy(() -> users.updateUser(UPDATED_PROFILE, INITIAL_REVISION))
-					.isInstanceOf(StaleRevisionException.class);
+			assertThatThrownBy(() -> users.updateUser(USER_ID, current -> new UserUpdate<>(UPDATED_PROFILE, current)))
+					.isInstanceOf(MissingAccountException.class);
 		}
 	}
 }

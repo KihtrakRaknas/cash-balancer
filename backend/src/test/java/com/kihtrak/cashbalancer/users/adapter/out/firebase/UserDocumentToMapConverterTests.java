@@ -20,7 +20,7 @@ class UserDocumentToMapConverterTests {
 			UUID.fromString("60ca118b-552b-478c-8102-ccf643e6c84e"), "Alice", "alice",
 			Optional.empty(), Optional.empty());
 	private static final ExternalIdentity IDENTITY = new ExternalIdentity("issuer", "subject");
-	private static final UserDocument DOCUMENT = new UserDocument(USER, 3L, IDENTITY);
+	private static final UserDocument DOCUMENT = new UserDocument(USER, IDENTITY);
 
 	@InjectMocks
 	private UserDocumentToMapConverter converter;
@@ -33,7 +33,6 @@ class UserDocumentToMapConverterTests {
 		assertThat(fields).containsExactlyInAnyOrderEntriesOf(Map.of(
 				"name", USER.name(),
 				"username", USER.username(),
-				"revision", DOCUMENT.revision(),
 				"identityIssuer", IDENTITY.issuer(),
 				"identitySubject", IDENTITY.subject()));
 	}

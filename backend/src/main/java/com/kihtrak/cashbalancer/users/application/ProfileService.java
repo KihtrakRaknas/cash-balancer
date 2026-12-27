@@ -24,6 +24,6 @@ public class ProfileService {
 	 * @throws ReadFailureException if the profile lookup fails
 	 */
 	public Optional<UserProfile> findProfile(AccountPrincipal caller) {
-		return caller.userId().flatMap(users::findById).map(UserRepository.VersionedProfile::profile);
+		return caller.userId().flatMap(users::findById);
 	}
 }
