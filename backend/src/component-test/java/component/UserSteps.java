@@ -24,6 +24,9 @@ class UserSteps {
 
 	private static final String PATH = "/api/v1/users/username-availability";
 
+	private static final String DEVICE_PATH = "/api/v1/users/me/devices/{deviceId}";
+	private static final String DEVICE_ID = "2be8a631-fdae-4afd-ae38-e40b890c1f81";
+
 	private final RestTestClient client;
 	private RestTestClient.ResponseSpec response;
 
@@ -269,5 +272,38 @@ class UserSteps {
 	void profileOmitsImageDownload() {
 		response.expectBody().jsonPath("$.imageUrl").doesNotHaveJsonPath()
 				.jsonPath("$.imageUrlExpiresAt").doesNotHaveJsonPath();
+	}
+
+	/**
+	 * Registers the test installation for the signed-in identity.
+	 *
+	 * @param registration JSON request body
+	 */
+	@When("I register my device with {string}")
+	void registerDevice(String registration) {
+		response = client.put().uri(DEVICE_PATH, DEVICE_ID)
+				.headers(headers -> headers.setBearerAuth("first"))
+				.contentType(MediaType.APPLICATION_JSON).body(registration).exchange();
+	}
+
+	/**
+	 * Sends a valid registration to the specified installation path.
+	 *
+	 * @param deviceId path value to validate
+	 */
+	@When("I register a device with installation ID {string}")
+	void registerDeviceWithId(String deviceId) {
+		response = client.put().uri(DEVICE_PATH, deviceId)
+				.headers(headers -> headers.setBearerAuth("first"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(Map.of("token", "push-token", "platform", "ios")).exchange();
+	}
+
+	/** Attempts to register an installation without authentication. */
+	@When("I register my device without credentials")
+	void registerDeviceWithoutCredentials() {
+		response = client.put().uri(DEVICE_PATH, DEVICE_ID)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(Map.of("token", "push-token", "platform", "ios")).exchange();
 	}
 }

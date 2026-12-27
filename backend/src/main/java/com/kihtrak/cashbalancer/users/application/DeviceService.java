@@ -1,0 +1,33 @@
+package com.kihtrak.cashbalancer.users.application;
+
+import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.users.application.port.out.DeviceRepository;
+import org.springframework.stereotype.Service;
+
+import java.util.UUID;
+
+@Service
+public class DeviceService {
+
+	private final DeviceRepository deviceRepository;
+
+	public DeviceService(DeviceRepository deviceRepository) {
+		this.deviceRepository = deviceRepository;
+	}
+
+	/**
+	 * Assigns an installation's current push token to the signed-in account.
+	 *
+	 * @param accountPrincipal authenticated identity and account mapping
+	 * @param deviceId installation UUID
+	 * @param platform client platform
+	 * @param token current push notification token
+	 * @throws MissingAccountException if the identity has no registered account
+	 * @throws WriteFailureException if the registration cannot be saved
+	 */
+	public void registerDevice(AccountPrincipal accountPrincipal, UUID deviceId, String platform, String token) {
+		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		deviceRepository.register(userId, new DeviceRepository.Registration(deviceId, platform, token));
+	}
+}
