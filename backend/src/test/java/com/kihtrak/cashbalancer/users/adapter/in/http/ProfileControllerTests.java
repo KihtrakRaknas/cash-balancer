@@ -1,6 +1,7 @@
 package com.kihtrak.cashbalancer.users.adapter.in.http;
 
 import com.kihtrak.cashbalancer.generated.model.Profile;
+import com.kihtrak.cashbalancer.generated.model.ProfileUpdate;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.ProfileService;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
@@ -29,17 +30,17 @@ class ProfileControllerTests {
 	private static final ExternalIdentity IDENTITY = new ExternalIdentity("issuer", "subject");
 	private static final UserProfile USER = new UserProfile(
 			USER_ID, "Alice", "alice", Optional.empty(), Optional.empty());
-	private static final AccountPrincipal CALLER =
+	private static final AccountPrincipal ACCOUNT_PRINCIPAL =
 			new AccountPrincipal(IDENTITY, Optional.of(USER_ID), Optional.empty());
 
 	@Mock
-	private ProfileService service;
+	private ProfileService profileService;
 
 	@Mock
-	private Converter<UserProfile, Profile> profileConverter;
+	private Converter<UserProfile, Profile> userProfileToProfileConverter;
 
 	@InjectMocks
-	private ProfileController controller;
+	private ProfileController profileController;
 
 	@AfterEach
 	void clearIdentity() {
@@ -48,13 +49,26 @@ class ProfileControllerTests {
 
 	@Test
 	void getProfileReturnsTheAuthenticatedUsersProfile() {
-		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(CALLER, "test"));
-		when(service.findProfile(CALLER)).thenReturn(Optional.of(USER));
+		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
+		when(profileService.findProfile(ACCOUNT_PRINCIPAL)).thenReturn(Optional.of(USER));
 		Profile profile = new Profile(USER_ID, USER.name(), USER.username());
-		when(profileConverter.convert(USER)).thenReturn(profile);
+		when(userProfileToProfileConverter.convert(USER)).thenReturn(profile);
 
-		ResponseEntity<Profile> response = controller.getProfile();
+		ResponseEntity<Profile> response = profileController.getProfile();
 
 		assertThat(response.getBody()).isSameAs(profile);
+	}
+
+	/** Verifies an omitted username stays absent and the saved profile is returned. */
+	@Test
+	void updateProfileReturnsSavedProfile() {
+		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
+		when(profileService.updateProfile(ACCOUNT_PRINCIPAL, Optional.of(USER.name()), Optional.empty())).thenReturn(USER);
+		Profile expected = new Profile(USER_ID, USER.name(), USER.username());
+		when(userProfileToProfileConverter.convert(USER)).thenReturn(expected);
+
+		ResponseEntity<Profile> response = profileController.updateProfile(new ProfileUpdate().name(USER.name()));
+
+		assertThat(response.getBody()).isSameAs(expected);
 	}
 }

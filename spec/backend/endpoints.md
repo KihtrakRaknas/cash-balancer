@@ -15,7 +15,7 @@ All paths use the `/api/v1` prefix. Every transaction belongs to exactly one gro
 | POST | `/users` | Register an account with a name and unique username |
 | GET | `/users/username-availability?username=alice` | Check availability before registration, ignoring case |
 | GET | `/users/me` | Get my profile, or 404 if the Firebase identity has no account |
-| PATCH | `/users/me` | Update my profile |
+| PATCH | `/users/me` | Update either my display name or my username per request |
 | DELETE | `/users/me` | Delete my account |
 | PUT | `/users/me/image` | Upload or replace my profile image using `multipart/form-data` |
 | DELETE | `/users/me/image` | Remove my profile image |

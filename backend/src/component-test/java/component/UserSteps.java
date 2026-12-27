@@ -166,4 +166,28 @@ class UserSteps {
 	void retryTime() {
 		response.expectHeader().valueMatches("Retry-After", "[1-9]|[1-5][0-9]|60");
 	}
+
+	/**
+	 * Sends a merge patch as the first authenticated caller.
+	 *
+	 * @param patch JSON request body
+	 */
+	@When("I patch my profile with {string}")
+	void patchProfile(String patch) {
+		response = client.patch().uri("/api/v1/users/me")
+				.contentType(MediaType.valueOf("application/merge-patch+json"))
+				.headers(headers -> headers.setBearerAuth("first")).body(patch).exchange();
+	}
+
+	/**
+	 * Checks both editable fields in the returned profile.
+	 *
+	 * @param name expected display name
+	 * @param username expected lowercase username
+	 */
+	@Then("my profile has name {string} and username {string}")
+	void updatedName(String name, String username) {
+		response.expectStatus().isOk().expectBody().jsonPath("$.name").isEqualTo(name)
+				.jsonPath("$.username").isEqualTo(username);
+	}
 }

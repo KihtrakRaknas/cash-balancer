@@ -204,6 +204,8 @@
 								<openApiNullable>false</openApiNullable>
 								<containerDefaultToNull>true</containerDefaultToNull>
 								<generateJsonIncludeAnnotations>true</generateJsonIncludeAnnotations>
+								<generateJsonSetterNullsAnnotations>true</generateJsonSetterNullsAnnotations>
+								<optionalNonNullPropertyJsonSetterNulls>FAIL</optionalNonNullPropertyJsonSetterNulls>
 								<hideGenerationTimestamp>true</hideGenerationTimestamp>
 							</configOptions>
 						</configuration>

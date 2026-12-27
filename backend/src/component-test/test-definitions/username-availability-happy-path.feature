@@ -21,3 +21,13 @@ Feature: Username availability - happy path
     Scenario: Check a username at the limit
       When I check a username of 30 characters
       Then the username is available
+
+  Rule: Username checks have a separate rate limit
+
+    Scenario: Username checks do not consume the shared API allowance
+      Given I have used my allowance checking "alice"
+      And I register the username "Alice"
+      When I patch my profile with '{"name":"Alice Smith"}'
+      Then my profile has name "Alice Smith" and username "alice"
+      When I request my profile with a refreshed token
+      Then my username is "alice"

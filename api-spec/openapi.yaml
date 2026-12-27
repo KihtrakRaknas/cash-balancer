@@ -125,6 +125,9 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+          description: The authenticated Firebase identity has no Cash Balancer profile.
         '409':
           $ref: '#/components/responses/Error409'
           description: The username is already taken, ignoring case.
@@ -1476,6 +1479,8 @@ components:
         and history. Group and receipt images stay with their owners.'
     ProfileUpdate:
       type: object
+      description: Update exactly one field per request, either name or username.
+      maxProperties: 1
       properties:
         name:
           $ref: '#/components/schemas/DisplayName'
