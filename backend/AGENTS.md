@@ -8,7 +8,7 @@ Obtain explicit human approval before editing the OpenAPI spec. After an approve
 
 Declare local variables with explicit types. Avoid `var`.
 
-All interfaces and public methods require JavaDoc describing their purpose and behavior. Include `@param` for each parameter and type parameter, and `@return` describing the return type and value for every non-void method.
+All interfaces and non-private methods require JavaDoc describing their purpose and behavior. This includes public, protected and package-private methods, both static and instance. Include `@param` for each parameter and type parameter, and `@return` describing the return type and value for every non-void method.
 
 Constructors that only inject dependencies do not require JavaDoc.
 
@@ -18,6 +18,14 @@ Repository ports explicitly declare expected exceptions in method signatures, in
 
 Prefer `Optional<T>` over `null` wherever it can represent an absent value, including in record components and method return types.
 
+### Converters
+
+Use Spring’s `Converter<S, T>` for adapter mappings. Name each class `SourceToTargetConverter`, for example `UserProfileToProfileConverter`. Register it as a `@Component` and inject it through the consumer’s constructor.
+
+When mapping optional fields, prefer explicit `if` blocks over inline `ifPresent` lambdas that modify the target.
+
+Test each converter independently and mock it in the consumer’s unit tests.
+
 ## Test style
 
 Every implementation must have unit tests for each public method. Mirror the source package under `src/test/java` and name the test file after the implementation with `Tests` appended, for example `FirestoreUserRepositoryTests.java`.
@@ -26,4 +34,4 @@ Group multiple tests for a method in a JUnit `@Nested` class named after the met
 
 Declare the class under test and its mocked dependencies as fields on the test class. Annotate each mocked dependency with Mockito’s `@Mock`. Always annotate the class-under-test field with Mockito’s `@InjectMocks`.
 
-Declare fixed, immutable test data as class-level `private static final` constants named in `UPPER_SNAKE_CASE`. Create mutable fixtures separately for each test.
+Declare fixed, immutable test data as class-level `private static final` constants named in `UPPER_SNAKE_CASE`. Give constants descriptive names that reflect their role in the test. Prefix constants used exclusively as expected results with `EXPECTED_`, for example `EXPECTED_VERSIONED_PROFILE`. Create mutable fixtures separately for each test.

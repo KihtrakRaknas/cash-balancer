@@ -8,7 +8,7 @@ config/                          Spring Boot wiring
 auth/adapter/out/firebase/       Firebase ID token verification and identity extraction
 users/                           Profiles and device registration
   adapter/out/
-    firebase/                    FirestoreUserRepository, UserDocuments
+    firebase/                    FirestoreUserRepository, UserDocument and converters
     memory/                      InMemoryUserRepository
 groups/                          Membership, placeholders, invitations and balances
 activity/                        Group activity history
@@ -40,5 +40,5 @@ Mirror feature and infrastructure packages under `src/test/java`.
 
 ## Firestore user data
 
-- `users/{userId}` stores the profile, revision and identity lookup key. `userKeys` maps unique usernames, verified phone numbers and external identities to user IDs. Profile writes and key reservations commit together.
+- The user repository checks unique identifiers with indexed queries inside the profile write transaction. See the [Firestore schema](firestore-schema.md).
 - Account deletion removes `devices` documents with the matching `userId`. Group documents index linked accounts, including former members, in `accountIds`. Deletion converts `members.{userId}` to a Deleted User placeholder, removes the ID from `accountIds` and `archivedBy`, and advances the group revision. Balances and transaction history retain the participant ID.
