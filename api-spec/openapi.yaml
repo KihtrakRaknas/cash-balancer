@@ -76,7 +76,7 @@ paths:
                 $ref: '#/components/schemas/UsernameAvailability'
         '400':
           $ref: '#/components/responses/Error400'
-          description: Missing, blank or overlong username.
+          description: Missing username, invalid length or unsupported characters.
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -1366,9 +1366,10 @@ components:
       - message
     Username:
       type: string
-      minLength: 1
+      description: Accept 3 to 30 ASCII letters, digits or underscores. Store and return usernames in lowercase.
+      minLength: 3
       maxLength: 30
-      pattern: '.*\S.*'
+      pattern: '^[A-Za-z0-9_]+$'
     DisplayName:
       type: string
       minLength: 1
