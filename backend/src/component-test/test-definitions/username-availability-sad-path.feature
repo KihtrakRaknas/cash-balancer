@@ -1,5 +1,17 @@
 Feature: Username availability - sad path
 
+  Scenario Outline: Reject invalid username length or characters
+    When I check the username "<username>"
+    Then the request is rejected with status 400 and code "INVALID_REQUEST"
+
+    Examples:
+      | username |
+      | ab       |
+      | a.b      |
+      | a b      |
+      | álice    |
+
+
   Rule: A username is required
 
     Scenario: Missing username

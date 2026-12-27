@@ -48,7 +48,7 @@ class UserSteps {
 	@Then("I can register the username {string}")
 	void register(String username) {
 		attemptRegistration(username, "first");
-		registered(username);
+		created();
 	}
 
 	@When("I try to register again as {string} with a refreshed token")

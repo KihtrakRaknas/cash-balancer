@@ -1,5 +1,17 @@
 Feature: Account registration - sad path
 
+  Scenario Outline: Reject invalid username length or characters
+    When I try to register "<username>" without a phone number
+    Then the request is rejected with status 400 and code "INVALID_REQUEST"
+
+    Examples:
+      | username |
+      | ab       |
+      | a.b      |
+      | a b      |
+      | álice    |
+
+
   Scenario: Usernames are unique regardless of case
     Given I register the username "Alice"
     When another user tries to register "ALICE"
