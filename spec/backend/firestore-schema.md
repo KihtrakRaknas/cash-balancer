@@ -4,18 +4,418 @@ Firestore stores application data in QA and production. Firebase Authentication 
 
 | Document path | What it stores |
 |---|---|
-| `users/{userId}` | Name, username, revision, identity lookup key, optional verified phone number and optional image reference. |
-| `userKeys/{lookupKey}` | Maps a Firebase issuer and UID, case-insensitive username, or verified phone number to a user UUID. The adapter derives a deterministic document ID for each lookup. |
+| `users/{userId}` | Name, lowercase `username`, revision, `identityIssuer` and `identitySubject` (Firebase UID), optional `verifiedPhone` and optional image reference. |
 | `devices/{deviceId}` | Owner user UUID, platform and push token for one app installation. |
 | `groups/{groupId}` | Group details, currency, settings, image reference, revision and last activity time. Holds participant records, balances and per-user archive status. Account deletion uses `members`, `accountIds` and `archivedBy`. |
 | `groups/{groupId}/transactions/{transactionId}` | An expense or settlement, its revision, dates, amounts, participant IDs, and split or item assignments where applicable. Also holds review markers and an optional receipt image reference. |
 | `groups/{groupId}/activity/{activityId}` | A typed activity entry with a timestamp, actor and the details of the change. |
-| `invitations/{invitationId}` | Group, participant, inviter, redemption policy, status, expiry and optional transaction to open. Keep a separate lookup per group and participant to enforce one active invitation. |
+| `invitations/{invitationId}` | Group, participant, inviter, redemption policy, status, expiry and optional transaction to open. |
 
 ## Storage rules
 
 - Store money in integer minor units with the applicable currency. Store image bytes in object storage and keep only object references in Firestore.
 - Retain participant records when membership ends so transaction history can still show their names. Account deletion preserves the participant ID and balances and changes the participant to a **Deleted User** placeholder. Accepting an invitation transfers the placeholder’s references and balance to the accepting account. Declining keeps the placeholder.
-- Use Firestore transactions to update a profile and its unique lookup keys together. Commit transaction changes, group balance updates and activity records together. Clear a member’s archive flag in the same write that makes their balance nonzero.
+- Check uniqueness of `username`, `verifiedPhone` and the pair (`identityIssuer`, `identitySubject`) with indexed queries inside the profile write transaction. Check only new or changed values.
+- Commit transaction changes, group balance updates and activity records together. Clear a member’s archive flag in the same write that makes their balance nonzero.
 - Use `accountIds` to find candidate groups, then apply active membership and archive status for group lists. Index invitation lookups by recipient and status. Paginate transactions by occurrence time and ID, and activity by creation time and ID. Define composite indexes to match the repository queries.
 - Delete group subcollections when removing a group. Firestore does not cascade deletes to subcollections.
+
+## Document JSON schemas
+
+Each block uses JSON Schema Draft 2020-12. Paths supply the document ID and parent IDs. UUIDs are strings, Firestore timestamps appear as RFC 3339 strings, and absent optional fields are omitted. The schemas describe stored fields. The backend enforces cross-document rules such as uniqueness and balance updates.
+
+### User · `users/{userId}`
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "username", "revision", "identityIssuer", "identitySubject"],
+  "properties": {
+    "name": {"type": "string", "minLength": 1, "maxLength": 50},
+    "username": {"type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_]+$"},
+    "revision": {"type": "integer", "minimum": 1},
+    "identityIssuer": {"type": "string"},
+    "identitySubject": {"type": "string"},
+    "verifiedPhone": {"type": "string"},
+    "imageKey": {"type": "string"}
+  }
+}
+```
+
+### Device · `devices/{deviceId}`
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["userId", "platform", "token"],
+  "properties": {
+    "userId": {"type": "string", "format": "uuid"},
+    "platform": {"type": "string", "minLength": 1},
+    "token": {"type": "string", "minLength": 1}
+  }
+}
+```
+
+### Group · `groups/{groupId}`
+
+Trim surrounding whitespace before storage. Group names require 1 to 50 characters. Descriptions allow up to 500 characters. Omit blank descriptions. Both fields support Unicode, including emoji.
+
+Participant UUIDs key both `members` and `balances`. For linked accounts, the key is the user UUID. Store only `active` and `placeholder: false` in the group. Load the current name and image from `users/{userId}`, fetching each distinct profile once per request across groups.
+
+Placeholders store their name and optional image key in the group. When a participant accepts an invitation, replace the placeholder entry with the linked account’s membership flags under the user UUID.
+
+A positive balance means the participant is owed money. Each obligation identifies who pays whom.
+
+```json
+{
+  "type": "object",
+  "required": ["name", "currency", "simplifyPayments", "revision", "lastActivityAt",
+               "members", "accountIds", "archivedBy", "balances", "obligations"],
+  "properties": {
+    "name": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
+    "description": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
+    "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "simplifyPayments": {"type": "boolean"},
+    "imageKey": {"type": "string"},
+    "revision": {"type": "integer", "minimum": 1},
+    "lastActivityAt": {"type": "string", "format": "date-time"},
+    "accountIds": {"$ref": "#/$defs/ids"},
+    "archivedBy": {"$ref": "#/$defs/ids"},
+    "members": {
+      "type": "object",
+      "propertyNames": {"format": "uuid"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["placeholder", "active"],
+        "properties": {
+          "placeholder": {"type": "boolean"},
+          "active": {"type": "boolean"}
+        },
+        "if": {"properties": {"placeholder": {"const": true}}},
+        "then": {
+          "required": ["name"],
+          "properties": {
+            "name": {"type": "string", "minLength": 1},
+            "imageKey": {"type": "string"}
+          }
+        },
+        "unevaluatedProperties": false
+      }
+    },
+    "balances": {
+      "type": "object",
+      "propertyNames": {"format": "uuid"},
+      "additionalProperties": {"type": "integer"}
+    },
+    "obligations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "amountMinor"],
+        "properties": {
+          "from": {"type": "string", "format": "uuid"},
+          "to": {"type": "string", "format": "uuid"},
+          "amountMinor": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
+  }
+}
+```
+
+### Transaction · `groups/{groupId}/transactions/{transactionId}`
+
+Expenses use participant UUIDs for amounts and weights, and item UUIDs for `items`. Allocated expenses split each item separately. An empty item ratio map means the item is unassigned.
+
+```json
+{
+  "type": "object",
+  "required": ["type", "revision", "createdAt", "updatedAt", "occurredAt", "totalMinor"],
+  "unevaluatedProperties": false,
+  "properties": {
+    "revision": {"type": "integer", "minimum": 1},
+    "createdAt": {"type": "string", "format": "date-time"},
+    "updatedAt": {"type": "string", "format": "date-time"},
+    "occurredAt": {"type": "string", "format": "date-time"},
+    "totalMinor": {"type": "integer"},
+    "originalCurrencyAmount": {
+      "type": "object",
+      "required": ["currency", "amountMinor"],
+      "properties": {
+        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+        "amountMinor": {"type": "integer"}
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "required": ["fromParticipantId", "toParticipantId", "paymentMethod"],
+      "properties": {
+        "type": {"const": "settlement"},
+        "fromParticipantId": {"type": "string", "format": "uuid"},
+        "toParticipantId": {"type": "string", "format": "uuid"},
+        "paymentMethod": {"type": "string"}
+      }
+    },
+    {
+      "required": ["title", "payers", "participantIds", "sharesMinor", "itemizationMode", "reviewedBy", "resolved"],
+      "properties": {
+        "type": {"const": "expense"},
+        "title": {"type": "string"},
+        "payers": {"$ref": "#/$defs/values"},
+        "participantIds": {"$ref": "#/$defs/ids"},
+        "sharesMinor": {"$ref": "#/$defs/values"},
+        "imageKey": {"type": "string"},
+        "reviewedBy": {"$ref": "#/$defs/ids"},
+        "resolved": {"type": "boolean"}
+      },
+      "oneOf": [
+        {
+          "properties": {"itemizationMode": {"const": "none"}},
+          "$ref": "#/$defs/wholeExpenseSplit"
+        },
+        {
+          "properties": {
+            "itemizationMode": {"const": "informational"},
+            "items": {"$ref": "#/$defs/items", "additionalProperties": {"not": {"required": ["ratios"]}}},
+            "adjustments": {"$ref": "#/$defs/adjustments"}
+          },
+          "required": ["items"],
+          "$ref": "#/$defs/wholeExpenseSplit"
+        },
+        {
+          "properties": {
+            "itemizationMode": {"const": "allocated"},
+            "items": {
+              "$ref": "#/$defs/items",
+              "additionalProperties": {"$ref": "#/$defs/itemSplit"}
+            },
+            "adjustments": {"$ref": "#/$defs/adjustments"}
+          },
+          "required": ["items"]
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "format": "uuid"}},
+    "values": {"type": "object", "propertyNames": {"format": "uuid"}, "additionalProperties": {"type": "integer"}},
+    "wholeExpenseSplit": {
+      "oneOf": [
+        {"required": ["ratios"], "properties": {"ratios": {"$ref": "#/$defs/values"}}},
+        {"required": ["amountsMinor"], "properties": {"amountsMinor": {"$ref": "#/$defs/values"}}}
+      ]
+    },
+    "itemSplit": {
+      "type": "object",
+      "required": ["ratios"],
+      "properties": {"ratios": {"$ref": "#/$defs/values"}}
+    },
+    "items": {
+      "type": "object",
+      "propertyNames": {"format": "uuid"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["title", "amountMinor"],
+        "properties": {
+          "title": {"type": "string"},
+          "amountMinor": {"type": "integer"}
+        }
+      }
+    },
+    "adjustments": {
+      "type": "object",
+      "properties": {
+        "taxMinor": {"type": "integer"},
+        "tipMinor": {"type": "integer"},
+        "discountMinor": {"type": "integer"}
+      }
+    }
+  }
+}
+```
+
+### Activity · `groups/{groupId}/activity/{activityId}`
+
+The group path identifies the group. Only `groupUpdated` and `transactionUpdated` carry `changes`. Include only modified fields. Each change requires both `old` and `new`. Use `null` for a missing value when adding or removing a field or item. For maps, record changes per participant or item UUID. These shapes follow the [OpenAPI activity definitions](../../api-spec/openapi.yaml).
+
+```json
+{
+  "type": "object",
+  "required": ["action", "actorId", "createdAt"],
+  "properties": {
+    "actorId": {"type": "string", "format": "uuid"},
+    "createdAt": {"type": "string", "format": "date-time"},
+    "participantId": {"type": "string", "format": "uuid"},
+    "replacementId": {"type": "string", "format": "uuid"},
+    "transactionId": {"type": "string", "format": "uuid"},
+    "invitationId": {"type": "string", "format": "uuid"},
+    "totalMinor": {"type": "integer"}
+  },
+  "unevaluatedProperties": false,
+  "oneOf": [
+    {"properties": {"action": {"const": "groupCreated"}, "name": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"}}, "required": ["name"]},
+    {
+      "properties": {
+        "action": {"const": "groupUpdated"},
+        "changes": {"$ref": "#/$defs/groupChanges"}
+      },
+      "required": ["changes"]
+    },
+    {"properties": {"action": {"enum": ["groupImageUpdated", "groupImageRemoved"]}}},
+    {
+      "properties": {"action": {"enum": ["participantAdded", "participantRemoved", "participantLeft"]}, "name": {"type": "string"}},
+      "required": ["participantId", "name"]
+    },
+    {
+      "required": ["participantId", "name"],
+      "properties": {
+        "action": {"const": "participantRenamed"},
+        "name": {
+          "type": "object",
+          "required": ["old", "new"],
+          "properties": {"old": {"type": "string"}, "new": {"type": "string"}}
+        }
+      }
+    },
+    {"properties": {"action": {"const": "participantReplaced"}}, "required": ["participantId", "replacementId"]},
+    {
+      "properties": {"action": {"enum": ["transactionCreated", "transactionDeleted"]}},
+      "required": ["transactionId", "totalMinor"]
+    },
+    {
+      "properties": {
+        "action": {"const": "transactionUpdated"},
+        "changes": {"$ref": "#/$defs/transactionChanges"}
+      },
+      "required": ["transactionId", "changes"]
+    },
+    {
+      "properties": {"action": {"enum": ["transactionReviewed", "transactionImageUpdated", "transactionImageRemoved"]}},
+      "required": ["transactionId"]
+    },
+    {
+      "properties": {"action": {"enum": ["invitationIssued", "invitationRevoked", "invitationAccepted", "invitationRejected"]}},
+      "required": ["invitationId"]
+    }
+  ],
+  "$defs": {
+    "groupChanges": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/change",
+          "additionalProperties": {"type": ["string", "null"], "maxLength": 50, "pattern": "[\\s\\S]*\\S[\\s\\S]*"}
+        },
+        "description": {
+          "$ref": "#/$defs/change",
+          "additionalProperties": {"type": ["string", "null"], "maxLength": 500, "pattern": "[\\s\\S]*\\S[\\s\\S]*"}
+        },
+        "simplifyPayments": {"$ref": "#/$defs/change", "additionalProperties": {"type": ["boolean", "null"]}}
+      }
+    },
+    "transactionChanges": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "title": {"$ref": "#/$defs/textChange"},
+        "totalMinor": {"$ref": "#/$defs/amountChange"},
+        "occurredAt": {"$ref": "#/$defs/change", "additionalProperties": {"type": ["string", "null"], "format": "date-time"}},
+        "originalCurrency": {"$ref": "#/$defs/textChange"},
+        "originalTotalMinor": {"$ref": "#/$defs/amountChange"},
+        "payers": {"$ref": "#/$defs/participantAmountChanges"},
+        "participantIds": {
+          "$ref": "#/$defs/change",
+          "additionalProperties": {"type": ["array", "null"], "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
+        },
+        "itemizationMode": {
+          "$ref": "#/$defs/change",
+          "additionalProperties": {"enum": ["none", "informational", "allocated", null]}
+        },
+        "items": {
+          "type": "object",
+          "propertyNames": {"format": "uuid"},
+          "additionalProperties": {"$ref": "#/$defs/change", "additionalProperties": {"$ref": "#/$defs/itemOrNull"}}
+        },
+        "adjustments": {"$ref": "#/$defs/change", "additionalProperties": {"$ref": "#/$defs/adjustmentsOrNull"}},
+        "ratios": {"$ref": "#/$defs/participantAmountChanges"},
+        "amountsMinor": {"$ref": "#/$defs/participantAmountChanges"},
+        "fromParticipantId": {"$ref": "#/$defs/participantChange"},
+        "toParticipantId": {"$ref": "#/$defs/participantChange"},
+        "paymentMethod": {"$ref": "#/$defs/textChange"}
+      }
+    },
+    "change": {
+      "type": "object",
+      "required": ["old", "new"],
+      "propertyNames": {"enum": ["old", "new"]}
+    },
+    "textChange": {"$ref": "#/$defs/change", "additionalProperties": {"type": ["string", "null"]}},
+    "amountChange": {"$ref": "#/$defs/change", "additionalProperties": {"type": ["integer", "null"]}},
+    "participantChange": {"$ref": "#/$defs/change", "additionalProperties": {"type": ["string", "null"], "format": "uuid"}},
+    "participantAmountChanges": {
+      "type": "object",
+      "propertyNames": {"format": "uuid"},
+      "additionalProperties": {"$ref": "#/$defs/amountChange"}
+    },
+    "itemOrNull": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["title", "amountMinor"],
+      "properties": {
+        "title": {"type": "string"},
+        "amountMinor": {"type": "integer"},
+        "ratios": {"type": "object", "propertyNames": {"format": "uuid"}, "additionalProperties": {"type": "integer"}}
+      }
+    },
+    "adjustmentsOrNull": {
+      "type": ["object", "null"],
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "taxMinor": {"type": "integer", "minimum": 0},
+        "tipMinor": {"type": "integer", "minimum": 0},
+        "discountMinor": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}
+```
+
+### Invitation · `invitations/{invitationId}`
+
+Each participant can have one active invitation per group. In the same Firestore transaction that issues an invitation, query `invitations` for the same `groupId` and `participantId` with `status == "pending"` and `expiresAt > now`. Return the existing invitation if its redemption policy and transaction ID match. Reject conflicting requests. Create a new invitation only when the query returns no matches.
+
+Exactly one of `userId`, `phone` or `link: true` identifies the redemption policy. For untargeted links, the document ID is a cryptographically random UUIDv4. Any signed-in account with that active UUID can accept or reject the invitation. Reuse it when resending, and generate a new UUID when rotating the link. Redact active link IDs from logs.
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["groupId", "participantId", "invitedBy", "status", "expiresAt"],
+  "properties": {
+    "groupId": {"type": "string", "format": "uuid"},
+    "participantId": {"type": "string", "format": "uuid"},
+    "invitedBy": {"type": "string", "format": "uuid"},
+    "transactionId": {"type": "string", "format": "uuid"},
+    "status": {"enum": ["pending", "accepted", "rejected", "revoked"]},
+    "expiresAt": {"type": "string", "format": "date-time"},
+    "userId": {"type": "string", "format": "uuid"},
+    "phone": {"type": "string"},
+    "link": {"const": true}
+  },
+  "oneOf": [
+    {"required": ["userId"]},
+    {"required": ["phone"]},
+    {"required": ["link"]}
+  ]
+}
+```
