@@ -1,6 +1,10 @@
 package com.kihtrak.cashbalancer.users.application;
 
+import com.kihtrak.cashbalancer.shared.application.ImageService;
+import com.kihtrak.cashbalancer.shared.application.ImageType;
 import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
@@ -11,11 +15,15 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -31,6 +39,15 @@ class ProfileServiceTests {
 			new AccountPrincipal(IDENTITY, Optional.of(USER_ID), Optional.empty());
 	private static final AccountPrincipal UNREGISTERED_PRINCIPAL =
 			new AccountPrincipal(IDENTITY, Optional.empty(), Optional.empty());
+
+	private static final String PREVIOUS_KEY = "profiles/old.jpg";
+	private static final String NEW_KEY = "profiles/new.jpg";
+
+	@Mock
+	private ImageService imageService;
+
+	@Mock
+	private ImageStorage imageStorage;
 
 	@Mock
 	private UserRepository userRepository;
@@ -103,6 +120,102 @@ class ProfileServiceTests {
 			assertThatThrownBy(() -> profileService.updateProfile(UNREGISTERED_PRINCIPAL, Optional.of(USER.name()), Optional.empty()))
 					.isInstanceOf(MissingAccountException.class);
 			verifyNoInteractions(userRepository);
+		}
+	}
+
+	@Nested
+	class UpdateProfileImage {
+
+		private final InputStream input = InputStream.nullInputStream();
+
+		private void prepareUpload() throws IOException {
+			byte[] sanitized = {1, 2};
+			when(imageService.sanitizeJpeg(input)).thenReturn(sanitized);
+			when(imageStorage.uploadJpegImage(ImageType.PROFILE, sanitized)).thenReturn(NEW_KEY);
+		}
+
+		/** Verifies the sanitized upload becomes the first profile image. */
+		@Test
+		void savesNewKey() throws IOException {
+			prepareUpload();
+
+			profileService.updateProfileImage(REGISTERED_PRINCIPAL, input);
+
+			verify(userRepository).updateProfileImage(USER_ID, Optional.of(NEW_KEY));
+			verify(imageStorage, never()).deleteImage(org.mockito.ArgumentMatchers.anyString());
+		}
+
+		/** Verifies replacement removes the object returned by the atomic update. */
+		@Test
+		void deletesPreviousImage() throws IOException {
+			prepareUpload();
+			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenReturn(Optional.of(PREVIOUS_KEY));
+
+			profileService.updateProfileImage(REGISTERED_PRINCIPAL, input);
+
+			verify(imageStorage).deleteImage(PREVIOUS_KEY);
+		}
+
+		/** Verifies a rejected upload leaves storage untouched. */
+		@Test
+		void rejectsInvalidJpeg() throws IOException {
+			when(imageService.sanitizeJpeg(input)).thenThrow(new ImageService.InvalidImageException());
+
+			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+					.isInstanceOf(ImageService.InvalidImageException.class);
+
+			verifyNoInteractions(imageStorage, userRepository);
+		}
+
+		/** Verifies a failed upload leaves the stored profile unchanged. */
+		@Test
+		void uploadFailurePreventsProfileUpdate() throws IOException {
+			byte[] sanitized = {1, 2};
+			when(imageService.sanitizeJpeg(input)).thenReturn(sanitized);
+			when(imageStorage.uploadJpegImage(ImageType.PROFILE, sanitized))
+					.thenThrow(new WriteFailureException("upload failed", new IOException()));
+
+			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+					.isInstanceOf(WriteFailureException.class);
+
+			verifyNoInteractions(userRepository);
+		}
+
+		/** Verifies account deletion during upload triggers cleanup. */
+		@Test
+		void removesUnusedUpload() throws IOException {
+			prepareUpload();
+			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenThrow(new MissingAccountException());
+
+			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+					.isInstanceOf(MissingAccountException.class);
+
+			verify(imageStorage).deleteImage(NEW_KEY);
+		}
+
+		/** Verifies a timeout cannot cause deletion of a potentially referenced image. */
+		@Test
+		void retainsUploadWhenCommitIsUncertain() throws IOException {
+			prepareUpload();
+			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY)))
+					.thenThrow(new WriteFailureException("timeout", new IOException()));
+
+			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+					.isInstanceOf(WriteFailureException.class);
+
+			verify(imageStorage, never()).deleteImage(NEW_KEY);
+		}
+
+		/** Verifies cleanup failure leaves a successful replacement intact. */
+		@Test
+		void toleratesCleanupFailure() throws IOException {
+			prepareUpload();
+			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenReturn(Optional.of(PREVIOUS_KEY));
+			doThrow(new WriteFailureException("delete failed", new IOException())).when(imageStorage).deleteImage(PREVIOUS_KEY);
+
+			profileService.updateProfileImage(REGISTERED_PRINCIPAL, input);
+
+			verify(imageStorage, never()).deleteImage(NEW_KEY);
 		}
 	}
 }

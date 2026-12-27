@@ -7,9 +7,15 @@ import io.cucumber.java.en.When;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.client.RestTestClient;
+import org.springframework.util.LinkedMultiValueMap;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.Map;
+import javax.imageio.ImageIO;
 
 class UserSteps {
 
@@ -189,5 +195,49 @@ class UserSteps {
 	void updatedName(String name, String username) {
 		response.expectStatus().isOk().expectBody().jsonPath("$.name").isEqualTo(name)
 				.jsonPath("$.username").isEqualTo(username);
+	}
+
+	/**
+	 * Sends a multipart profile image request.
+	 *
+	 * @param kind upload fixture
+	 * @throws IOException if the test JPEG cannot be created
+	 */
+	@When("I upload {string} as my profile image")
+	void uploadProfileImage(String kind) throws IOException {
+		LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "jpeg", output);
+		byte[] bytes = switch (kind) {
+			case "invalid JPEG" -> new byte[10];
+			case "oversized JPEG" -> new byte[500_001];
+			case "large multipart file" -> new byte[1_100_000];
+			case "JPEG", "two images", "wrong field" -> output.toByteArray();
+			default -> throw new IllegalArgumentException(kind);
+		};
+		String field = kind.equals("wrong field") ? "file" : "image";
+		body.add(field, new MockMultipartFile(field, "image.jpg", "image/jpeg", bytes).getResource());
+		if (kind.equals("two images")) {
+			body.add(field, new MockMultipartFile(field, "second.jpg", "image/jpeg", bytes).getResource());
+		}
+		response = client.put().uri("/api/v1/users/me/image")
+				.headers(headers -> headers.setBearerAuth("first"))
+				.contentType(MediaType.MULTIPART_FORM_DATA).body(body).exchange();
+	}
+
+	/**
+	 * Checks the HTTP status of the latest response.
+	 *
+	 * @param expectedStatus expected HTTP status code
+	 */
+	@Then("the response status is {int}")
+	void responseStatus(int expectedStatus) {
+		response.expectStatus().isEqualTo(expectedStatus);
+	}
+
+	/** Checks that the latest response has no body. */
+	@Then("the response body is empty")
+	void responseBodyIsEmpty() {
+		response.expectBody().isEmpty();
 	}
 }

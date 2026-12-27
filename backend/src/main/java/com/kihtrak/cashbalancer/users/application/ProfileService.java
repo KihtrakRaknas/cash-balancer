@@ -1,22 +1,35 @@
 package com.kihtrak.cashbalancer.users.application;
 
+import com.kihtrak.cashbalancer.shared.application.ImageService;
+import com.kihtrak.cashbalancer.shared.application.ImageType;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class ProfileService {
 
+	private static final Logger LOGGER = LoggerFactory.getLogger(ProfileService.class);
+
+	private final ImageService imageService;
+	private final ImageStorage imageStorage;
 	private final UserRepository userRepository;
 
-	public ProfileService(UserRepository userRepository) {
+	public ProfileService(UserRepository userRepository, ImageService imageService, ImageStorage imageStorage) {
+		this.imageService = imageService;
+		this.imageStorage = imageStorage;
 		this.userRepository = userRepository;
 	}
 
@@ -55,5 +68,39 @@ public class ProfileService {
 			userRepository.updateUsername(userId, username.orElseThrow());
 		}
 		return userRepository.findById(userId).orElseThrow(MissingAccountException::new);
+	}
+
+	/**
+	 * Replaces the profile image and removes the previous object after the write succeeds.
+	 *
+	 * @param accountPrincipal signed-in account
+	 * @param input original JPEG stream owned by the caller
+	 * @throws MissingAccountException if the account is missing
+	 * @throws ImageService.InvalidImageException if the JPEG is invalid
+	 * @throws ImageService.ImageTooLargeException if the upload exceeds the byte limit
+	 * @throws IOException if the upload cannot be read
+	 * @throws WriteFailureException if storage or the profile update cannot be confirmed
+	 */
+	public void updateProfileImage(AccountPrincipal accountPrincipal, InputStream input) throws IOException {
+		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		byte[] jpeg = imageService.sanitizeJpeg(input);
+		String key = imageStorage.uploadJpegImage(ImageType.PROFILE, jpeg);
+		Optional<String> previous;
+		try {
+			previous = userRepository.updateProfileImage(userId, Optional.of(key));
+		} catch (MissingAccountException missing) {
+			// A failed write with an unknown outcome could still reference the new key.
+			deleteUnusedImage(key);
+			throw missing;
+		}
+		previous.ifPresent(this::deleteUnusedImage);
+	}
+
+	private void deleteUnusedImage(String key) {
+		try {
+			imageStorage.deleteImage(key);
+		} catch (WriteFailureException failure) {
+			LOGGER.warn("Failed to delete unused profile image {}", key, failure);
+		}
 	}
 }

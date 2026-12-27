@@ -6,6 +6,7 @@ import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.ProfileService;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,13 +15,18 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockPart;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,6 +38,12 @@ class ProfileControllerTests {
 			USER_ID, "Alice", "alice", Optional.empty(), Optional.empty());
 	private static final AccountPrincipal ACCOUNT_PRINCIPAL =
 			new AccountPrincipal(IDENTITY, Optional.of(USER_ID), Optional.empty());
+
+	@Mock
+	private HttpServletRequest httpServletRequest;
+
+	@Mock
+	private MultipartFile image;
 
 	@Mock
 	private ProfileService profileService;
@@ -70,5 +82,20 @@ class ProfileControllerTests {
 		ResponseEntity<Profile> response = profileController.updateProfile(new ProfileUpdate().name(USER.name()));
 
 		assertThat(response.getBody()).isSameAs(expected);
+	}
+
+	/** Verifies the authenticated upload returns an empty success response. */
+	@Test
+	void putProfileImageReturnsNoContent() throws Exception {
+		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
+		InputStream input = InputStream.nullInputStream();
+		when(httpServletRequest.getParts()).thenReturn(List.of(new MockPart("image", new byte[0])));
+		when(image.getInputStream()).thenReturn(input);
+
+		ResponseEntity<Void> response = profileController.putProfileImage(image);
+
+		verify(profileService).updateProfileImage(ACCOUNT_PRINCIPAL, input);
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+		assertThat(response.getBody()).isNull();
 	}
 }

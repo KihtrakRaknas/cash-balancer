@@ -4,32 +4,41 @@ import com.kihtrak.cashbalancer.generated.api.ProfilesApi;
 import com.kihtrak.cashbalancer.generated.model.Error;
 import com.kihtrak.cashbalancer.generated.model.Profile;
 import com.kihtrak.cashbalancer.generated.model.ProfileUpdate;
+import com.kihtrak.cashbalancer.shared.application.ImageService;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.ProfileService;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Objects;
 import java.util.Optional;
 
 @RestController
 class ProfileController implements ProfilesApi {
 
+	private final HttpServletRequest httpServletRequest;
 	private final ProfileService profileService;
 	private final Converter<UserProfile, Profile> userProfileToProfileConverter;
 
-	ProfileController(ProfileService profileService, Converter<UserProfile, Profile> userProfileToProfileConverter) {
+	ProfileController(ProfileService profileService, Converter<UserProfile, Profile> userProfileToProfileConverter,
+			HttpServletRequest httpServletRequest) {
+		this.httpServletRequest = httpServletRequest;
 		this.profileService = profileService;
 		this.userProfileToProfileConverter = userProfileToProfileConverter;
 	}
@@ -53,7 +62,17 @@ class ProfileController implements ProfilesApi {
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Void> putProfileImage(MultipartFile image) {
-		return ResponseEntity.status(501).build();
+		try {
+			if (httpServletRequest.getParts().size() != 1) {
+				throw new IllegalArgumentException("Expected one image");
+			}
+			try (InputStream input = image.getInputStream()) {
+				profileService.updateProfileImage(getAuthenticatedAccountPrincipal(), input);
+			}
+			return ResponseEntity.noContent().build();
+		} catch (IOException | ServletException failure) {
+			throw new IllegalArgumentException("Cannot read upload", failure);
+		}
 	}
 
 	/** {@inheritDoc} */
@@ -71,14 +90,23 @@ class ProfileController implements ProfilesApi {
 				"Profile endpoint requires an account principal");
 	}
 
-	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
-			IllegalArgumentException.class})
+	@ExceptionHandler(ImageService.InvalidImageException.class)
+	private ResponseEntity<Error> invalidImage() {
+		return ResponseEntity.status(422).body(new Error("VALIDATION_ERROR", "Invalid JPEG image"));
+	}
+
+	@ExceptionHandler({MissingServletRequestPartException.class, MethodArgumentNotValidException.class,
+			HttpMessageNotReadableException.class, IllegalArgumentException.class})
 	private ResponseEntity<Error> invalidRequest() {
 		return ResponseEntity.badRequest().body(new Error("INVALID_REQUEST", "Invalid profile update"));
 	}
 
 	@ExceptionHandler(MissingAccountException.class)
-	private ResponseEntity<Error> missingAccount() {
+	private ResponseEntity<Error> missingAccount(HttpServletRequest request) {
+		if ("PUT".equals(request.getMethod())) {
+			return ResponseEntity.status(401).header("WWW-Authenticate", "Bearer")
+					.body(new Error("UNAUTHENTICATED", "A registered account is required"));
+		}
 		return ResponseEntity.status(404).body(new Error("NOT_FOUND", "No profile for this identity"));
 	}
 
