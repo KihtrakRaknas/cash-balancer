@@ -3,6 +3,7 @@ package com.kihtrak.cashbalancer.infrastructure.firebase;
 import com.google.api.core.ApiFuture;
 import com.google.api.core.ApiFutures;
 import com.google.api.gax.rpc.AlreadyExistsException;
+import com.google.api.gax.rpc.NotFoundException;
 import com.google.cloud.firestore.CollectionReference;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
@@ -12,6 +13,7 @@ import com.google.cloud.firestore.Query;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
 import com.google.cloud.firestore.QuerySnapshot;
 import com.google.cloud.firestore.Transaction;
+import com.google.cloud.firestore.WriteResult;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -133,10 +135,20 @@ public final class MockFirestore {
 		DocumentReference reference = mock(DocumentReference.class);
 		lenient().when(reference.getId()).thenReturn(id);
 		lenient().when(reference.get()).thenAnswer(call -> ApiFutures.immediateFuture(snapshot(reference)));
+		lenient().when(reference.update(anyString(), any())).thenAnswer(call ->
+				updateField(reference, call.getArgument(0), call.getArgument(1)));
 		return reference;
 	}
 
-	private DocumentSnapshot snapshot(DocumentReference reference) {
+	private synchronized ApiFuture<WriteResult> updateField(DocumentReference reference, String field, Object value) {
+		if (!documents.containsKey(reference)) {
+			return ApiFutures.immediateFailedFuture(mock(NotFoundException.class));
+		}
+		documents.get(reference).put(field, value);
+		return ApiFutures.immediateFuture(mock(WriteResult.class));
+	}
+
+	private synchronized DocumentSnapshot snapshot(DocumentReference reference) {
 		DocumentSnapshot snapshot = mock(DocumentSnapshot.class);
 		Map<String, Object> fields = documents.getOrDefault(reference, Map.of());
 		lenient().when(snapshot.exists()).thenReturn(documents.containsKey(reference));
