@@ -55,12 +55,15 @@ public class InMemoryUserRepository implements UserRepository {
 	}
 
 	@Override
-	public synchronized UserProfile updateProfileText(UUID userId, Optional<String> name, Optional<String> username) {
+	public synchronized void updateDisplayName(UUID userId, String name) {
 		UserProfile current = findById(userId).orElseThrow(MissingAccountException::new);
-		UserProfile updated = new UserProfile(userId, name.orElse(current.name()), username.orElse(current.username()),
-				current.verifiedPhone(), current.imageKey());
-		save(updated);
-		return updated;
+		profiles.put(userId, new UserProfile(userId, name, current.username(), current.verifiedPhone(), current.imageKey()));
+	}
+
+	@Override
+	public synchronized void updateUsername(UUID userId, String username) {
+		UserProfile current = findById(userId).orElseThrow(MissingAccountException::new);
+		save(new UserProfile(userId, current.name(), username, current.verifiedPhone(), current.imageKey()));
 	}
 
 	@Override

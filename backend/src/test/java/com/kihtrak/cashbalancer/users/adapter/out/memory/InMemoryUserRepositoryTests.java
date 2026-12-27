@@ -30,8 +30,11 @@ class InMemoryUserRepositoryTests {
 			USER_ID, "Alice", "alice", Optional.of(VERIFIED_PHONE), Optional.empty());
 	private static final UserProfile DUPLICATE_USERNAME_PROFILE = new UserProfile(
 			OTHER_USER_ID, "Bob", UPPERCASE_USERNAME, Optional.empty(), Optional.empty());
-	private static final UserProfile UPDATED_PROFILE = new UserProfile(
+	private static final UserProfile EXPECTED_USERNAME_CHANGE = new UserProfile(
 			USER_ID, "Alice", "alex", Optional.of(VERIFIED_PHONE), Optional.empty());
+
+	private static final UserProfile EXPECTED_NAME_CHANGE = new UserProfile(
+			USER_ID, "Alicia", "alice", Optional.of(VERIFIED_PHONE), Optional.empty());
 
 	@InjectMocks
 	private InMemoryUserRepository users;
@@ -100,17 +103,49 @@ class InMemoryUserRepositoryTests {
 	}
 
 	@Nested
-	class UpdateProfileText {
+	class UpdateUsername {
 
 		/** Verifies a username change preserves the display name and verified phone. */
 		@Test
 		void savesUpdatedFields() {
 			users.createUser(IDENTITY, ORIGINAL_PROFILE);
 
-			UserProfile saved = users.updateProfileText(USER_ID, Optional.empty(), Optional.of("Alex"));
+			users.updateUsername(USER_ID, "Alex");
 
-			assertThat(saved).isEqualTo(UPDATED_PROFILE);
-			assertThat(users.findById(USER_ID)).contains(UPDATED_PROFILE);
+			assertThat(users.findById(USER_ID)).contains(EXPECTED_USERNAME_CHANGE);
+		}
+
+		/** Verifies username ownership is case insensitive. */
+		@Test
+		void rejectsAnotherAccountsUsername() {
+			users.createUser(IDENTITY, ORIGINAL_PROFILE);
+			users.createUser(OTHER_IDENTITY, new UserProfile(
+					OTHER_USER_ID, "Bob", "bob", Optional.empty(), Optional.empty()));
+
+			assertThatThrownBy(() -> users.updateUsername(USER_ID, "BOB"))
+					.isInstanceOf(DuplicateRecordException.class);
+			assertThat(users.findById(USER_ID)).contains(ORIGINAL_PROFILE);
+		}
+
+		/** Verifies a missing account cannot claim a username. */
+		@Test
+		void rejectsMissingAccount() {
+			assertThatThrownBy(() -> users.updateUsername(USER_ID, "Alex"))
+					.isInstanceOf(MissingAccountException.class);
+		}
+	}
+
+	@Nested
+	class UpdateDisplayName {
+
+		/** Verifies that a name change preserves the username and verified phone. */
+		@Test
+		void changesOnlyDisplayName() {
+			users.createUser(IDENTITY, ORIGINAL_PROFILE);
+
+			users.updateDisplayName(USER_ID, "Alicia");
+
+			assertThat(users.findById(USER_ID)).contains(EXPECTED_NAME_CHANGE);
 		}
 
 		/** Verifies that an update cannot recreate a deleted account. */
@@ -119,7 +154,7 @@ class InMemoryUserRepositoryTests {
 			users.createUser(IDENTITY, ORIGINAL_PROFILE);
 			users.deleteUser(USER_ID);
 
-			assertThatThrownBy(() -> users.updateProfileText(USER_ID, Optional.of("Alicia"), Optional.empty()))
+			assertThatThrownBy(() -> users.updateDisplayName(USER_ID, "Alicia"))
 					.isInstanceOf(MissingAccountException.class);
 		}
 	}
