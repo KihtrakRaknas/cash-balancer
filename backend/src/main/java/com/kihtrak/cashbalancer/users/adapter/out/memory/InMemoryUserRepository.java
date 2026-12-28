@@ -1,5 +1,6 @@
 package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
+import com.kihtrak.cashbalancer.infrastructure.memory.InMemoryRepository;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
@@ -8,7 +9,6 @@ import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,10 +16,10 @@ import java.util.UUID;
 /** Process-local profiles for development and tests. All identifiers are checked under the same lock. */
 @Repository
 @Profile("local")
-public class InMemoryUserRepository implements UserRepository {
+public class InMemoryUserRepository extends InMemoryRepository implements UserRepository {
 
-	private final Map<ExternalIdentity, UUID> accounts = new HashMap<>();
-	private final Map<UUID, UserProfile> profiles = new HashMap<>();
+	private final Map<ExternalIdentity, UUID> accounts = createMap();
+	private final Map<UUID, UserProfile> profiles = createMap();
 
 	@Override
 	public synchronized Optional<UUID> findByIdentity(ExternalIdentity identity) {

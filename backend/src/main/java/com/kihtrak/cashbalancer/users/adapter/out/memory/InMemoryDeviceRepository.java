@@ -1,10 +1,10 @@
 package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
+import com.kihtrak.cashbalancer.infrastructure.memory.InMemoryRepository;
 import com.kihtrak.cashbalancer.users.application.port.out.DeviceRepository;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,11 +12,11 @@ import java.util.UUID;
 /** Process-local push registrations keyed by installation ID. */
 @Repository
 @Profile("local")
-class InMemoryDeviceRepository implements DeviceRepository {
+class InMemoryDeviceRepository extends InMemoryRepository implements DeviceRepository {
 
 	private record OwnedRegistration(UUID userId, Registration registration) {}
 
-	private final Map<UUID, OwnedRegistration> devices = new HashMap<>();
+	private final Map<UUID, OwnedRegistration> devices = createMap();
 
 	@Override
 	public synchronized void register(UUID userId, Registration registration) {
