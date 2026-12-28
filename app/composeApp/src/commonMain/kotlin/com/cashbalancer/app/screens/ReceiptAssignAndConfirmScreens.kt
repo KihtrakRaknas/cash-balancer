@@ -313,7 +313,7 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                             if (uid in draft.participantIds) {
                                 Text(
                                     text = if (!isEditingSaved && hasUnclaimedItems) {
-                                        "Your claimed share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}"
+                                        "Your assigned share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}"
                                     } else {
                                         "Your current share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}"
                                     },
@@ -560,12 +560,12 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                     val detailText = when {
                         expense.itemizationMode != ItemizationMode.ALLOCATED -> "Full bill share"
                         unclaimedShare > 0L && adjShare != 0L ->
-                            "${AllocationEngine.formatMinor(unclaimedShare, group.currency)} unclaimed + ${AllocationEngine.formatMinor(adjShare, group.currency)} tax/tip"
+                            "${AllocationEngine.formatMinor(unclaimedShare, group.currency)} unassigned + ${AllocationEngine.formatMinor(adjShare, group.currency)} tax/tip"
                         unclaimedShare > 0L ->
-                            "Includes ${AllocationEngine.formatMinor(unclaimedShare, group.currency)} unclaimed"
+                            "Includes ${AllocationEngine.formatMinor(unclaimedShare, group.currency)} unassigned"
                         adjShare != 0L ->
                             "${AllocationEngine.formatMinor(claimedShare, group.currency)} items + ${AllocationEngine.formatMinor(adjShare, group.currency)} tax/tip"
-                        else -> "Claimed items"
+                        else -> "Assigned items"
                     }
 
                     val isMe = pid == uid
@@ -655,7 +655,7 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                 ) {
                     val footerLabel = if (expense.itemizationMode == ItemizationMode.ALLOCATED) {
                         val u = expense.unassignedCount
-                        val prefix = if (u == 0) "All items claimed" else "$u ${if (u == 1) "item" else "items"} unclaimed"
+                        val prefix = if (u == 0) "All items assigned" else "$u ${if (u == 1) "item" else "items"} unassigned"
                         "$prefix \u00b7 ${expense.reviewedCount}/${expense.participantIds.size} reviewed"
                     } else {
                         "Full bill split across ${expense.participantIds.size} people"

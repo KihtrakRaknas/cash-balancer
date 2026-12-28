@@ -1476,7 +1476,7 @@ class AppStateHolder(
         ).onSuccess {
             assignItemContext = null
             bump()
-            showToast(if (assigneeIds.isEmpty()) "Marked unclaimed" else "Item assigned")
+            showToast(if (assigneeIds.isEmpty()) "Marked unassigned" else "Item assigned")
         }.onFailure {
             handlePossibleStaleVersion(groupId, expense.transactionId, it)
             showAlert("Could not assign item", it.message ?: "Error")

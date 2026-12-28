@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.IosShare
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.ActionChevronLink
 import com.cashbalancer.app.components.AmountSummaryRow
+import com.cashbalancer.app.components.AvatarStack
 import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.DashedDivider
@@ -293,9 +295,11 @@ fun TransactionDetailScreen(
                         } else if (tx.items.isNotEmpty()) {
                             tx.items.forEachIndexed { idx, item ->
                                 if (idx > 0) DashedDivider(verticalPadding = 10.dp)
-                                val iClaimed = uid in item.assigneeIds
-                                val claimNames = item.assigneeIds.mapNotNull { pid ->
-                                    if (pid == uid) "You" else group.participantById(pid)?.firstName
+                                val assignedParticipants = item.assigneeIds.mapNotNull { pid ->
+                                    group.participantById(pid)
+                                }.sortedByDescending { it.participantId == uid }
+                                val assignedNames = assignedParticipants.map { p ->
+                                    if (p.participantId == uid) "You" else p.firstName
                                 }
                                 val poolNames = effectivePool.map { pid ->
                                     if (pid == uid) "You" else group.participantById(pid)?.firstName ?: "Member"
@@ -311,43 +315,29 @@ fun TransactionDetailScreen(
                                                 }
                                             } else Modifier
                                         )
-                                        .padding(vertical = 2.dp),
+                                        .padding(vertical = 3.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Text(
-                                                text = item.title,
-                                                fontSize = 14.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = CBColors.Ink,
-                                            )
-                                            if (canClaimOrAssign) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Edit,
-                                                    contentDescription = "Assign ${item.title}",
-                                                    tint = CBColors.TextDisabled,
-                                                    modifier = Modifier.size(12.dp),
-                                                )
-                                            }
-                                        }
+                                        Text(
+                                            text = item.title,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CBColors.Ink,
+                                        )
                                         if (isAllocated) {
                                             val subLabel = when {
-                                                claimNames.size > 1 -> claimNames.joinToString(", ")
-                                                claimNames.size == 1 -> claimNames.first()
-                                                effectivePool.isNotEmpty() -> "Unclaimed \u00b7 ${poolNames.joinToString(", ")}"
-                                                else -> "Unclaimed"
+                                                assignedNames.isNotEmpty() -> assignedNames.joinToString(", ")
+                                                effectivePool.isNotEmpty() -> "Unassigned \u00b7 ${poolNames.joinToString(", ")}"
+                                                else -> "Unassigned"
                                             }
                                             Text(
                                                 text = subLabel,
                                                 fontSize = 11.5.sp,
                                                 lineHeight = 15.sp,
-                                                fontWeight = if (claimNames.isEmpty()) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (claimNames.isNotEmpty()) CBColors.TextSubtle else CBColors.AmberText,
+                                                fontWeight = if (assignedNames.isEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (assignedNames.isNotEmpty()) CBColors.TextSubtle else CBColors.AmberText,
                                             )
                                         }
                                     }
@@ -355,71 +345,57 @@ fun TransactionDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        if (canClaimOrAssign) {
-                                            val pillLabel = when {
-                                                iClaimed && item.assigneeIds.size > 1 -> "Shared"
-                                                iClaimed -> "Mine"
-                                                item.isAssigned -> "+ Split"
-                                                else -> "Claim"
-                                            }
-                                            Surface(
-                                                modifier = Modifier
-                                                    .height(25.dp)
-                                                    .clip(CircleShape)
-                                                    .clickable {
-                                                        state.toggleClaimItemOnSavedExpense(group.groupId, tx, item.itemId, uid)
-                                                    },
-                                                shape = CircleShape,
-                                                color = when {
-                                                    iClaimed -> CBColors.Action
-                                                    !item.isAssigned -> CBColors.AmberBg
-                                                    else -> CBColors.MintTint
-                                                },
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    when {
-                                                        iClaimed -> CBColors.Action
-                                                        !item.isAssigned -> CBColors.AmberBorder
-                                                        else -> CBColors.MintBorder
-                                                    },
-                                                ),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        if (isAllocated) {
+                                            if (assignedParticipants.isNotEmpty()) {
+                                                AvatarStack(
+                                                    participants = assignedParticipants,
+                                                    size = 24.dp,
+                                                    ringColor = CBColors.Canvas,
+                                                )
+                                            } else if (canClaimOrAssign) {
+                                                Surface(
+                                                    modifier = Modifier.height(25.dp),
+                                                    shape = CircleShape,
+                                                    color = CBColors.AmberBg,
+                                                    border = BorderStroke(1.dp, CBColors.AmberBorder),
                                                 ) {
-                                                    Text(
-                                                        text = pillLabel,
-                                                        fontSize = 11.sp,
-                                                        lineHeight = 12.sp,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = when {
-                                                            iClaimed -> CBColors.OnAction
-                                                            !item.isAssigned -> CBColors.AmberText
-                                                            else -> CBColors.Action
-                                                        },
-                                                    )
-                                                    if (iClaimed) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Check,
-                                                            contentDescription = null,
-                                                            tint = CBColors.OnAction,
-                                                            modifier = Modifier.size(12.dp),
+                                                    Box(
+                                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = "Assign",
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 12.sp,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = CBColors.AmberText,
                                                         )
                                                     }
                                                 }
                                             }
                                         }
-                                        Text(
-                                            text = AllocationEngine.formatMinor(item.amountMinor, billCurrency),
-                                            fontFamily = MonoFamily,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 14.sp,
-                                            color = CBColors.Ink,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = AllocationEngine.formatMinor(item.amountMinor, billCurrency),
+                                                fontFamily = MonoFamily,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 14.sp,
+                                                color = CBColors.Ink,
+                                            )
+                                            if (canClaimOrAssign) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ChevronRight,
+                                                    contentDescription = "Assign ${item.title}",
+                                                    tint = CBColors.TextDisabled,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -513,7 +489,7 @@ fun TransactionDetailScreen(
                             val breakdownLine = when {
                                 !isAllocated -> null
                                 unclaimedPart > 0L ->
-                                    "Includes ${AllocationEngine.formatMinor(unclaimedPart, group.currency)} unclaimed"
+                                    "Includes ${AllocationEngine.formatMinor(unclaimedPart, group.currency)} unassigned"
                                 adjPart > 0L ->
                                     "Includes ${AllocationEngine.formatMinor(adjPart, group.currency)} tax/tip"
                                 adjPart < 0L ->

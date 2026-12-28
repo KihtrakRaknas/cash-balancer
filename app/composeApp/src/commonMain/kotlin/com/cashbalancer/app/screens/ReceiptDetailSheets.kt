@@ -82,12 +82,12 @@ fun AssignItemSheet(state: AppStateHolder) {
             val billCurrency = expense.originalCurrency ?: group.currency
             val formattedPrice = AllocationEngine.formatMinor(item.amountMinor, billCurrency)
             val subtitleText = if (selectedIds.isEmpty()) {
-                "$formattedPrice \u00b7 Leave empty to keep unclaimed"
+                "$formattedPrice \u00b7 Leave empty to keep unassigned"
             } else {
                 val perPersonAmount = item.amountMinor / selectedIds.size
                 "$formattedPrice \u00b7 ${AllocationEngine.formatMinor(perPersonAmount, billCurrency)} each (${selectedIds.size} selected)"
             }
-            val eligibleIds = (expense.participantIds + group.activeMemberIds).distinct()
+            val eligibleIds = (expense.participantIds + group.activeMemberIds).distinct().sortedByDescending { it == uid }
             val allSelected = eligibleIds.size >= 2 && eligibleIds.all { it in selectedIds }
 
             SheetHeader(
@@ -129,7 +129,7 @@ fun AssignItemSheet(state: AppStateHolder) {
                             border = BorderStroke(1.dp, CBColors.CardBorder),
                         ) {
                             Text(
-                                text = "Unclaim",
+                                text = "Clear",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = CBColors.TextMuted,
@@ -187,7 +187,7 @@ fun AssignItemSheet(state: AppStateHolder) {
             }
 
             PrimaryButton(
-                text = if (selectedIds.isEmpty()) "Keep Unclaimed" else "Save Assignment",
+                text = if (selectedIds.isEmpty()) "Leave Unassigned" else "Save Assignment",
                 onClick = {
                     state.updateItemAssigneesOnSavedExpense(group.groupId, expense, item.itemId, selectedIds)
                 },
@@ -287,7 +287,7 @@ fun ShareReceiptSheet(state: AppStateHolder) {
             }
 
             Text(
-                text = "Participants can view this receipt, claim their items, and mark their share reviewed.",
+                text = "Participants can view this receipt, assign their items, and mark their share reviewed.",
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
                 color = CBColors.TextSubtle,

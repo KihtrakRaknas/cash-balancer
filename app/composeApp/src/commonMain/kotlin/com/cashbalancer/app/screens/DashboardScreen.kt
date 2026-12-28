@@ -160,7 +160,7 @@ fun DashboardScreen(state: AppStateHolder) {
                     val needsMyReview = currentUserId in topExpense.participantIds && currentUserId !in topExpense.reviewedBy
                     val statusLine = when {
                         topExpense.unassignedCount > 0 ->
-                            "${topExpense.unassignedCount} unclaimed ${if (topExpense.unassignedCount == 1) "item" else "items"}"
+                            "${topExpense.unassignedCount} unassigned ${if (topExpense.unassignedCount == 1) "item" else "items"}"
                         waitingOthers.isNotEmpty() -> "Waiting on ${waitingOthers.joinToString(" & ")}"
                         else -> "${topExpense.reviewedCount}/${topExpense.participantIds.size} reviewed"
                     }
