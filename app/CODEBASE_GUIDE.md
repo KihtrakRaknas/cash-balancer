@@ -162,3 +162,5 @@ Because screens only talk to `AppStateHolder`, and `AppStateHolder` only talks t
 3. Keep `MockCashBalancerApi` for previews, tests, and offline UI snapshots.
 
 No screen files need to change.
+
+For the full migration checklist against the WIP Spring Boot backend in `../backend/`, see [BACKEND_INTEGRATION.md](./BACKEND_INTEGRATION.md).
