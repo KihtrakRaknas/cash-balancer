@@ -189,7 +189,7 @@ data class Group(
     val currency: String = "USD",
     val members: List<Participant>,
     val myBalanceMinor: Long = 0L,
-    val pendingReviewCount: Int = 0,
+    val pendingReviewCount: Long = 0L,
     val lastActivityAt: String = "Today",
     val description: String? = null,
     val settings: GroupSettings = GroupSettings(simplifyPayments = true),
@@ -267,10 +267,10 @@ data class Adjustments(
         get() = taxMinor == 0L && tipMinor == 0L && discountMinor == 0L
 }
 
-enum class ItemizationMode {
-    NONE,
-    INFORMATIONAL,
-    ALLOCATED,
+enum class ItemizationMode(val wireValue: String) {
+    NONE("none"),
+    INFORMATIONAL("informational"),
+    ALLOCATED("allocated"),
 }
 
 /**
@@ -298,6 +298,7 @@ data class ExpenseItem(
  * Matches OpenAPI `Transaction` (`SimpleExpense`, `InformationalExpense`, `AllocatedExpense`, `Settlement`).
  */
 sealed class Transaction {
+    abstract val type: String
     abstract val transactionId: String
     abstract val groupId: String
     abstract val totalMinor: Long
@@ -333,6 +334,7 @@ sealed class Transaction {
         val hasReceiptImage: Boolean = false,
         val rotationSlot: Int = 0,
     ) : Transaction() {
+        override val type: String = "expense"
         val primaryPayerId: String
             get() = payers.maxByOrNull { it.value }?.key ?: participantIds.firstOrNull().orEmpty()
 
@@ -373,6 +375,7 @@ sealed class Transaction {
         val toParticipantId: String,
         val paymentMethod: String,
     ) : Transaction() {
+        override val type: String = "settlement"
         fun balanceChangeFor(participantId: String): Long = when (participantId) {
             fromParticipantId -> totalMinor
             toParticipantId -> -totalMinor

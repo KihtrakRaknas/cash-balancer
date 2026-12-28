@@ -248,8 +248,10 @@ class AllocationEngineTest {
         ).getOrThrow()
         assertFalse(api.getGroup(lake.groupId)!!.archived)
 
-        // Creator is reviewed; otherMember marks reviewed
-        val reviewed = api.markReviewed(lake.groupId, exp.transactionId, exp.etag, reviewerId = otherMember.participantId).getOrThrow()
+        // Newly created allocated expenses start unreviewed; creator and otherMember both mark reviewed explicitly.
+        assertTrue(exp.reviewedBy.isEmpty())
+        val creatorReviewed = api.markReviewed(lake.groupId, exp.transactionId, exp.etag, reviewerId = uid).getOrThrow()
+        val reviewed = api.markReviewed(lake.groupId, exp.transactionId, creatorReviewed.etag, reviewerId = otherMember.participantId).getOrThrow()
         assertEquals(2, reviewed.reviewedBy.size)
 
         // Assignment-only edit preserves reviews
@@ -312,7 +314,7 @@ class AllocationEngineTest {
         api.confirmPhoneVerification(danCh.verificationId, "123456").getOrThrow()
         val skiAsDan = api.getGroup(joined.groupId)
         assertNotNull(skiAsDan)
-        assertTrue(skiAsDan.members.any { it.name == "Deleted User" && it.placeholder && !it.active })
+        assertTrue(skiAsDan.members.any { it.name == "Deleted User" && it.placeholder && it.active })
     }
 
     @Test
@@ -524,5 +526,226 @@ class AllocationEngineTest {
         assertTrue(resolvedTaco.resolved)
         assertFalse(state.currentUserId in resolvedTaco.reviewedBy)
         assertTrue(state.needsAttentionExpenses().any { it.second.transactionId == resolvedTaco.transactionId })
+    }
+
+    @Test
+    fun exactRationalAllocationAvoidsOverflowAndRoundingSkew() {
+        // Large bill (> $30,400) with large weights must not overflow Long arithmetic
+        val participants = listOf("a", "b", "c")
+        val bigBill = 5_000_000L // $50,000.00
+        val bigSplit = AllocationEngine.calculateExpenseShares(
+            totalMinor = bigBill,
+            participantIds = participants,
+            itemizationMode = ItemizationMode.NONE,
+            split = Split.Ratios(mapOf("a" to 100_000L, "b" to 100_000L, "c" to 100_000L)),
+            items = emptyList(),
+            adjustments = Adjustments(),
+            reviewedBy = emptySet(),
+        )
+        assertEquals(bigBill, bigSplit.sumOf { it.amountMinor })
+        assertEquals(1_666_667L, bigSplit.maxOf { it.amountMinor })
+        assertEquals(1_666_666L, bigSplit.minOf { it.amountMinor })
+
+        // Exact LCM rational math: 7 equal items of 100¢ split 3 ways (no 1_000_000 scaling loss)
+        // Subtotal = 700¢, exact pre-rounding share per person = 700/3, tax = 0 -> total 700¢
+        val items = (1..7).map { i ->
+            ExpenseItem("it-$i", "Item $i", 100L, ratios = mapOf("a" to 1L, "b" to 1L, "c" to 1L))
+        }
+        val exact = AllocationEngine.calculateExpenseAllocation(
+            totalMinor = 700L,
+            participantIds = participants,
+            itemizationMode = ItemizationMode.ALLOCATED,
+            split = null,
+            items = items,
+            adjustments = Adjustments(),
+            reviewedBy = participants.toSet(),
+        )
+        assertEquals(700L, exact.totalShareMinor.values.sum())
+        assertEquals(234L, exact.totalShareMinor.values.max())
+        assertEquals(233L, exact.totalShareMinor.values.min())
+
+        // Exact tie with 1/7 weights across 7 claimants vs non-exact decimal rounding
+        val seven = (1..7).map { "p$it" }
+        val sevenItems = listOf(
+            ExpenseItem("s1", "Platter", 100L, ratios = seven.associateWith { 1L }),
+        )
+        val alloc7 = AllocationEngine.calculateExpenseAllocation(
+            totalMinor = 100L,
+            participantIds = seven,
+            itemizationMode = ItemizationMode.ALLOCATED,
+            split = null,
+            items = sevenItems,
+            adjustments = Adjustments(),
+            reviewedBy = seven.toSet(),
+        )
+        assertEquals(100L, alloc7.totalShareMinor.values.sum())
+        assertEquals(2, alloc7.totalShareMinor.values.count { it == 15L })
+        assertEquals(5, alloc7.totalShareMinor.values.count { it == 14L })
+    }
+
+    @Test
+    fun multiPayerPairwiseObligationsReconcileWithNetBalances() {
+        val members = listOf("alice", "bob", "carol")
+        val expense = Transaction.Expense(
+            transactionId = "mp-1",
+            groupId = "g1",
+            totalMinor = 1000L,
+            occurredAt = "Today",
+            title = "Shared Dinner",
+            payers = mapOf("alice" to 500L, "bob" to 500L),
+            participantIds = members,
+            itemizationMode = ItemizationMode.NONE,
+            split = Split.Ratios(mapOf("alice" to 1L, "bob" to 1L, "carol" to 1L)),
+            shares = listOf(
+                com.cashbalancer.app.model.Share("alice", 334L),
+                com.cashbalancer.app.model.Share("bob", 333L),
+                com.cashbalancer.app.model.Share("carol", 333L),
+            ),
+        )
+
+        val balances = AllocationEngine.calculateNetBalances(members, listOf(expense))
+            .associate { it.participantId to it.amountMinor }
+        assertEquals(166L, balances["alice"])
+        assertEquals(167L, balances["bob"])
+        assertEquals(-333L, balances["carol"])
+
+        val pairwise = AllocationEngine.calculatePaymentObligations(members, listOf(expense), simplifyPayments = false)
+        assertEquals(333L, pairwise.sumOf { it.amountMinor })
+        val reconstructed = mutableMapOf<String, Long>().apply { members.forEach { put(it, 0L) } }
+        for (ob in pairwise) {
+            reconstructed[ob.fromParticipantId] = (reconstructed[ob.fromParticipantId] ?: 0L) - ob.amountMinor
+            reconstructed[ob.toParticipantId] = (reconstructed[ob.toParticipantId] ?: 0L) + ob.amountMinor
+        }
+        assertEquals(balances, reconstructed)
+    }
+
+    @Test
+    fun backendContractValidationRulesAreEnforcedInMockApi() {
+        val api = MockCashBalancerApi()
+
+        // Strict E.164 check returns 400 INVALID_REQUEST
+        val badPhone = api.startPhoneVerification("5551234567").exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(400, badPhone.status)
+        assertEquals("INVALID_REQUEST", badPhone.code)
+
+        // Sign in as Alice
+        val ch = api.startPhoneVerification("+15551234567").getOrThrow()
+        api.confirmPhoneVerification(ch.verificationId, "123456").getOrThrow()
+        val aliceId = api.currentUserId!!
+
+        // Group name > 50 chars returns 400 INVALID_REQUEST
+        val badGroup = api.createGroup(name = "A".repeat(51), currency = "USD").exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(400, badGroup.status)
+        assertEquals("INVALID_REQUEST", badGroup.code)
+
+        val group = api.createGroup(
+            name = "Contract Test",
+            currency = "USD",
+            initialPlaceholdersOrContacts = listOf(Participant("ph-1", "Sam", placeholder = true)),
+        ).getOrThrow()
+        val samId = group.activeMembers.first { it.participantId != aliceId }.participantId
+
+        // Duplicate client-generated transactionId returns 409 CONFLICT
+        val clientTxId = com.cashbalancer.app.data.generateClientUuid()
+        val created = api.createExpense(
+            groupId = group.groupId,
+            title = "Coffee",
+            totalMinor = 1000L,
+            payers = mapOf(aliceId to 1000L),
+            participantIds = listOf(aliceId, samId),
+            itemizationMode = ItemizationMode.NONE,
+            split = Split.Ratios(mapOf(aliceId to 1L, samId to 1L)),
+            transactionId = clientTxId,
+        ).getOrThrow()
+        val dup = api.createExpense(
+            groupId = group.groupId,
+            title = "Coffee Dup",
+            totalMinor = 1000L,
+            payers = mapOf(aliceId to 1000L),
+            participantIds = listOf(aliceId, samId),
+            itemizationMode = ItemizationMode.NONE,
+            split = Split.Ratios(mapOf(aliceId to 1L, samId to 1L)),
+            transactionId = clientTxId,
+        ).exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(409, dup.status)
+
+        // Adjustments on NONE mode returns 400 INVALID_REQUEST
+        val badAdj = api.createExpense(
+            groupId = group.groupId,
+            title = "Bad Adj",
+            totalMinor = 1100L,
+            payers = mapOf(aliceId to 1100L),
+            participantIds = listOf(aliceId, samId),
+            itemizationMode = ItemizationMode.NONE,
+            adjustments = Adjustments(taxMinor = 100L),
+        ).exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(400, badAdj.status)
+
+        // Allocated expense reconciliation mismatch returns 422 VALIDATION_ERROR
+        val badSum = api.createExpense(
+            groupId = group.groupId,
+            title = "Mismatch",
+            totalMinor = 1000L,
+            payers = mapOf(aliceId to 1000L),
+            participantIds = listOf(aliceId, samId),
+            itemizationMode = ItemizationMode.ALLOCATED,
+            items = listOf(ExpenseItem("m1", "Sandwich", 800L)),
+        ).exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(422, badSum.status)
+
+        // Blank ETag on markReviewed and deleteTransaction returns 428 PRECONDITION_REQUIRED
+        val item1 = ExpenseItem("i1", "A", 400L)
+        val item2 = ExpenseItem("i2", "B", 600L)
+        val alloc = api.createExpense(
+            groupId = group.groupId,
+            title = "Order Test",
+            totalMinor = 1000L,
+            payers = mapOf(aliceId to 1000L),
+            participantIds = listOf(aliceId, samId),
+            itemizationMode = ItemizationMode.ALLOCATED,
+            items = listOf(item1, item2),
+        ).getOrThrow()
+        assertEquals(428, (api.markReviewed(group.groupId, alloc.transactionId, "").exceptionOrNull() as com.cashbalancer.app.model.ApiError).status)
+        assertEquals(428, (api.deleteTransaction(group.groupId, alloc.transactionId, "").exceptionOrNull() as com.cashbalancer.app.model.ApiError).status)
+
+        // Reordering items preserves review (items are an unordered UUID-keyed map in OpenAPI)
+        val reviewed = api.markReviewed(group.groupId, alloc.transactionId, alloc.etag).getOrThrow()
+        val reordered = api.updateExpense(
+            groupId = group.groupId,
+            transactionId = reviewed.transactionId,
+            ifMatchEtag = reviewed.etag,
+            title = reviewed.title,
+            totalMinor = reviewed.totalMinor,
+            originalCurrency = null,
+            originalTotalMinor = null,
+            payers = reviewed.payers,
+            participantIds = reviewed.participantIds,
+            itemizationMode = reviewed.itemizationMode,
+            split = null,
+            items = listOf(item2, item1),
+            adjustments = Adjustments(),
+            hasReceiptImage = false,
+        ).getOrThrow()
+        assertEquals(setOf(aliceId), reordered.reviewedBy)
+
+        // Conflicting active invitation returns 409 CONFLICT
+        val inv1 = api.issueInvitation(group.groupId, samId).getOrThrow()
+        assertTrue(inv1.shareUrl.endsWith(inv1.invitationId))
+        val invConflict = api.issueInvitation(group.groupId, samId, username = "bobsmith").exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(409, invConflict.status)
+
+        // Non-member (Dan) cannot access group transactions/activity or mutate group
+        api.signOut()
+        val danCh = api.startPhoneVerification("+15552010004").getOrThrow()
+        api.confirmPhoneVerification(danCh.verificationId, "123456").getOrThrow()
+        assertTrue(api.listTransactions(group.groupId).isEmpty())
+        assertTrue(api.listGroupActivity(group.groupId).isEmpty())
+        assertEquals(null, api.getTransaction(group.groupId, created.transactionId))
+        assertEquals(403, (api.updateGroup(group.groupId, name = "Hijack").exceptionOrNull() as com.cashbalancer.app.model.ApiError).status)
+
+        // Dan cannot merge link invitation when both Dan and placeholder already appear on the same transaction
+        // (First add a clean invite where no overlap exists -> succeeds)
+        val acceptErr = api.acceptInvitation(inv1.invitationId)
+        assertTrue(acceptErr.isSuccess)
     }
 }

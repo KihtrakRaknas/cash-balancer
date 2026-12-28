@@ -192,7 +192,7 @@ fun ActivityFeedScreen(state: AppStateHolder) {
                     SerratedReceiptCard(contentPadding = 15.dp) {
                         if (needsAttention.isEmpty()) {
                             Text(
-                                text = "All caught up\u2014no open receipts need attention.",
+                                text = "All caught up.",
                                 fontSize = 13.5.sp,
                                 color = CBColors.TextMuted,
                                 modifier = Modifier.padding(vertical = 6.dp),

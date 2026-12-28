@@ -371,12 +371,10 @@ fun EditGroupDetailsScreen(state: AppStateHolder, groupId: String) {
                         onValueChange = { description = it.take(500) },
                         label = "Description (optional)",
                         placeholder = "Cabin rental, groceries & boat gas",
-                        helperText = "Group currency: ${group.currency} (set permanently when created)",
+                        helperText = "Group currency: ${group.currency}",
                     )
                 }
             }
-
-            InfoBanner("Changes apply to everyone in ${name.ifBlank { group.name }}.")
         }
 
         BottomDock {
@@ -763,9 +761,11 @@ fun InvitationLinkSheet(state: AppStateHolder) {
                         Text(
                             text = inv.shareUrl.removePrefix("https://"),
                             fontFamily = ReceiptMonoFamily,
-                            fontSize = 12.5.sp,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = CBColors.Action,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }

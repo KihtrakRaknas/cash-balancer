@@ -363,9 +363,11 @@ fun ReceiptProcessingScreen(state: AppStateHolder, preselectedGroupId: String?) 
                 ProcessingStageRow("Verifying totals", done = step >= 3, active = step == 2)
             }
             Spacer(Modifier.height(14.dp))
-            InfoBanner(
+            Text(
                 text = "Your receipt photo stays on this device.",
-                center = true,
+                fontSize = 12.sp,
+                color = CBColors.TextSubtle,
+                textAlign = TextAlign.Center,
             )
         }
 

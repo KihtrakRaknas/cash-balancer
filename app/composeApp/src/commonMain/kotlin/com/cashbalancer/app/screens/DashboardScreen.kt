@@ -86,8 +86,8 @@ fun DashboardScreen(state: AppStateHolder) {
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Branded Header (Scale logo + Cash Balancer wordmark)
             Row(
@@ -176,10 +176,13 @@ fun DashboardScreen(state: AppStateHolder) {
                     Column(
                         modifier = Modifier.padding(start = 15.dp),
                         horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row {
-                            Text("Owed to you: ", fontSize = 12.5.sp, color = CBColors.TextMuted)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Owed", fontSize = 12.sp, color = CBColors.TextSubtle)
                             Text(
                                 text = AllocationEngine.formatMinor(owedToYouMinor, summaryCurrency),
                                 fontSize = 12.5.sp,
@@ -187,8 +190,11 @@ fun DashboardScreen(state: AppStateHolder) {
                                 color = if (owedToYouMinor > 0L) CBColors.Action else CBColors.TextMuted,
                             )
                         }
-                        Row {
-                            Text("You owe: ", fontSize = 12.5.sp, color = CBColors.TextMuted)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("You owe", fontSize = 12.sp, color = CBColors.TextSubtle)
                             Text(
                                 text = AllocationEngine.formatMinor(youOweMinor, summaryCurrency),
                                 fontSize = 12.5.sp,
@@ -230,7 +236,7 @@ fun DashboardScreen(state: AppStateHolder) {
                             color = CBColors.Ink,
                         )
                         Text(
-                            text = "Create a group for roommates, trips, or regulars\u2014or scan a receipt to split one bill right away.",
+                            text = "Create a group for roommates or trips, or scan a receipt to split a bill.",
                             fontSize = 14.sp,
                             lineHeight = 20.sp,
                             color = CBColors.TextMuted,
@@ -248,97 +254,75 @@ fun DashboardScreen(state: AppStateHolder) {
                 if (needsAttention.isNotEmpty()) {
                     val (topGroup, topExpense) = needsAttention.first()
                     val currentUserId = state.currentUserId
-                    val payerLabel = if (topExpense.primaryPayerId == currentUserId) {
-                        "You"
-                    } else {
-                        topGroup.participantById(topExpense.primaryPayerId)?.firstName ?: "Member"
-                    }
                     val waitingOthers = topExpense.participantIds
                         .filter { it !in topExpense.reviewedBy && it != currentUserId }
                         .map { topGroup.participantById(it)?.firstName ?: "Member" }
                     val needsMyReview = currentUserId in topExpense.participantIds && currentUserId !in topExpense.reviewedBy
-                    val extraOpenCount = (needsAttention.size - 1).coerceAtLeast(0)
-                    val baseStatus = when {
-                        needsMyReview -> "Your review is needed"
+                    val statusLine = when {
+                        needsMyReview && topExpense.unassignedCount > 0 ->
+                            "Needs your review \u00b7 ${topExpense.unassignedCount} unclaimed"
+                        needsMyReview -> "Needs your review"
+                        topExpense.unassignedCount > 0 && waitingOthers.isNotEmpty() ->
+                            "${topExpense.unassignedCount} unclaimed \u00b7 Waiting on ${waitingOthers.joinToString(" & ")}"
                         waitingOthers.isNotEmpty() -> "Waiting on ${waitingOthers.joinToString(" & ")}"
                         else -> "${topExpense.reviewedCount}/${topExpense.participantIds.size} reviewed"
                     }
-                    val footerLeft = if (extraOpenCount > 0) {
-                        "$baseStatus \u00b7 +$extraOpenCount more open"
-                    } else {
-                        baseStatus
-                    }
+                    val seeAllLabel = if (needsAttention.size > 1) "See all (${needsAttention.size})" else "See all"
 
                     SectionHeaderRow(
                         title = "Needs Attention",
-                        badgeText = "${needsAttention.size} open",
-                        actionText = "See all",
+                        actionText = seeAllLabel,
                         onAction = { state.navigateTo(Screen.ActivityFeed) },
                     )
 
                     SerratedReceiptCard(
-                        contentPadding = 14.dp,
+                        contentPadding = 15.dp,
                         onClick = { state.navigateTo(Screen.TransactionDetail(topGroup.groupId, topExpense.transactionId)) },
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Column(
+                                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Text(
                                     text = topExpense.title,
-                                    fontSize = 15.sp,
+                                    fontSize = 15.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = CBColors.Ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(Modifier.height(2.dp))
-                                if (!topGroup.name.equals(topExpense.title, ignoreCase = true)) {
-                                    Text(
-                                        text = topGroup.name,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = CBColors.Action,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                val unclaimedClause = if (topExpense.unassignedCount > 0) {
-                                    " \u00b7 ${topExpense.unassignedCount} unclaimed"
-                                } else {
-                                    ""
+                                val metaLine = buildString {
+                                    if (!topGroup.name.equals(topExpense.title, ignoreCase = true)) {
+                                        append(topGroup.name)
+                                        append(" \u00b7 ")
+                                    }
+                                    append(AllocationEngine.formatMinor(topExpense.totalMinor, topGroup.currency))
                                 }
                                 Text(
-                                    text = "$payerLabel paid ${AllocationEngine.formatMinor(topExpense.totalMinor, topGroup.currency)}$unclaimedClause",
+                                    text = metaLine,
                                     fontSize = 12.5.sp,
                                     color = CBColors.TextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                Text(
+                                    text = statusLine,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (needsMyReview) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (needsMyReview || topExpense.unassignedCount > 0) CBColors.AmberText else CBColors.TextSubtle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            StatusPill(
-                                text = if (!topExpense.resolved) "Unresolved" else "Needs review",
-                                tone = PillTone.AMBER,
-                            )
-                        }
-                        DashedDivider(verticalPadding = 9.dp)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = footerLeft,
-                                fontSize = 12.sp,
-                                color = if (needsMyReview) CBColors.AmberText else CBColors.TextSubtle,
-                                fontWeight = if (needsMyReview) FontWeight.SemiBold else FontWeight.Normal,
-                            )
                             ActionChevronLink(
                                 text = "Review",
-                                fontSizeSp = 12.5f,
-                                iconSize = 15.dp,
+                                fontSizeSp = 13f,
+                                iconSize = 16.dp,
                             )
                         }
                     }
@@ -420,90 +404,70 @@ fun DashboardScreen(state: AppStateHolder) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         if (!state.showArchivedOnDashboard) {
                             pendingInvites.forEach { invite ->
-                                Column(
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(CBColors.MintTint)
-                                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Row(
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp),
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(CBColors.Action),
-                                        )
-                                        Text(
-                                            text = "PENDING INVITATION",
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.6.sp,
-                                            color = CBColors.Action,
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.weight(1f),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            AvatarStack(invite.previewMembers, size = 30.dp, ringColor = CBColors.MintTint)
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = invite.groupName,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = CBColors.Ink,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    text = "From ${invite.invitedBy.firstName} \u00b7 ${invite.memberCount} people",
-                                                    fontSize = 11.5.sp,
-                                                    color = CBColors.TextSubtle,
-                                                )
-                                            }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Surface(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { state.rejectGroupInvitation(invite) },
-                                                shape = CircleShape,
-                                                color = CBColors.White,
-                                                border = BorderStroke(1.dp, CBColors.CardBorder),
-                                            ) {
-                                                Text(
-                                                    text = "Ignore",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = CBColors.TextMuted,
-                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                                                )
-                                            }
-                                            Surface(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { state.acceptGroupInvitation(invite) },
-                                                shape = CircleShape,
+                                        AvatarStack(invite.previewMembers, size = 28.dp, ringColor = CBColors.MintTint)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = invite.groupName,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = CBColors.Ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "Invite from ${invite.invitedBy.firstName}",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Medium,
                                                 color = CBColors.Action,
-                                            ) {
-                                                Text(
-                                                    text = "Join",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = CBColors.OnAction,
-                                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp),
-                                                )
-                                            }
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { state.rejectGroupInvitation(invite) },
+                                            shape = CircleShape,
+                                            color = CBColors.White,
+                                            border = BorderStroke(1.dp, CBColors.CardBorder),
+                                        ) {
+                                            Text(
+                                                text = "Ignore",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = CBColors.TextMuted,
+                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { state.acceptGroupInvitation(invite) },
+                                            shape = CircleShape,
+                                            color = CBColors.Action,
+                                        ) {
+                                            Text(
+                                                text = "Join",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = CBColors.OnAction,
+                                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp),
+                                            )
                                         }
                                     }
                                 }

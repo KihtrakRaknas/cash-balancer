@@ -58,8 +58,14 @@ object AllocationEngine {
         return if (majorFrom > 0.0) majorTo / majorFrom else 1.0
     }
 
+    private fun pow10Long(digits: Int): Long {
+        var result = 1L
+        repeat(digits.coerceAtLeast(0)) { result *= 10L }
+        return result
+    }
+
     /**
-     * Exact integer minor-unit formatter honoring ISO 4217 currency precision.
+     * Exact integer minor-unit formatter honoring ISO 4217 currency precision (0, 2, or 3 decimals).
      */
     fun formatMinor(
         amountMinor: Long,
@@ -77,9 +83,10 @@ object AllocationEngine {
         return if (spec.minorDigits == 0) {
             "$sign${spec.symbol}$absVal"
         } else {
-            val major = absVal / 100L
-            val rem = absVal % 100L
-            val remStr = if (rem < 10L) "0$rem" else "$rem"
+            val scale = pow10Long(spec.minorDigits)
+            val major = absVal / scale
+            val rem = absVal % scale
+            val remStr = rem.toString().padStart(spec.minorDigits, '0')
             "$sign${spec.symbol}$major.$remStr"
         }
     }
@@ -94,7 +101,7 @@ object AllocationEngine {
     ): String = formatMinor(cents, "USD", showPlus, useMinusSign)
 
     /**
-     * Parses a user-entered currency string (e.g. "12.50" or "1500" for JPY) into integer minor units.
+     * Parses a user-entered currency string (e.g. "12.50", "1500" for JPY, or "1.250" for KWD) into integer minor units.
      */
     fun parseMajorToMinor(raw: String, currency: String = "USD"): Long? {
         val spec = SupportedCurrency.fromCode(currency)
@@ -117,14 +124,16 @@ object AllocationEngine {
         if (parts.size > 2) return null
         val major = parts[0].ifEmpty { "0" }.toLongOrNull() ?: return null
         if (major < 0L) return null
-        val minorPart = when {
-            parts.size == 1 -> 0L
-            parts[1].isEmpty() -> 0L
-            parts[1].length == 1 -> (parts[1].toLongOrNull() ?: return null) * 10L
-            parts[1].length == 2 -> parts[1].toLongOrNull() ?: return null
-            else -> return null
+        val scale = pow10Long(spec.minorDigits)
+        val minorPart = if (parts.size == 1 || parts[1].isEmpty()) {
+            0L
+        } else {
+            val frac = parts[1]
+            if (frac.length > spec.minorDigits || !frac.all { it.isDigit() }) return null
+            val padded = frac.padEnd(spec.minorDigits, '0')
+            padded.toLongOrNull() ?: return null
         }
-        return major * 100L + minorPart
+        return major * scale + minorPart
     }
 
     fun formatMinorPlainInput(amountMinor: Long, currency: String = "USD"): String {
@@ -133,57 +142,207 @@ object AllocationEngine {
         return if (spec.minorDigits == 0) {
             "$absVal"
         } else {
-            val major = absVal / 100L
-            val rem = absVal % 100L
-            val remStr = if (rem < 10L) "0$rem" else "$rem"
+            val scale = pow10Long(spec.minorDigits)
+            val major = absVal / scale
+            val rem = absVal % scale
+            val remStr = rem.toString().padStart(spec.minorDigits, '0')
             "$major.$remStr"
         }
     }
 
     /**
-     * Largest-remainder integer allocation by non-negative weights with deterministic tie rotation.
-     *
-     * Consecutive transactions in a group pass incrementing [rotationSlot] values (0, 1, 2, ...),
-     * rotating residual cents fairly across participants (`H34, H46`), while re-evaluating the same
-     * transaction with its stored [rotationSlot] preserves the exact allocation (`H47`).
+     * Exact non-negative arbitrary-precision integer (base 1e9 limbs) kept local to `commonMain`
+     * so allocation math works identically across Desktop, iOS, and Android with zero `Long` overflow.
      */
-    fun allocateByWeights(
+    private class BigUInt private constructor(val limbs: IntArray) : Comparable<BigUInt> {
+        val isZero: Boolean get() = limbs.size == 1 && limbs[0] == 0
+
+        operator fun plus(other: BigUInt): BigUInt {
+            val maxLen = maxOf(limbs.size, other.limbs.size)
+            val out = IntArray(maxLen + 1)
+            var carry = 0L
+            for (i in 0 until maxLen) {
+                val sum = carry + (if (i < limbs.size) limbs[i].toLong() else 0L) +
+                    (if (i < other.limbs.size) other.limbs[i].toLong() else 0L)
+                out[i] = (sum % BASE).toInt()
+                carry = sum / BASE
+            }
+            if (carry > 0L) out[maxLen] = carry.toInt()
+            return normalize(out)
+        }
+
+        operator fun times(other: BigUInt): BigUInt {
+            if (isZero || other.isZero) return ZERO
+            val out = LongArray(limbs.size + other.limbs.size)
+            for (i in limbs.indices) {
+                val a = limbs[i].toLong()
+                var carry = 0L
+                for (j in other.limbs.indices) {
+                    val cur = out[i + j] + a * other.limbs[j].toLong() + carry
+                    out[i + j] = cur % BASE
+                    carry = cur / BASE
+                }
+                if (carry > 0L) out[i + other.limbs.size] += carry
+            }
+            var carry = 0L
+            val res = IntArray(out.size)
+            for (i in out.indices) {
+                val cur = out[i] + carry
+                res[i] = (cur % BASE).toInt()
+                carry = cur / BASE
+            }
+            return normalize(res)
+        }
+
+        fun divRem(divisor: BigUInt): Pair<BigUInt, BigUInt> {
+            require(!divisor.isZero) { "Division by zero" }
+            if (this < divisor) return ZERO to this
+            if (divisor.limbs.size == 1) {
+                val d = divisor.limbs[0].toLong()
+                val q = IntArray(limbs.size)
+                var rem = 0L
+                for (i in limbs.lastIndex downTo 0) {
+                    val cur = rem * BASE + limbs[i].toLong()
+                    q[i] = (cur / d).toInt()
+                    rem = cur % d
+                }
+                return normalize(q) to of(rem)
+            }
+            var q = ZERO
+            var rem = this
+            val shifts = ArrayList<BigUInt>()
+            val mults = ArrayList<BigUInt>()
+            var curD = divisor
+            var curM = ONE
+            while (curD <= rem) {
+                shifts.add(curD)
+                mults.add(curM)
+                curD = curD + curD
+                curM = curM + curM
+            }
+            for (i in shifts.lastIndex downTo 0) {
+                if (shifts[i] <= rem) {
+                    rem = rem.subtractAssumingGreaterOrEqual(shifts[i])
+                    q = q + mults[i]
+                }
+            }
+            return q to rem
+        }
+
+        private fun subtractAssumingGreaterOrEqual(other: BigUInt): BigUInt {
+            val out = IntArray(limbs.size)
+            var borrow = 0L
+            for (i in limbs.indices) {
+                var diff = limbs[i].toLong() - borrow - (if (i < other.limbs.size) other.limbs[i].toLong() else 0L)
+                if (diff < 0L) {
+                    diff += BASE
+                    borrow = 1L
+                } else {
+                    borrow = 0L
+                }
+                out[i] = diff.toInt()
+            }
+            return normalize(out)
+        }
+
+        fun toLongExact(): Long {
+            var res = 0L
+            for (i in limbs.lastIndex downTo 0) {
+                res = res * BASE + limbs[i].toLong()
+            }
+            return res
+        }
+
+        override fun compareTo(other: BigUInt): Int {
+            if (limbs.size != other.limbs.size) return limbs.size.compareTo(other.limbs.size)
+            for (i in limbs.lastIndex downTo 0) {
+                if (limbs[i] != other.limbs[i]) return limbs[i].compareTo(other.limbs[i])
+            }
+            return 0
+        }
+
+        companion object {
+            const val BASE = 1_000_000_000L
+            val ZERO = BigUInt(intArrayOf(0))
+            val ONE = BigUInt(intArrayOf(1))
+
+            fun of(value: Long): BigUInt {
+                if (value <= 0L) return ZERO
+                var v = value
+                val tmp = ArrayList<Int>(3)
+                while (v > 0L) {
+                    tmp.add((v % BASE).toInt())
+                    v /= BASE
+                }
+                return BigUInt(tmp.toIntArray())
+            }
+
+            fun normalize(arr: IntArray): BigUInt {
+                var top = arr.lastIndex
+                while (top > 0 && arr[top] == 0) top--
+                return BigUInt(if (top == arr.lastIndex) arr else arr.copyOf(top + 1))
+            }
+
+            fun gcd(a: BigUInt, b: BigUInt): BigUInt {
+                var x = a
+                var y = b
+                while (!y.isZero) {
+                    val t = x.divRem(y).second
+                    x = y
+                    y = t
+                }
+                return x
+            }
+
+            fun lcm(a: BigUInt, b: BigUInt): BigUInt {
+                if (a.isZero || b.isZero) return ZERO
+                val g = gcd(a, b)
+                return a.divRem(g).first * b
+            }
+        }
+    }
+
+    private fun allocateByBigWeights(
         totalMinor: Long,
-        weights: Map<String, Long>,
-        participantOrder: List<String> = weights.keys.sorted(),
-        rotationSlot: Int = 0,
+        weights: Map<String, BigUInt>,
+        participantOrder: List<String>,
+        rotationSlot: Int,
     ): Map<String, Long> {
         val canonical = (participantOrder + weights.keys).distinct().sorted()
-        val positiveIds = canonical.filter { (weights[it] ?: 0L) > 0L }
+        val positiveIds = canonical.filter { w -> (weights[w] ?: BigUInt.ZERO) > BigUInt.ZERO }
         if (positiveIds.isEmpty() || totalMinor == 0L) {
             return canonical.associateWith { 0L }
         }
 
         val sign = if (totalMinor < 0L) -1L else 1L
-        val absTotal = abs(totalMinor)
+        val absTotal = BigUInt.of(abs(totalMinor))
         val n = positiveIds.size
         val shift = ((rotationSlot % n) + n) % n
         val rotatedIds = (0 until n).map { idx -> positiveIds[(idx + shift) % n] }
 
-        val totalWeight = rotatedIds.sumOf { weights[it] ?: 0L }
-        if (totalWeight <= 0L) return canonical.associateWith { 0L }
+        var totalWeight = BigUInt.ZERO
+        for (id in rotatedIds) {
+            totalWeight += (weights[id] ?: BigUInt.ZERO)
+        }
+        if (totalWeight.isZero) return canonical.associateWith { 0L }
 
         data class Entry(
             val id: String,
             val priorityIndex: Int,
             val floorShare: Long,
-            val remainderNum: Long,
+            val remainderNum: BigUInt,
         )
 
+        var sumFloor = 0L
         val entries = rotatedIds.mapIndexed { priority, id ->
-            val w = weights[id] ?: 0L
-            // Use Double-free exact quotient + remainder when safe, fallback to Big-safe math for large totals
-            val floor = (absTotal / totalWeight) * w + ((absTotal % totalWeight) * w) / totalWeight
-            val rem = ((absTotal % totalWeight) * w) % totalWeight
-            Entry(id, priority, floor, rem)
+            val w = weights[id] ?: BigUInt.ZERO
+            val (q, r) = (absTotal * w).divRem(totalWeight)
+            val floor = q.toLongExact()
+            sumFloor += floor
+            Entry(id, priority, floor, r)
         }
 
-        val leftover = (absTotal - entries.sumOf { it.floorShare }).toInt().coerceIn(0, entries.size)
+        val leftover = (abs(totalMinor) - sumFloor).toInt().coerceIn(0, entries.size)
         val ranked = entries.sortedWith(
             compareByDescending<Entry> { it.remainderNum }
                 .thenBy { it.priorityIndex }
@@ -199,6 +358,26 @@ object AllocationEngine {
         }
         return result
     }
+
+    /**
+     * Largest-remainder integer allocation by non-negative weights with deterministic tie rotation.
+     *
+     * Uses exact arbitrary-precision arithmetic so large bills never overflow `Long`.
+     * Consecutive transactions in a group pass incrementing [rotationSlot] values (0, 1, 2, ...),
+     * rotating residual cents fairly across participants (`H34, H46`), while re-evaluating the same
+     * transaction with its stored [rotationSlot] preserves the exact allocation (`H47`).
+     */
+    fun allocateByWeights(
+        totalMinor: Long,
+        weights: Map<String, Long>,
+        participantOrder: List<String> = weights.keys.sorted(),
+        rotationSlot: Int = 0,
+    ): Map<String, Long> = allocateByBigWeights(
+        totalMinor = totalMinor,
+        weights = weights.mapValues { BigUInt.of(it.value.coerceAtLeast(0L)) },
+        participantOrder = participantOrder,
+        rotationSlot = rotationSlot,
+    )
 
     /**
      * Equal split convenience wrapper using weight 1 for each participant.
@@ -265,44 +444,55 @@ object AllocationEngine {
             )
         }
 
-        // ALLOCATED mode
+        // ALLOCATED mode — accumulate exact rational fractions using LCM denominator (zero premature rounding, zero overflow)
         val unreviewed = ids.filter { it !in reviewedBy }
         val unassignedPool = if (unreviewed.isNotEmpty()) unreviewed else ids
 
-        // Scale exact item fractions onto a large common integer scale (1_000_000) to avoid premature rounding
-        val scale = 1_000_000L
-        val exactClaimedScaled = ids.associateWith { 0L }.toMutableMap()
-        val exactUnclaimedScaled = ids.associateWith { 0L }.toMutableMap()
+        var commonDen = BigUInt.ONE
+        for (item in items) {
+            val activeRatios = item.ratios.filter { (pid, w) -> pid in ids && w > 0L }
+            val itemDen = if (activeRatios.isNotEmpty()) activeRatios.values.sum() else unassignedPool.size.toLong()
+            if (itemDen > 0L) {
+                commonDen = BigUInt.lcm(commonDen, BigUInt.of(itemDen))
+            }
+        }
+
+        val exactClaimed = ids.associateWith { BigUInt.ZERO }.toMutableMap()
+        val exactUnclaimed = ids.associateWith { BigUInt.ZERO }.toMutableMap()
 
         for (item in items) {
+            if (item.amountMinor <= 0L) continue
             val activeRatios = item.ratios.filter { (pid, w) -> pid in ids && w > 0L }
             if (activeRatios.isNotEmpty()) {
                 val sumW = activeRatios.values.sum()
+                val scalePerWeight = commonDen.divRem(BigUInt.of(sumW)).first
+                val itemAmt = BigUInt.of(item.amountMinor)
                 for ((pid, w) in activeRatios) {
-                    val contrib = ((item.amountMinor.toDouble() * scale.toDouble() * w.toDouble()) / sumW.toDouble()).roundToLong()
-                    exactClaimedScaled[pid] = (exactClaimedScaled[pid] ?: 0L) + contrib
+                    val contrib = itemAmt * BigUInt.of(w) * scalePerWeight
+                    exactClaimed[pid] = (exactClaimed[pid] ?: BigUInt.ZERO) + contrib
                 }
             } else {
-                val poolSize = unassignedPool.size
-                if (poolSize > 0) {
+                val poolSize = unassignedPool.size.toLong()
+                if (poolSize > 0L) {
+                    val scalePerPerson = commonDen.divRem(BigUInt.of(poolSize)).first
+                    val contrib = BigUInt.of(item.amountMinor) * scalePerPerson
                     for (pid in unassignedPool) {
-                        val contrib = ((item.amountMinor.toDouble() * scale.toDouble()) / poolSize.toDouble()).roundToLong()
-                        exactUnclaimedScaled[pid] = (exactUnclaimedScaled[pid] ?: 0L) + contrib
+                        exactUnclaimed[pid] = (exactUnclaimed[pid] ?: BigUInt.ZERO) + contrib
                     }
                 }
             }
         }
 
-        val exactSubtotalScaled = ids.associateWith { pid ->
-            (exactClaimedScaled[pid] ?: 0L) + (exactUnclaimedScaled[pid] ?: 0L)
+        val exactSubtotal = ids.associateWith { pid ->
+            (exactClaimed[pid] ?: BigUInt.ZERO) + (exactUnclaimed[pid] ?: BigUInt.ZERO)
         }
-        val sumScaled = exactSubtotalScaled.values.sum()
+        val hasPositiveSubtotal = exactSubtotal.values.any { it > BigUInt.ZERO }
 
         // Convert exact shares directly to group-currency totalMinor before rounding
-        val totalShares = if (sumScaled > 0L) {
-            allocateByWeights(
+        val totalShares = if (hasPositiveSubtotal) {
+            allocateByBigWeights(
                 totalMinor = totalMinor,
-                weights = exactSubtotalScaled,
+                weights = exactSubtotal,
                 participantOrder = ids.sorted(),
                 rotationSlot = rotationSlot,
             )
@@ -313,18 +503,22 @@ object AllocationEngine {
         // Compute display breakdown in group currency that sums cleanly for each participant
         val itemsBillSum = items.sumOf { it.amountMinor }
         val billTotal = itemsBillSum + adjustments.netAdjustmentMinor
-        val fxFactor = if (billTotal > 0L) totalMinor.toDouble() / billTotal.toDouble() else 1.0
+        val claimedBillMinor = items.filter { it.isAssigned }.sumOf { it.amountMinor }
+        val unclaimedBillMinor = items.filter { !it.isAssigned }.sumOf { it.amountMinor }
+        val claimedGroupTarget = if (billTotal > 0L) {
+            (BigUInt.of(claimedBillMinor) * BigUInt.of(totalMinor)).divRem(BigUInt.of(billTotal)).first.toLongExact()
+        } else 0L
+        val unclaimedGroupTarget = if (billTotal > 0L) {
+            (BigUInt.of(unclaimedBillMinor) * BigUInt.of(totalMinor)).divRem(BigUInt.of(billTotal)).first.toLongExact()
+        } else 0L
 
-        val claimedGroupTarget = (items.filter { it.isAssigned }.sumOf { it.amountMinor } * fxFactor).roundToLong()
-        val unclaimedGroupTarget = (items.filter { !it.isAssigned }.sumOf { it.amountMinor } * fxFactor).roundToLong()
-
-        val claimedRounded = if (exactClaimedScaled.values.sum() > 0L) {
-            allocateByWeights(claimedGroupTarget, exactClaimedScaled, ids.sorted(), rotationSlot)
+        val claimedRounded = if (exactClaimed.values.any { it > BigUInt.ZERO }) {
+            allocateByBigWeights(claimedGroupTarget, exactClaimed, ids.sorted(), rotationSlot)
         } else {
             ids.associateWith { 0L }
         }
-        val unclaimedRounded = if (exactUnclaimedScaled.values.sum() > 0L) {
-            allocateByWeights(unclaimedGroupTarget, exactUnclaimedScaled, ids.sorted(), rotationSlot)
+        val unclaimedRounded = if (exactUnclaimed.values.any { it > BigUInt.ZERO }) {
+            allocateByBigWeights(unclaimedGroupTarget, exactUnclaimed, ids.sorted(), rotationSlot)
         } else {
             ids.associateWith { 0L }
         }
@@ -521,21 +715,13 @@ object AllocationEngine {
                             }
                         }
                     } else if (tx.totalMinor > 0L) {
-                        val payerWeights = tx.payers.filterValues { it > 0L }
-                        val payerOrder = payerWeights.keys.sorted()
-                        for (share in tx.shares) {
-                            val splitAcrossPayers = allocateByWeights(
-                                totalMinor = share.amountMinor,
-                                weights = payerWeights,
-                                participantOrder = payerOrder,
-                                rotationSlot = tx.rotationSlot,
-                            )
-                            for ((payerId, portion) in splitAcrossPayers) {
-                                if (share.participantId != payerId && portion > 0L) {
-                                    val key = share.participantId to payerId
-                                    raw[key] = (raw[key] ?: 0L) + portion
-                                }
-                            }
+                        // Compute per-transaction net balances (`paid - share`) and match debtors to creditors
+                        // so multi-payer pairwise obligations ALWAYS reconcile exactly with every member's net balance.
+                        val txIds = (tx.payers.keys + tx.shares.map { it.participantId }).distinct()
+                        val txBalances = calculateNetBalances(txIds, listOf(tx))
+                        for (ob in simplifyObligationsFromBalances(txBalances)) {
+                            val key = ob.fromParticipantId to ob.toParticipantId
+                            raw[key] = (raw[key] ?: 0L) + ob.amountMinor
                         }
                     }
                 }

@@ -692,10 +692,11 @@ class MockCashBalancerApi : CashBalancerApi {
 
     // --- Auth & Profile APIs ---
 
+    private val e164Regex = Regex("^\\+[1-9][0-9]{1,14}$")
+
     override fun startPhoneVerification(phoneE164: String): Result<PhoneVerificationChallenge> {
-        val digitsOnly = phoneE164.removePrefix("+")
-        if (!phoneE164.startsWith("+") || digitsOnly.length !in 7..15 || !digitsOnly.all { it.isDigit() }) {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Enter a valid phone number."))
+        if (!e164Regex.matches(phoneE164)) {
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Enter a valid phone number."))
         }
         val challenge = PhoneVerificationChallenge(
             verificationId = nextUuid(),
@@ -851,10 +852,11 @@ class MockCashBalancerApi : CashBalancerApi {
             if (sg.members.any { it.participantId == uid }) {
                 val updatedMembers = sg.members.map { m ->
                     if (m.participantId == uid) {
+                        // Preserve `active` flag (matching backend FirestoreUserRepository.deleteUser)
+                        // so remaining members can still settle balances with `Deleted User`.
                         m.copy(
                             name = "Deleted User",
                             placeholder = true,
-                            active = false,
                             hasPhoto = false,
                         )
                     } else m
@@ -916,7 +918,7 @@ class MockCashBalancerApi : CashBalancerApi {
             exp.itemizationMode == ItemizationMode.ALLOCATED &&
                 callerId in exp.participantIds &&
                 callerId !in exp.reviewedBy
-        }
+        }.toLong()
         return Group(
             groupId = sg.groupId,
             name = sg.name,
@@ -972,6 +974,14 @@ class MockCashBalancerApi : CashBalancerApi {
         } else null
     }
 
+    private fun requireActiveGroupMember(groupId: String, callerId: String): Result<StoredGroup> {
+        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        if (sg.members.none { it.participantId == callerId && it.active }) {
+            return Result.failure(ApiError(403, "FORBIDDEN", "You are not an active member of this group."))
+        }
+        return Result.success(sg)
+    }
+
     override fun listGroups(archived: Boolean): List<Group> {
         val uid = currentUserId ?: return emptyList()
         return rawGroupsById.values
@@ -1024,13 +1034,20 @@ class MockCashBalancerApi : CashBalancerApi {
         val cleanName = name.trim().ifEmpty {
             extraMembers.take(2).joinToString(", ") { it.name }.ifEmpty { "New Group" }
         }
+        if (cleanName.length > 50) {
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Group name must be 50 characters or fewer."))
+        }
+        val cleanDescription = description?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanDescription != null && cleanDescription.length > 500) {
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Group description must be 500 characters or fewer."))
+        }
 
         val gid = nextUuid()
         val sg = StoredGroup(
             groupId = gid,
             name = cleanName,
             currency = currency.uppercase(),
-            description = description?.trim()?.takeIf { it.isNotEmpty() },
+            description = cleanDescription,
             settings = GroupSettings(simplifyPayments = simplifyPayments),
             members = listOf(meParticipant) + extraMembers,
             archivedByMemberIds = emptySet(),
@@ -1064,18 +1081,22 @@ class MockCashBalancerApi : CashBalancerApi {
         artwork: GroupArtworkPreset?,
     ): Result<Group> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val nextSimplify = simplifyPayments ?: sg.settings.simplifyPayments
         ensureInactiveMembersUnburdened(sg, transactionsByGroup[groupId].orEmpty(), nextSimplify)?.let {
             return Result.failure(it)
         }
 
-        val nextName = name?.trim()?.ifEmpty {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Group name cannot be empty."))
+        val nextName = name?.trim()?.let { trimmed ->
+            if (trimmed.isEmpty()) return Result.failure(ApiError(400, "INVALID_REQUEST", "Group name cannot be empty."))
+            if (trimmed.length > 50) return Result.failure(ApiError(400, "INVALID_REQUEST", "Group name must be 50 characters or fewer."))
+            trimmed
         } ?: sg.name
         val nextDesc = when {
             clearDescription -> null
-            description != null -> description.trim().takeIf { it.isNotEmpty() }
+            description != null -> description.trim().takeIf { it.isNotEmpty() }?.also {
+                if (it.length > 500) return Result.failure(ApiError(400, "INVALID_REQUEST", "Group description must be 500 characters or fewer."))
+            }
             else -> sg.description
         }
 
@@ -1099,7 +1120,7 @@ class MockCashBalancerApi : CashBalancerApi {
 
     override fun setGroupArchived(groupId: String, archived: Boolean): Result<Group> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val hydrated = hydrateGroup(sg, uid)
         if (archived && hydrated.myBalanceMinor != 0L) {
             val formatted = AllocationEngine.formatMinor(hydrated.myBalanceMinor, sg.currency, showPlus = true)
@@ -1115,7 +1136,7 @@ class MockCashBalancerApi : CashBalancerApi {
 
     override fun leaveGroup(groupId: String): Result<Unit> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val hydrated = hydrateGroup(sg, uid)
         val hasObligation = hydrated.paymentObligations.any {
             it.fromParticipantId == uid || it.toParticipantId == uid
@@ -1132,7 +1153,7 @@ class MockCashBalancerApi : CashBalancerApi {
                 is Transaction.Expense -> uid in tx.payers.keys || uid in tx.participantIds
                 is Transaction.Settlement -> tx.fromParticipantId == uid || tx.toParticipantId == uid
             }
-        }
+        } || activitiesByGroup[groupId].orEmpty().any { it.actorId == uid }
         val nextMembers = if (usedInHistory) {
             sg.members.map { if (it.participantId == uid) it.copy(active = false) else it }
         } else {
@@ -1159,10 +1180,13 @@ class MockCashBalancerApi : CashBalancerApi {
 
     override fun addPlaceholder(groupId: String, name: String): Result<Participant> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val trimmed = name.trim()
         if (trimmed.isEmpty()) {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Enter a name."))
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Enter a name."))
+        }
+        if (trimmed.length > 50) {
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Name must be 50 characters or fewer."))
         }
         val placeholder = Participant(
             participantId = nextUuid(),
@@ -1181,7 +1205,7 @@ class MockCashBalancerApi : CashBalancerApi {
 
     override fun renamePlaceholder(groupId: String, participantId: String, newName: String): Result<Participant> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val target = sg.members.firstOrNull { it.participantId == participantId && it.active }
             ?: return Result.failure(ApiError(404, "NOT_FOUND", "Member not found."))
         if (!target.placeholder) {
@@ -1189,7 +1213,10 @@ class MockCashBalancerApi : CashBalancerApi {
         }
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Name cannot be empty."))
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Name cannot be empty."))
+        }
+        if (trimmed.length > 50) {
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Name must be 50 characters or fewer."))
         }
         val updated = target.copy(name = trimmed)
         rawGroupsById[groupId] = sg.copy(
@@ -1201,7 +1228,7 @@ class MockCashBalancerApi : CashBalancerApi {
 
     override fun removePlaceholder(groupId: String, participantId: String): Result<Unit> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val target = sg.members.firstOrNull { it.participantId == participantId && it.active }
             ?: return Result.failure(ApiError(404, "NOT_FOUND", "Member not found."))
         if (!target.placeholder) {
@@ -1223,6 +1250,8 @@ class MockCashBalancerApi : CashBalancerApi {
                 is Transaction.Expense -> participantId in tx.payers.keys || participantId in tx.participantIds
                 is Transaction.Settlement -> tx.fromParticipantId == participantId || tx.toParticipantId == participantId
             }
+        } || activitiesByGroup[groupId].orEmpty().any {
+            it.actorId == participantId || it.summary.contains(target.name)
         }
         val nextMembers = if (usedInHistory) {
             sg.members.map { if (it.participantId == participantId) it.copy(active = false) else it }
@@ -1246,7 +1275,7 @@ class MockCashBalancerApi : CashBalancerApi {
         transactionId: String?,
     ): Result<Invitation> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val target = sg.members.firstOrNull { it.participantId == participantId && it.active }
             ?: return Result.failure(ApiError(404, "NOT_FOUND", "Participant not found."))
         if (!target.placeholder) {
@@ -1255,38 +1284,92 @@ class MockCashBalancerApi : CashBalancerApi {
         if (phoneNumber != null && username != null) {
             return Result.failure(ApiError(400, "INVALID_REQUEST", "Specify either phone number or username, not both."))
         }
+        if (phoneNumber != null && !e164Regex.matches(phoneNumber)) {
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Enter a valid phone number."))
+        }
+        val normalizedUsername = username?.trim()?.removePrefix("@")?.lowercase()
+        if (normalizedUsername != null) {
+            validateUsernameFormat(normalizedUsername)?.let { msg ->
+                return Result.failure(ApiError(400, "INVALID_REQUEST", msg))
+            }
+        }
+        if (transactionId != null && transactionsByGroup[groupId].orEmpty().none { it.transactionId == transactionId }) {
+            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Selected transaction does not belong to this group."))
+        }
 
         val list = invitationsByGroup.getOrPut(groupId) { mutableListOf() }
         val existing = list.firstOrNull { it.participantId == participantId }
         if (existing != null) {
-            val sameTarget = existing.phoneNumber == phoneNumber && existing.username == username
-            val compatibleTx = transactionId == null || existing.transactionId == transactionId
+            val sameTarget = existing.phoneNumber == phoneNumber && existing.username == normalizedUsername
+            val compatibleTx = existing.transactionId == transactionId || (transactionId == null && existing.transactionId != null)
             if (sameTarget && compatibleTx) {
                 return Result.success(existing)
             }
-            list.remove(existing)
+            return Result.failure(
+                ApiError(409, "CONFLICT", "An active invitation already exists for ${target.name}. Revoke it first to create a new link.")
+            )
         }
         val invId = generateClientUuid()
-        val token = invId.substringBefore("-")
         val created = Invitation(
             invitationId = invId,
             groupId = groupId,
             participantId = participantId,
-            shareUrl = "https://cashbalancer.app/i/$token",
+            shareUrl = "https://cashbalancer.app/i/$invId",
             expiresAt = "2026-12-31T23:59:59Z",
             transactionId = transactionId,
             phoneNumber = phoneNumber,
-            username = username,
+            username = normalizedUsername,
         )
         list.add(created)
+
+        // Deliver targeted invitations to the matching account's pending inbox
+        val matchedRecipient = when {
+            phoneNumber != null -> accountsById.values.firstOrNull { it.phoneNumber == phoneNumber }
+            normalizedUsername != null -> accountsById.values.firstOrNull { it.username.equals(normalizedUsername, ignoreCase = true) }
+            else -> null
+        }
+        if (matchedRecipient != null && matchedRecipient.userId != uid) {
+            val inviter = accountsById[uid]?.let {
+                Participant(it.userId, it.name, placeholder = false, active = true, hasPhoto = it.hasPhoto, avatarColorIndex = it.avatarColorIndex)
+            } ?: sg.members.first { it.participantId == uid }
+            val preview = sg.members.filter { it.active && it.participantId != participantId }.take(3)
+            pendingInboxInvites.getOrPut(matchedRecipient.userId) { mutableListOf() }.add(
+                PendingGroupInviteRecord(
+                    invitation = GroupInvitation(
+                        invitationId = invId,
+                        groupId = groupId,
+                        groupName = sg.name,
+                        participantId = participantId,
+                        invitedBy = inviter,
+                        memberCount = sg.members.count { it.active },
+                        previewMembers = preview,
+                        transactionId = transactionId,
+                        expiresAt = created.expiresAt,
+                    ),
+                    hiddenGroup = sg,
+                    hiddenTransactions = transactionsByGroup[groupId].orEmpty().toList(),
+                )
+            )
+        }
+
         recordActivity(groupId, uid, "invitationIssued", "${actorName(uid)} created an invite link for ${target.name}", currency = sg.currency)
         return Result.success(created)
     }
 
     override fun revokeInvitation(groupId: String, participantId: String): Result<Unit> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
+        val revokedIds = invitationsByGroup[groupId]
+            ?.filter { it.participantId == participantId }
+            ?.map { it.invitationId }
+            ?.toSet()
+            .orEmpty()
         invitationsByGroup[groupId]?.removeAll { it.participantId == participantId }
+        if (revokedIds.isNotEmpty()) {
+            pendingInboxInvites.values.forEach { inbox ->
+                inbox.removeAll { it.invitation.invitationId in revokedIds }
+            }
+        }
         recordActivity(groupId, uid, "invitationRevoked", "${actorName(uid)} revoked an invite link", currency = sg.currency)
         return Result.success(Unit)
     }
@@ -1298,17 +1381,48 @@ class MockCashBalancerApi : CashBalancerApi {
 
     /**
      * `POST /group-invitations/{invitationId}/accept`:
-     * Replaces the placeholder ID with the caller's userId throughout membership and transactions!
+     * Replaces the placeholder ID with the caller's userId throughout membership and transactions.
+     * Supports both targeted inbox invitations and untargeted link invitations, merges safely if the
+     * caller is already a member (rejecting overlap on `409`), and records `participantReplaced`.
      */
     override fun acceptInvitation(invitationId: String): Result<Group> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
         val me = accountsById.getValue(uid)
-        val inbox = pendingInboxInvites[uid] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Invitation not found."))
-        val record = inbox.firstOrNull { it.invitation.invitationId == invitationId }
-            ?: return Result.failure(ApiError(404, "NOT_FOUND", "Invitation not found."))
-        inbox.remove(record)
 
-        val placeholderId = record.invitation.participantId
+        val inbox = pendingInboxInvites[uid]
+        val inboxRecord = inbox?.firstOrNull { it.invitation.invitationId == invitationId }
+        val linkEntry = if (inboxRecord == null) {
+            invitationsByGroup.entries.firstNotNullOfOrNull { (gid, invs) ->
+                invs.firstOrNull { it.invitationId == invitationId && it.phoneNumber == null && it.username == null }
+                    ?.let { gid to it }
+            }
+        } else null
+
+        val groupId = inboxRecord?.invitation?.groupId ?: linkEntry?.first
+            ?: return Result.failure(ApiError(404, "NOT_FOUND", "Invitation not found."))
+        val placeholderId = inboxRecord?.invitation?.participantId ?: linkEntry?.second?.participantId
+            ?: return Result.failure(ApiError(404, "NOT_FOUND", "Invitation not found."))
+
+        val baseGroup = rawGroupsById[groupId] ?: inboxRecord?.hiddenGroup
+            ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val baseTxs = transactionsByGroup[groupId]?.toList() ?: inboxRecord?.hiddenTransactions.orEmpty()
+
+        val alreadyMember = baseGroup.members.any { it.participantId == uid }
+        if (alreadyMember) {
+            val hasOverlap = baseTxs.any { tx ->
+                val parties = when (tx) {
+                    is Transaction.Expense -> tx.payers.keys + tx.participantIds.toSet()
+                    is Transaction.Settlement -> setOf(tx.fromParticipantId, tx.toParticipantId)
+                }
+                placeholderId in parties && uid in parties
+            }
+            if (hasOverlap) {
+                return Result.failure(
+                    ApiError(409, "CONFLICT", "Cannot merge this invitation because both identities appear on the same transaction.")
+                )
+            }
+        }
+
         val meParticipant = Participant(
             participantId = uid,
             name = me.name,
@@ -1318,20 +1432,31 @@ class MockCashBalancerApi : CashBalancerApi {
             avatarColorIndex = me.avatarColorIndex,
         )
 
-        val replacedMembers = record.hiddenGroup.members.map { m ->
-            if (m.participantId == placeholderId) meParticipant else m
+        val replacedMembers = if (alreadyMember) {
+            baseGroup.members.filterNot { it.participantId == placeholderId }
+                .map { if (it.participantId == uid) meParticipant else it }
+        } else {
+            baseGroup.members.map { m ->
+                if (m.participantId == placeholderId) meParticipant else m
+            }
         }
-        val replacedTxs = record.hiddenTransactions.map { tx ->
+        val replacedTxs = baseTxs.map { tx ->
             replaceParticipantInTransaction(tx, placeholderId, uid)
         }
 
-        val activatedGroup = record.hiddenGroup.copy(
+        inboxRecord?.let { inbox.remove(it) }
+        invitationsByGroup[groupId]?.removeAll { it.invitationId == invitationId || it.participantId == placeholderId }
+
+        val activatedGroup = baseGroup.copy(
             members = replacedMembers,
             lastActivityAt = "Just now",
         )
         rawGroupsById[activatedGroup.groupId] = activatedGroup
         transactionsByGroup[activatedGroup.groupId] = replacedTxs.toMutableList()
-        activitiesByGroup[activatedGroup.groupId] = mutableListOf(
+        autoUnarchiveNonzeroMembers(activatedGroup.groupId)
+        val groupActivities = activitiesByGroup.getOrPut(activatedGroup.groupId) { mutableListOf() }
+        groupActivities.add(
+            0,
             ActivityRecord(
                 activityId = nextUuid(),
                 groupId = activatedGroup.groupId,
@@ -1341,14 +1466,38 @@ class MockCashBalancerApi : CashBalancerApi {
                 currency = activatedGroup.currency,
                 createdAt = "Just now",
                 sortOrder = nextOrder(),
-            )
+            ),
         )
-        return Result.success(hydrateGroup(activatedGroup, uid))
+        groupActivities.add(
+            0,
+            ActivityRecord(
+                activityId = nextUuid(),
+                groupId = activatedGroup.groupId,
+                actorId = uid,
+                action = "participantReplaced",
+                summary = "${me.firstName} replaced placeholder member",
+                currency = activatedGroup.currency,
+                createdAt = "Just now",
+                sortOrder = nextOrder(),
+            ),
+        )
+        return Result.success(hydrateGroup(rawGroupsById.getValue(activatedGroup.groupId), uid))
     }
 
     override fun rejectInvitation(invitationId: String): Result<Unit> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
+        val removed = pendingInboxInvites[uid]?.firstOrNull { it.invitation.invitationId == invitationId }
         pendingInboxInvites[uid]?.removeAll { it.invitation.invitationId == invitationId }
+        if (removed != null) {
+            invitationsByGroup[removed.invitation.groupId]?.removeAll { it.invitationId == invitationId }
+            recordActivity(
+                groupId = removed.invitation.groupId,
+                actorId = uid,
+                action = "invitationRejected",
+                summary = "${actorName(uid)} declined an invitation",
+                currency = removed.hiddenGroup.currency,
+            )
+        }
         return Result.success(Unit)
     }
 
@@ -1378,12 +1527,66 @@ class MockCashBalancerApi : CashBalancerApi {
 
     // --- Transactions APIs ---
 
+    private fun validateExpensePayload(
+        groupCurrency: String,
+        totalMinor: Long,
+        originalCurrency: String?,
+        originalTotalMinor: Long?,
+        participantIds: List<String>,
+        itemizationMode: ItemizationMode,
+        split: Split?,
+        items: List<ExpenseItem>,
+        adjustments: Adjustments,
+    ): ApiError? {
+        if (itemizationMode == ItemizationMode.NONE && !adjustments.isEmpty) {
+            return ApiError(400, "INVALID_REQUEST", "Tax, tip, and discounts require an itemized expense.")
+        }
+        if (itemizationMode != ItemizationMode.NONE && items.isEmpty()) {
+            return ApiError(422, "VALIDATION_ERROR", "Add at least one line item.")
+        }
+
+        val participantSet = participantIds.toSet()
+        if (itemizationMode != ItemizationMode.ALLOCATED) {
+            when (split) {
+                is Split.Ratios -> if (!split.ratios.keys.all { it in participantSet }) {
+                    return ApiError(422, "VALIDATION_ERROR", "Split ratios must belong to expense participants.")
+                }
+                is Split.Amounts -> {
+                    if (!split.amountsMinor.keys.all { it in participantSet }) {
+                        return ApiError(422, "VALIDATION_ERROR", "Individual amounts must belong to expense participants.")
+                    }
+                    if (split.amountsMinor.values.sum() != totalMinor) {
+                        return ApiError(422, "VALIDATION_ERROR", "Individual amounts must add up to the total.")
+                    }
+                }
+                null -> Unit
+            }
+        }
+
+        if (itemizationMode == ItemizationMode.ALLOCATED) {
+            val itemsSum = items.sumOf { it.amountMinor }
+            if (itemsSum <= 0L && !adjustments.isEmpty) {
+                return ApiError(422, "VALIDATION_ERROR", "Item subtotal must be positive when applying tax, tip, or discounts.")
+            }
+            if (items.any { item -> !item.ratios.keys.all { it in participantSet } }) {
+                return ApiError(422, "VALIDATION_ERROR", "Item assignees must belong to expense participants.")
+            }
+            val cleanOrigCurr = originalCurrency?.takeIf { !it.equals(groupCurrency, ignoreCase = true) }
+            val expectedTotal = if (cleanOrigCurr != null && originalTotalMinor != null) originalTotalMinor else totalMinor
+            if (itemsSum + adjustments.netAdjustmentMinor != expectedTotal) {
+                return ApiError(422, "VALIDATION_ERROR", "Line items and adjustments must add up to the total.")
+            }
+        }
+        return null
+    }
+
     override fun listTransactions(
         groupId: String,
         resolved: Boolean?,
         reviewedByMe: Boolean?,
     ): List<Transaction> {
         val uid = currentUserId ?: return emptyList()
+        if (requireActiveGroupMember(groupId, uid).isFailure) return emptyList()
         val all = transactionsByGroup[groupId].orEmpty()
             .sortedByDescending { it.sortOrder }
 
@@ -1398,8 +1601,11 @@ class MockCashBalancerApi : CashBalancerApi {
         }
     }
 
-    override fun getTransaction(groupId: String, transactionId: String): Transaction? =
-        transactionsByGroup[groupId]?.firstOrNull { it.transactionId == transactionId }
+    override fun getTransaction(groupId: String, transactionId: String): Transaction? {
+        val uid = currentUserId ?: return null
+        if (requireActiveGroupMember(groupId, uid).isFailure) return null
+        return transactionsByGroup[groupId]?.firstOrNull { it.transactionId == transactionId }
+    }
 
     override fun createExpense(
         groupId: String,
@@ -1415,10 +1621,14 @@ class MockCashBalancerApi : CashBalancerApi {
         items: List<ExpenseItem>,
         adjustments: Adjustments,
         hasReceiptImage: Boolean,
+        transactionId: String,
     ): Result<Transaction.Expense> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
 
+        if (transactionsByGroup[groupId].orEmpty().any { it.transactionId == transactionId }) {
+            return Result.failure(ApiError(409, "CONFLICT", "A transaction with this ID already exists."))
+        }
         if (title.trim().isEmpty()) {
             return Result.failure(ApiError(422, "VALIDATION_ERROR", "Enter a title for this expense."))
         }
@@ -1435,37 +1645,43 @@ class MockCashBalancerApi : CashBalancerApi {
         if (!participantIds.all { it in activeIds }) {
             return Result.failure(ApiError(409, "CONFLICT", "All participants must be active group members."))
         }
-        if (split is Split.Amounts && split.amountsMinor.values.sum() != totalMinor) {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Individual amounts must add up to the total."))
-        }
+        validateExpensePayload(
+            groupCurrency = sg.currency,
+            totalMinor = totalMinor,
+            originalCurrency = originalCurrency,
+            originalTotalMinor = originalTotalMinor,
+            participantIds = participantIds,
+            itemizationMode = itemizationMode,
+            split = split,
+            items = items,
+            adjustments = adjustments,
+        )?.let { return Result.failure(it) }
 
         val slot = sg.tieRotationCounter
         val isResolved = itemizationMode != ItemizationMode.ALLOCATED || items.all { it.isAssigned }
-        val initialReviewed = if (itemizationMode == ItemizationMode.ALLOCATED && uid in participantIds) {
-            setOf(uid)
-        } else {
-            emptySet()
-        }
+        // Per OpenAPI: newly created allocated expenses start unreviewed; clients call PUT .../my-review explicitly.
+        val initialReviewed = emptySet<String>()
         val shares = AllocationEngine.calculateExpenseShares(
             totalMinor = totalMinor,
             participantIds = participantIds,
             itemizationMode = itemizationMode,
-            split = split,
+            split = if (itemizationMode == ItemizationMode.ALLOCATED) null else split,
             items = items,
             adjustments = adjustments,
             reviewedBy = initialReviewed,
             rotationSlot = slot,
         )
 
+        val cleanOrigCurr = originalCurrency?.takeIf { !it.equals(sg.currency, ignoreCase = true) }
         val expense = Transaction.Expense(
-            transactionId = nextUuid(),
+            transactionId = transactionId,
             groupId = groupId,
             totalMinor = totalMinor,
             occurredAt = occurredAt,
             etag = "v1",
             sortOrder = nextOrder(),
-            originalCurrency = originalCurrency?.takeIf { it != sg.currency },
-            originalTotalMinor = if (originalCurrency != null && originalCurrency != sg.currency) originalTotalMinor else null,
+            originalCurrency = cleanOrigCurr,
+            originalTotalMinor = if (cleanOrigCurr != null) originalTotalMinor else null,
             title = title.trim(),
             payers = payers,
             participantIds = participantIds.distinct(),
@@ -1509,9 +1725,13 @@ class MockCashBalancerApi : CashBalancerApi {
         occurredAt: String,
         originalCurrency: String?,
         originalTotalMinor: Long?,
+        transactionId: String,
     ): Result<Transaction.Settlement> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
+        if (transactionsByGroup[groupId].orEmpty().any { it.transactionId == transactionId }) {
+            return Result.failure(ApiError(409, "CONFLICT", "A transaction with this ID already exists."))
+        }
         if (fromParticipantId == toParticipantId) {
             return Result.failure(ApiError(422, "VALIDATION_ERROR", "Payer and recipient must be different people."))
         }
@@ -1523,15 +1743,16 @@ class MockCashBalancerApi : CashBalancerApi {
             return Result.failure(ApiError(409, "CONFLICT", "Both members must be active in this group."))
         }
 
+        val cleanOrigCurr = originalCurrency?.takeIf { !it.equals(sg.currency, ignoreCase = true) }
         val settlement = Transaction.Settlement(
-            transactionId = nextUuid(),
+            transactionId = transactionId,
             groupId = groupId,
             totalMinor = totalMinor,
             occurredAt = occurredAt,
             etag = "v1",
             sortOrder = nextOrder(),
-            originalCurrency = originalCurrency?.takeIf { it != sg.currency },
-            originalTotalMinor = if (originalCurrency != null && originalCurrency != sg.currency) originalTotalMinor else null,
+            originalCurrency = cleanOrigCurr,
+            originalTotalMinor = if (cleanOrigCurr != null) originalTotalMinor else null,
             fromParticipantId = fromParticipantId,
             toParticipantId = toParticipantId,
             paymentMethod = paymentMethod.trim().ifEmpty { "Cash" },
@@ -1577,7 +1798,7 @@ class MockCashBalancerApi : CashBalancerApi {
         hasReceiptImage: Boolean,
     ): Result<Transaction.Expense> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val list = transactionsByGroup[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
         val idx = list.indexOfFirst { it.transactionId == transactionId }
         if (idx < 0) return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
@@ -1590,20 +1811,38 @@ class MockCashBalancerApi : CashBalancerApi {
         if (existing.etag != ifMatchEtag) {
             return Result.failure(ApiError(412, "STALE_VERSION", "This receipt was updated by someone else. Please review the latest version."))
         }
-        if (split is Split.Amounts && split.amountsMinor.values.sum() != totalMinor) {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Individual amounts must add up to the total."))
+        if (totalMinor <= 0L) {
+            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Amount must be greater than zero."))
         }
+        if (participantIds.isEmpty()) {
+            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Select at least one participant."))
+        }
+        if (payers.values.sum() != totalMinor) {
+            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Payer amounts must match the total."))
+        }
+        validateExpensePayload(
+            groupCurrency = sg.currency,
+            totalMinor = totalMinor,
+            originalCurrency = originalCurrency,
+            originalTotalMinor = originalTotalMinor,
+            participantIds = participantIds,
+            itemizationMode = itemizationMode,
+            split = split,
+            items = items,
+            adjustments = adjustments,
+        )?.let { return Result.failure(it) }
 
         // OpenAPI review reset rule:
         // Reset reviews after changes to amounts, currencies, payers, participants, adjustments,
-        // or item content including item names, additions and removals.
+        // or item content including item names, additions and removals (order-insensitive map match).
         // Preserve reviews for assignment/ratio changes, transaction title edits, and image changes.
-        val existingItemsSignature = existing.items.map { Triple(it.itemId, it.title, it.amountMinor) }
-        val nextItemsSignature = items.map { Triple(it.itemId, it.title, it.amountMinor) }
+        val existingItemsSignature = existing.items.associate { it.itemId to (it.title to it.amountMinor) }
+        val nextItemsSignature = items.associate { it.itemId to (it.title to it.amountMinor) }
+        val cleanOrigCurr = originalCurrency?.takeIf { !it.equals(sg.currency, ignoreCase = true) }
         val mustResetReviews =
             existing.totalMinor != totalMinor ||
-                existing.originalCurrency != originalCurrency?.takeIf { it != sg.currency } ||
-                existing.originalTotalMinor != (if (originalCurrency != null && originalCurrency != sg.currency) originalTotalMinor else null) ||
+                existing.originalCurrency != cleanOrigCurr ||
+                existing.originalTotalMinor != (if (cleanOrigCurr != null) originalTotalMinor else null) ||
                 existing.payers != payers ||
                 existing.participantIds.toSet() != participantIds.toSet() ||
                 existing.itemizationMode != itemizationMode ||
@@ -1632,8 +1871,8 @@ class MockCashBalancerApi : CashBalancerApi {
         val updated = existing.copy(
             totalMinor = totalMinor,
             updatedAt = "Just now",
-            originalCurrency = originalCurrency?.takeIf { it != sg.currency },
-            originalTotalMinor = if (originalCurrency != null && originalCurrency != sg.currency) originalTotalMinor else null,
+            originalCurrency = cleanOrigCurr,
+            originalTotalMinor = if (cleanOrigCurr != null) originalTotalMinor else null,
             etag = "v$nextVersionNum",
             title = title.trim().ifEmpty { existing.title },
             payers = payers,
@@ -1680,7 +1919,7 @@ class MockCashBalancerApi : CashBalancerApi {
         originalTotalMinor: Long?,
     ): Result<Transaction.Settlement> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
         val list = transactionsByGroup[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
         val idx = list.indexOfFirst { it.transactionId == transactionId }
         if (idx < 0) return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
@@ -1705,7 +1944,7 @@ class MockCashBalancerApi : CashBalancerApi {
         }
 
         val nextVersionNum = (existing.etag.removePrefix("v").toIntOrNull() ?: 1) + 1
-        val cleanOrigCurr = originalCurrency?.takeIf { it != sg.currency }
+        val cleanOrigCurr = originalCurrency?.takeIf { !it.equals(sg.currency, ignoreCase = true) }
         val updated = existing.copy(
             totalMinor = totalMinor,
             occurredAt = occurredAt?.takeIf { it.isNotBlank() } ?: existing.occurredAt,
@@ -1750,7 +1989,10 @@ class MockCashBalancerApi : CashBalancerApi {
         reviewerId: String?,
     ): Result<Transaction.Expense> {
         val uid = reviewerId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
+        if (ifMatchEtag.isBlank()) {
+            return Result.failure(ApiError(428, "PRECONDITION_REQUIRED", "Missing version header."))
+        }
         val list = transactionsByGroup[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
         val idx = list.indexOfFirst { it.transactionId == transactionId }
         if (idx < 0) return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
@@ -1812,7 +2054,10 @@ class MockCashBalancerApi : CashBalancerApi {
         ifMatchEtag: String,
     ): Result<Unit> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
-        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
+        if (ifMatchEtag.isBlank()) {
+            return Result.failure(ApiError(428, "PRECONDITION_REQUIRED", "Missing version header."))
+        }
         val list = transactionsByGroup[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
         val target = list.firstOrNull { it.transactionId == transactionId }
             ?: return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
@@ -1842,8 +2087,11 @@ class MockCashBalancerApi : CashBalancerApi {
 
     // --- Activity & Exchange Rates ---
 
-    override fun listGroupActivity(groupId: String): List<ActivityRecord> =
-        activitiesByGroup[groupId].orEmpty().sortedByDescending { it.sortOrder }
+    override fun listGroupActivity(groupId: String): List<ActivityRecord> {
+        val uid = currentUserId ?: return emptyList()
+        if (requireActiveGroupMember(groupId, uid).isFailure) return emptyList()
+        return activitiesByGroup[groupId].orEmpty().sortedByDescending { it.sortOrder }
+    }
 
     override fun listAllVisibleTransactions(): List<Pair<Group, Transaction>> {
         val activeGroups = listGroups(archived = false)

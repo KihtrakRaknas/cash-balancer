@@ -137,12 +137,6 @@ fun TransactionDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             if (isReceipt) {
-                                val (statusText, statusTone) = when {
-                                    isAllocated && !tx.resolved -> "Unresolved" to PillTone.AMBER
-                                    needsMyReview -> "Needs review" to PillTone.AMBER
-                                    else -> "Resolved" to PillTone.GREEN
-                                }
-                                StatusPill(text = statusText, tone = statusTone)
                                 CircleIconButton(
                                     icon = Icons.Rounded.IosShare,
                                     contentDescription = "Share link",
@@ -237,55 +231,6 @@ fun TransactionDetailScreen(
                         }
                     }
 
-                    // Action-oriented next-step callout banner for Allocated receipts
-                    if (isAllocated && (needsMyReview || unclaimedItems.isNotEmpty() || waitingNames.isNotEmpty())) {
-                        val isAmber = needsMyReview
-                        val calloutText = when {
-                            needsMyReview -> buildAnnotatedString {
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Your turn: ") }
-                                append("Tap ")
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Claim") }
-                                append(" on items you had\u2014or ")
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Assign") }
-                                append(" to split items for others\u2014then tap ")
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Mark Reviewed") }
-                                append(".")
-                            }
-                            unclaimedItems.isNotEmpty() -> {
-                                val itemName = unclaimedItems.first().title
-                                val othersText = waitingNames.joinToString(" & ").ifEmpty { "everyone" }
-                                buildAnnotatedString {
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                        append("Nothing left for you to review. ")
-                                    }
-                                    append("Remind $othersText to claim ")
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(itemName) }
-                                    append(", or tap ")
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Assign") }
-                                    append(" to split it for them now.")
-                                }
-                            }
-                            else -> buildAnnotatedString {
-                                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("All items claimed. ") }
-                                append("Waiting on ${waitingNames.joinToString(" & ")} to confirm their review.")
-                            }
-                        }
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isAmber) CBColors.AmberBg else CBColors.MintBanner,
-                            border = BorderStroke(1.dp, if (isAmber) CBColors.AmberBorder else CBColors.MintBorder),
-                        ) {
-                            Text(
-                                text = calloutText,
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.5.sp,
-                                color = if (isAmber) Color(0xFF7C4D05) else Color(0xFF1D4F35),
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-                            )
-                        }
-                    }
-
                     // Main Breakdown Card
                     SerratedReceiptCard(contentPadding = 16.dp) {
                         if (!isReceipt) {
@@ -365,76 +310,52 @@ fun TransactionDetailScreen(
                                                     state.assignItemContext = Triple(group.groupId, tx.transactionId, item.itemId)
                                                 }
                                             } else Modifier
-                                        ),
+                                        )
+                                        .padding(vertical = 2.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                                        Text(
-                                            text = item.title,
-                                            fontSize = 14.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = CBColors.Ink,
-                                        )
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Text(
+                                                text = item.title,
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = CBColors.Ink,
+                                            )
+                                            if (canClaimOrAssign) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Edit,
+                                                    contentDescription = "Assign ${item.title}",
+                                                    tint = CBColors.TextDisabled,
+                                                    modifier = Modifier.size(12.dp),
+                                                )
+                                            }
+                                        }
                                         if (isAllocated) {
                                             val subLabel = when {
-                                                claimNames.size > 1 -> {
-                                                    val each = item.amountMinor / claimNames.size
-                                                    val eachFmt = AllocationEngine.formatMinor(each, billCurrency)
-                                                    "Split by ${claimNames.joinToString(", ")} ($eachFmt ea.)"
-                                                }
-                                                claimNames.size == 1 -> "Claimed by ${claimNames.first()}"
-                                                effectivePool.isNotEmpty() -> {
-                                                    val each = item.amountMinor / effectivePool.size
-                                                    val eachFmt = AllocationEngine.formatMinor(each, billCurrency)
-                                                    "Unclaimed \u00b7 split on ${poolNames.joinToString(" & ")} ($eachFmt ea.)"
-                                                }
+                                                claimNames.size > 1 -> claimNames.joinToString(", ")
+                                                claimNames.size == 1 -> claimNames.first()
+                                                effectivePool.isNotEmpty() -> "Unclaimed \u00b7 ${poolNames.joinToString(", ")}"
                                                 else -> "Unclaimed"
                                             }
                                             Text(
                                                 text = subLabel,
                                                 fontSize = 11.5.sp,
                                                 lineHeight = 15.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = if (claimNames.isNotEmpty()) CBColors.Action else CBColors.AmberText,
+                                                fontWeight = if (claimNames.isEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (claimNames.isNotEmpty()) CBColors.TextSubtle else CBColors.AmberText,
                                             )
                                         }
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         if (canClaimOrAssign) {
-                                            Surface(
-                                                modifier = Modifier
-                                                    .height(24.dp)
-                                                    .clip(CircleShape)
-                                                    .clickable {
-                                                        state.assignItemContext = Triple(group.groupId, tx.transactionId, item.itemId)
-                                                    },
-                                                shape = CircleShape,
-                                                color = if (!item.isAssigned) CBColors.AmberBg else CBColors.CreamInset,
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (!item.isAssigned) CBColors.AmberBorder else CBColors.CardBorder,
-                                                ),
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier.padding(horizontal = 8.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Text(
-                                                        text = "Assign",
-                                                        fontSize = 10.5.sp,
-                                                        lineHeight = 12.sp,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (!item.isAssigned) CBColors.AmberText else CBColors.TextMuted,
-                                                    )
-                                                }
-                                            }
-
                                             val pillLabel = when {
                                                 iClaimed && item.assigneeIds.size > 1 -> "Shared"
                                                 iClaimed -> "Mine"
@@ -443,17 +364,28 @@ fun TransactionDetailScreen(
                                             }
                                             Surface(
                                                 modifier = Modifier
-                                                    .height(24.dp)
+                                                    .height(25.dp)
                                                     .clip(CircleShape)
                                                     .clickable {
                                                         state.toggleClaimItemOnSavedExpense(group.groupId, tx, item.itemId, uid)
                                                     },
                                                 shape = CircleShape,
-                                                color = if (iClaimed) CBColors.Action else CBColors.MintTint,
-                                                border = BorderStroke(1.dp, if (iClaimed) CBColors.Action else CBColors.MintBorder),
+                                                color = when {
+                                                    iClaimed -> CBColors.Action
+                                                    !item.isAssigned -> CBColors.AmberBg
+                                                    else -> CBColors.MintTint
+                                                },
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    when {
+                                                        iClaimed -> CBColors.Action
+                                                        !item.isAssigned -> CBColors.AmberBorder
+                                                        else -> CBColors.MintBorder
+                                                    },
+                                                ),
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                                    modifier = Modifier.padding(horizontal = 10.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                                                 ) {
@@ -464,7 +396,11 @@ fun TransactionDetailScreen(
                                                         maxLines = 1,
                                                         softWrap = false,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (iClaimed) CBColors.OnAction else CBColors.Action,
+                                                        color = when {
+                                                            iClaimed -> CBColors.OnAction
+                                                            !item.isAssigned -> CBColors.AmberText
+                                                            else -> CBColors.Action
+                                                        },
                                                     )
                                                     if (iClaimed) {
                                                         Icon(
@@ -531,28 +467,28 @@ fun TransactionDetailScreen(
                             DashedDivider(verticalPadding = 11.dp)
                         }
 
-                        // CURRENT SHARES / SPLIT BREAKDOWN header
+                        // SHARES header
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (isReceipt) "CURRENT SHARES" else "SPLIT BREAKDOWN",
+                                text = "SHARES",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.6.sp,
                                 color = CBColors.TextMuted,
                             )
                             val netLabel = when {
-                                myDelta > 0L -> "${AllocationEngine.formatMinor(myDelta, group.currency, showPlus = true)} OWED TO YOU"
-                                myDelta < 0L -> "YOU OWE ${AllocationEngine.formatMinor(-myDelta, group.currency)}"
-                                else -> "SETTLED"
+                                myDelta > 0L -> "${AllocationEngine.formatMinor(myDelta, group.currency, showPlus = true)} owed to you"
+                                myDelta < 0L -> "You owe ${AllocationEngine.formatMinor(-myDelta, group.currency)}"
+                                else -> "Settled"
                             }
                             Text(
                                 text = netLabel,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = when {
                                     myDelta > 0L -> CBColors.Action
                                     myDelta < 0L -> CBColors.Red
@@ -561,35 +497,34 @@ fun TransactionDetailScreen(
                             )
                         }
 
-                        Spacer(Modifier.height(9.dp))
+                        Spacer(Modifier.height(10.dp))
 
                         tx.participantIds.forEachIndexed { idx, pid ->
-                            if (idx > 0) Spacer(Modifier.height(9.dp))
+                            if (idx > 0) Spacer(Modifier.height(10.dp))
                             val person = group.participantById(pid)
                             val isMe = pid == uid
-                            val totalShare = breakdown.totalShareMinor[pid] ?: 0L
-                            val claimedPart = breakdown.claimedItemsMinor[pid] ?: 0L
+                            val totalShare = tx.shares.firstOrNull { it.participantId == pid }?.amountMinor
+                                ?: breakdown.totalShareMinor[pid]
+                                ?: 0L
                             val unclaimedPart = breakdown.unclaimedItemsMinor[pid] ?: 0L
                             val adjPart = breakdown.adjustmentsMinor[pid] ?: 0L
                             val personReviewed = pid in tx.reviewedBy
 
                             val breakdownLine = when {
-                                !isAllocated -> if (pid == tx.primaryPayerId) "Included in split \u00b7 paid bill" else "Included in split"
-                                unclaimedPart > 0L && adjPart != 0L ->
-                                    "${AllocationEngine.formatMinor(unclaimedPart, group.currency)} unclaimed + ${AllocationEngine.formatMinor(adjPart, group.currency)} tax/tip"
+                                !isAllocated -> null
                                 unclaimedPart > 0L ->
                                     "Includes ${AllocationEngine.formatMinor(unclaimedPart, group.currency)} unclaimed"
-                                adjPart != 0L ->
-                                    "${AllocationEngine.formatMinor(claimedPart, group.currency)} items + ${AllocationEngine.formatMinor(adjPart, group.currency)} tax/tip"
-                                else -> "Claimed items"
+                                adjPart > 0L ->
+                                    "Includes ${AllocationEngine.formatMinor(adjPart, group.currency)} tax/tip"
+                                adjPart < 0L ->
+                                    "Includes ${AllocationEngine.formatMinor(adjPart, group.currency)} discount"
+                                else -> null
                             }
 
                             val rightTagText = when {
-                                pid == tx.primaryPayerId && isMe -> "your share"
-                                pid == tx.primaryPayerId -> "paid bill"
-                                payerIsMe && totalShare > 0L -> "owes you"
-                                isMe && totalShare > 0L -> "you owe"
-                                totalShare > 0L -> "owes $payerLabel"
+                                pid == tx.primaryPayerId && !isMe -> "paid"
+                                payerIsMe && !isMe && totalShare > 0L -> "owes you"
+                                !isMe && totalShare > 0L -> "owes $payerLabel"
                                 else -> ""
                             }
 
@@ -668,11 +603,13 @@ fun TransactionDetailScreen(
                                                 }
                                             }
                                         }
-                                        Text(
-                                            text = breakdownLine,
-                                            fontSize = 11.5.sp,
-                                            color = if (unclaimedPart > 0L) CBColors.AmberText else CBColors.TextSubtle,
-                                        )
+                                        if (breakdownLine != null) {
+                                            Text(
+                                                text = breakdownLine,
+                                                fontSize = 11.5.sp,
+                                                color = if (unclaimedPart > 0L) CBColors.AmberText else CBColors.TextSubtle,
+                                            )
+                                        }
                                     }
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
@@ -716,33 +653,27 @@ fun TransactionDetailScreen(
                         ) {
                             if (needsMyReview) {
                                 SecondaryOutlineButton(
-                                    text = if (tx.items.isNotEmpty()) "Edit Items" else "Edit Split",
+                                    text = "Edit",
                                     onClick = { state.openExpenseInReceiptEditor(group.groupId, tx) },
-                                    modifier = Modifier.weight(0.95f),
+                                    modifier = Modifier.weight(0.75f),
                                 )
                                 PrimaryButton(
                                     text = "Mark Reviewed",
                                     icon = Icons.Rounded.Check,
                                     onClick = { state.markExpenseReviewedByMe(group.groupId, tx) },
-                                    modifier = Modifier.weight(1.25f),
+                                    modifier = Modifier.weight(1.45f),
                                 )
                             } else {
                                 SecondaryOutlineButton(
-                                    text = if (tx.items.isNotEmpty()) "Edit Items" else "Edit Split",
+                                    text = "Edit",
                                     onClick = { state.openExpenseInReceiptEditor(group.groupId, tx) },
-                                    modifier = Modifier.weight(0.95f),
+                                    modifier = Modifier.weight(0.75f),
                                 )
                                 PrimaryButton(
-                                    text = if (isAllocated && (unclaimedItems.isNotEmpty() || waitingNames.isNotEmpty())) {
-                                        "Remind & Share"
-                                    } else {
-                                        "Share Link"
-                                    },
-                                    icon = if (isAllocated && (unclaimedItems.isNotEmpty() || waitingNames.isNotEmpty())) {
-                                        Icons.Rounded.IosShare
-                                    } else null,
+                                    text = "Share Link",
+                                    icon = Icons.Rounded.IosShare,
                                     onClick = { state.showShareSheetContext = group.groupId to tx.transactionId },
-                                    modifier = Modifier.weight(1.25f),
+                                    modifier = Modifier.weight(1.45f),
                                 )
                             }
                         }

@@ -136,12 +136,6 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                             )
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Tap any row to edit before continuing.",
-                        fontSize = 13.sp,
-                        color = CBColors.TextMuted,
-                    )
                 }
 
                 CurrencyPicker(

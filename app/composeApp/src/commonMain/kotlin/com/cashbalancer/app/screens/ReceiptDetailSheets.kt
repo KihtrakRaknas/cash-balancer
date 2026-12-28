@@ -250,9 +250,11 @@ fun ShareReceiptSheet(state: AppStateHolder) {
                         Text(
                             text = shareUrl.removePrefix("https://"),
                             fontFamily = ReceiptMonoFamily,
-                            fontSize = 12.5.sp,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = CBColors.Action,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                         )
                     }

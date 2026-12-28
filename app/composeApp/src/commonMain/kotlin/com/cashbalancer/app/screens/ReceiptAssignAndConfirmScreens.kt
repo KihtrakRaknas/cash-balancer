@@ -221,17 +221,6 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                         color = CBColors.Ink,
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = when {
-                        draft.splitTab == SplitTab.BY_ITEM -> "Tap names per item, or switch to Full Bill."
-                        draft.fullBillMode == FullBillMode.EVEN -> "Split evenly, by ratio, or by amount."
-                        draft.fullBillMode == FullBillMode.RATIO -> "Assign whole-number shares."
-                        else -> "Enter exact amounts for each person."
-                    },
-                    fontSize = 13.5.sp,
-                    color = CBColors.TextMuted,
-                )
             }
 
             if (isEditingSaved && boundGroup != null) {
@@ -343,8 +332,6 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                         )
                     }
                 }
-
-                InfoBanner("Tap multiple names (or Everyone) to split an item equally, or leave items unclaimed for friends to claim later.")
             } else {
                 // Full Bill (Even / Ratio / Amount) reusing shared FullBillModeSelector & FullBillParticipantSharesList
                 SerratedReceiptCard(contentPadding = 16.dp) {
@@ -409,8 +396,6 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                         onUpdateCustomAmount = { pid, minor -> state.updateDraftCustomAmount(pid, minor) },
                     )
                 }
-
-                InfoBanner("Full Bill splits the receipt total right away while keeping the scanned items visible for reference.")
             }
         }
 
@@ -692,13 +677,6 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                         )
                     }
                 }
-            }
-
-            if (!expense.resolved) {
-                InfoBanner(
-                    text = "Share the receipt link so friends can claim their items and review their total.",
-                    center = true,
-                )
             }
         }
 

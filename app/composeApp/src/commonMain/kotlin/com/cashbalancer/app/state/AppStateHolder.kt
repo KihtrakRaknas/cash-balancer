@@ -264,32 +264,64 @@ class AppStateHolder(
         )
     }
 
-    private fun occurredAtRank(raw: String): Int {
+    private fun occurredAtRank(raw: String): Long {
         val clean = raw.trim()
-        if (clean.equals("Just now", ignoreCase = true)) return 100_000
-        if (clean.equals("Today", ignoreCase = true)) return 90_000
-        if (clean.equals("Yesterday", ignoreCase = true)) return 80_000
+        if (clean.equals("Just now", ignoreCase = true)) return 9999_99_99_99_99L
+        if (clean.equals("Today", ignoreCase = true)) return 9999_99_99_99_98L
+        if (clean.equals("Yesterday", ignoreCase = true)) return 9999_99_99_99_97L
+
+        // ISO-8601 RFC 3339 timestamp or date: YYYY-MM-DD[THH:MM...]
+        val isoDateTime = Regex("^(\\d{4})-(\\d{2})-(\\d{2})(?:[T ](\\d{2}):(\\d{2}))?.*$").matchEntire(clean)
+        if (isoDateTime != null) {
+            val year = isoDateTime.groupValues[1].toLong()
+            val month = isoDateTime.groupValues[2].toLong()
+            val day = isoDateTime.groupValues[3].toLong()
+            val hour = isoDateTime.groupValues[4].toLongOrNull() ?: 0L
+            val minute = isoDateTime.groupValues[5].toLongOrNull() ?: 0L
+            return year * 100_000_000L + month * 1_000_000L + day * 10_000L + hour * 100L + minute
+        }
+
         val parts = clean.split(" ")
         if (parts.size == 2) {
             val month = when (parts[0].take(3).lowercase()) {
-                "jan" -> 1
-                "feb" -> 2
-                "mar" -> 3
-                "apr" -> 4
-                "may" -> 5
-                "jun" -> 6
-                "jul" -> 7
-                "aug" -> 8
-                "sep" -> 9
-                "oct" -> 10
-                "nov" -> 11
-                "dec" -> 12
-                else -> 0
+                "jan" -> 1L
+                "feb" -> 2L
+                "mar" -> 3L
+                "apr" -> 4L
+                "may" -> 5L
+                "jun" -> 6L
+                "jul" -> 7L
+                "aug" -> 8L
+                "sep" -> 9L
+                "oct" -> 10L
+                "nov" -> 11L
+                "dec" -> 12L
+                else -> 0L
             }
-            val day = parts[1].filter { it.isDigit() }.toIntOrNull() ?: 0
-            if (month > 0 && day > 0) return month * 100 + day
+            val day = parts[1].filter { it.isDigit() }.toLongOrNull() ?: 0L
+            if (month > 0L && day > 0L) {
+                return 2026L * 100_000_000L + month * 1_000_000L + day * 10_000L
+            }
         }
-        return 0
+        return 0L
+    }
+
+    private fun handlePossibleStaleVersion(
+        groupId: String,
+        transactionId: String,
+        err: Throwable,
+        updateDraftEtag: Boolean = false,
+    ) {
+        if ((err as? com.cashbalancer.app.model.ApiError)?.status == 412) {
+            val latest = api.getTransaction(groupId, transactionId)
+            if (updateDraftEtag && latest != null) {
+                val d = receiptDraft
+                if (d != null && d.existingTransactionId == transactionId) {
+                    receiptDraft = d.copy(existingEtag = latest.etag)
+                }
+            }
+            bump()
+        }
     }
 
     // --- Navigation ---
@@ -784,6 +816,7 @@ class AppStateHolder(
             bump()
             showToast("Updated ${it.title}")
         }.onFailure {
+            handlePossibleStaleVersion(groupId, existing.transactionId, it)
             showAlert("Could not update expense", it.message ?: "Validation error")
         }
     }
@@ -811,10 +844,15 @@ class AppStateHolder(
             items = items,
             adjustments = adjustments,
             hasReceiptImage = false,
-        ).onSuccess {
+            transactionId = generateClientUuid(),
+        ).onSuccess { created ->
+            val uid = currentUserId
+            if (uid.isNotBlank() && uid in participantIds) {
+                api.markReviewed(groupId, created.transactionId, created.etag)
+            }
             dismissAddExpenseSheet()
             bump()
-            showToast("Added ${it.title}")
+            showToast("Added ${created.title}")
         }.onFailure {
             showAlert("Could not save itemized expense", it.message ?: "Validation error")
         }
@@ -872,6 +910,7 @@ class AppStateHolder(
             bump()
             showToast("Payment updated")
         }.onFailure {
+            handlePossibleStaleVersion(groupId, existing.transactionId, it)
             showAlert("Could not update payment", it.message ?: "Validation error")
         }
     }
@@ -1177,8 +1216,13 @@ class AppStateHolder(
         if (newOrigCurrency == null || newOrigCurrency == d.currency) {
             receiptDraft = d.copy(originalCurrency = null, exchangeRate = 1.0)
         } else {
-            val rate = api.getExchangeRate(newOrigCurrency, d.currency).getOrNull()?.rate ?: 1.0
-            receiptDraft = d.copy(originalCurrency = newOrigCurrency, exchangeRate = rate)
+            api.getExchangeRate(newOrigCurrency, d.currency)
+                .onSuccess { ex ->
+                    receiptDraft = d.copy(originalCurrency = newOrigCurrency, exchangeRate = ex.rate)
+                }
+                .onFailure {
+                    showAlert("Exchange rate unavailable", it.message ?: "Could not fetch exchange rate.")
+                }
         }
     }
 
@@ -1199,6 +1243,9 @@ class AppStateHolder(
                 }
             }
             .onFailure {
+                if (d.existingTransactionId != null) {
+                    handlePossibleStaleVersion(d.groupId, d.existingTransactionId, it, updateDraftEtag = true)
+                }
                 showAlert("Could not save receipt", it.message ?: "Check fields and try again.")
             }
     }
@@ -1348,7 +1395,16 @@ class AppStateHolder(
                 items = remappedItems,
                 adjustments = adjustments,
                 hasReceiptImage = draft.hasReceiptImage,
-            )
+                transactionId = generateClientUuid(),
+            ).map { created ->
+                // Per OpenAPI, createExpense leaves reviewedBy empty; explicitly mark the creator reviewed.
+                if (mode == ItemizationMode.ALLOCATED && uid in resolvedParticipantIds) {
+                    api.markReviewed(targetGroup.groupId, created.transactionId, created.etag)
+                        .getOrDefault(created)
+                } else {
+                    created
+                }
+            }
         }
 
         return savedExpenseResult.map { exp ->
@@ -1386,6 +1442,7 @@ class AppStateHolder(
         ).onSuccess {
             bump()
         }.onFailure {
+            handlePossibleStaleVersion(groupId, expense.transactionId, it)
             showAlert("Could not update claim", it.message ?: "Error")
         }
     }
@@ -1421,6 +1478,7 @@ class AppStateHolder(
             bump()
             showToast(if (assigneeIds.isEmpty()) "Marked unclaimed" else "Item assigned")
         }.onFailure {
+            handlePossibleStaleVersion(groupId, expense.transactionId, it)
             showAlert("Could not assign item", it.message ?: "Error")
         }
     }
@@ -1432,6 +1490,7 @@ class AppStateHolder(
                 showToast("Marked as reviewed")
             }
             .onFailure {
+                handlePossibleStaleVersion(groupId, expense.transactionId, it)
                 showAlert("Could not mark reviewed", it.message ?: "Error")
             }
     }
@@ -1444,6 +1503,7 @@ class AppStateHolder(
                 popBack()
             }
             .onFailure {
+                handlePossibleStaleVersion(groupId, tx.transactionId, it)
                 showAlert("Cannot delete", it.message ?: "Conflict with former member obligations.")
             }
     }

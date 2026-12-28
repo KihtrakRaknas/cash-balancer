@@ -139,6 +139,7 @@ interface CashBalancerApi {
         items: List<ExpenseItem> = emptyList(),
         adjustments: Adjustments = Adjustments(),
         hasReceiptImage: Boolean = false,
+        transactionId: String = generateClientUuid(),
     ): Result<Transaction.Expense>
 
     fun createSettlement(
@@ -150,6 +151,7 @@ interface CashBalancerApi {
         occurredAt: String = "Today",
         originalCurrency: String? = null,
         originalTotalMinor: Long? = null,
+        transactionId: String = generateClientUuid(),
     ): Result<Transaction.Settlement>
 
     fun updateExpense(

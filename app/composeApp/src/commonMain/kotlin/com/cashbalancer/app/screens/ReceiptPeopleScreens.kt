@@ -278,8 +278,6 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
                     }
                 }
             }
-
-            InfoBanner("We\u2019ll save these folks as a group so it\u2019s easy to split again later.")
         }
 
         val pendingTypedName = search.trim().takeIf { raw ->
