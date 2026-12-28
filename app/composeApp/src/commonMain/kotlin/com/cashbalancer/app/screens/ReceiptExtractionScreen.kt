@@ -136,6 +136,12 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                             )
                         }
                     }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Double-check items and totals.",
+                        fontSize = 13.sp,
+                        color = CBColors.TextMuted,
+                    )
                 }
 
                 CurrencyPicker(
