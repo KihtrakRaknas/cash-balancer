@@ -5,6 +5,7 @@ import com.kihtrak.cashbalancer.generated.model.Error;
 import com.kihtrak.cashbalancer.generated.model.Profile;
 import com.kihtrak.cashbalancer.generated.model.UserRegistration;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.RegistrationService;
@@ -50,7 +51,7 @@ class RegistrationController implements RegistrationApi {
 		return ResponseEntity.status(409).body(new Error("CONFLICT", "Account or username already registered"));
 	}
 
-	@ExceptionHandler(WriteFailureException.class)
+	@ExceptionHandler({ReadFailureException.class, WriteFailureException.class})
 	ResponseEntity<Error> registrationFailed() {
 		return ResponseEntity.internalServerError().body(new Error("INTERNAL_ERROR", "Registration failed"));
 	}

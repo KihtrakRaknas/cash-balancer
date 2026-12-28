@@ -3,8 +3,6 @@ package com.kihtrak.cashbalancer.infrastructure.firebase;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.Transaction;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
-import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
-import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.shared.application.port.out.AtomicExecutor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -33,9 +31,6 @@ public final class FirestoreAtomicExecutor implements AtomicExecutor {
 		Transaction.Function<T> transactionAttempt = activeTransaction -> {
 			try {
 				return ScopedValue.where(transaction, activeTransaction).call(operation::get);
-			} catch (ReadFailureException failure) {
-				throw new WriteFailureException(
-						"Firestore transaction read failed", failure);
 			} catch (RuntimeException failure) {
 				throw new CallbackFailure(failure);
 			}

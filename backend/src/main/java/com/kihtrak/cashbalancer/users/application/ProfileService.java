@@ -61,7 +61,7 @@ public class ProfileService {
 	 * @throws RecordNotFoundException if the authenticated user has no registered account
 	 * @throws DuplicateRecordException if the username is taken
 	 * @throws WriteFailureException if the update cannot be confirmed
-	 * @throws ReadFailureException if retrieving the saved profile or generating its image URL fails
+	 * @throws ReadFailureException if checking the username, reading the profile or generating its image URL fails
 	 */
 	public ProfileDetails updateProfile(AccountPrincipal accountPrincipal, Optional<String> name, Optional<String> username) {
 		UUID userId = accountPrincipal.userId()
@@ -83,6 +83,7 @@ public class ProfileService {
 	 *
 	 * @param accountPrincipal signed-in account
 	 * @param input original JPEG stream owned by the caller
+	 * @throws ReadFailureException if reading the current image reference fails
 	 * @throws RecordNotFoundException if the account is missing
 	 * @throws ImageService.InvalidImageException if the JPEG is invalid
 	 * @throws ImageService.ImageTooLargeException if the upload exceeds the byte limit
@@ -97,10 +98,10 @@ public class ProfileService {
 		Optional<String> previous;
 		try {
 			previous = userRepository.updateProfileImage(userId, Optional.of(key));
-		} catch (RecordNotFoundException missing) {
-			// A failed write with an unknown outcome could still reference the new key.
+		} catch (RecordNotFoundException | ReadFailureException failure) {
+			// These failures precede the write. An uncertain commit could still reference the new key.
 			deleteUnusedImage(key);
-			throw missing;
+			throw failure;
 		}
 		previous.ifPresent(this::deleteUnusedImage);
 	}
@@ -109,6 +110,7 @@ public class ProfileService {
 	 * Clears the profile image if present. Storage cleanup is best effort after the update succeeds.
 	 *
 	 * @param accountPrincipal signed-in account
+	 * @throws ReadFailureException if reading the current image reference fails
 	 * @throws RecordNotFoundException if the account is missing
 	 * @throws WriteFailureException if the profile update cannot be confirmed
 	 */

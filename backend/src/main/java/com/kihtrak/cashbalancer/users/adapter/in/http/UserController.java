@@ -3,6 +3,7 @@ package com.kihtrak.cashbalancer.users.adapter.in.http;
 import com.kihtrak.cashbalancer.generated.api.UsersApi;
 import com.kihtrak.cashbalancer.generated.model.DeviceRegistration;
 import com.kihtrak.cashbalancer.generated.model.Error;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
@@ -74,7 +75,7 @@ class UserController implements UsersApi {
 				.body(new Error("UNAUTHENTICATED", "A registered account is required"));
 	}
 
-	@ExceptionHandler(WriteFailureException.class)
+	@ExceptionHandler({ReadFailureException.class, WriteFailureException.class})
 	private ResponseEntity<Error> deviceUpdateFailed() {
 		return ResponseEntity.internalServerError().body(new Error("INTERNAL_ERROR", "Device registration update failed"));
 	}

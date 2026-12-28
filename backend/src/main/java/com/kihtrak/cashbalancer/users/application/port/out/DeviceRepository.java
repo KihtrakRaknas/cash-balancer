@@ -1,5 +1,6 @@
 package com.kihtrak.cashbalancer.users.application.port.out;
 
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 
 import java.util.UUID;
@@ -31,7 +32,8 @@ public interface DeviceRepository {
 	 *
 	 * @param userId account owning the registration
 	 * @param deviceId installation to unregister
+	 * @throws ReadFailureException if checking device ownership fails
 	 * @throws WriteFailureException if the repository cannot remove the registration
 	 */
-	void unregister(UUID userId, UUID deviceId) throws WriteFailureException;
+	void unregister(UUID userId, UUID deviceId) throws ReadFailureException, WriteFailureException;
 }

@@ -55,9 +55,11 @@ public interface UserRepository {
 	 * @param identity external identity to link to this account
 	 * @param profile initial account data
 	 * @throws DuplicateRecordException if the identity, ID, username or verified phone is taken
+	 * @throws ReadFailureException if checking account identifiers fails
 	 * @throws WriteFailureException if the repository cannot commit the profile
 	 */
-	void createUser(ExternalIdentity identity, UserProfile profile) throws DuplicateRecordException, WriteFailureException;
+	void createUser(ExternalIdentity identity, UserProfile profile)
+			throws DuplicateRecordException, ReadFailureException, WriteFailureException;
 
 	/**
 	 * Updates only the account's display name.
@@ -77,10 +79,11 @@ public interface UserRepository {
 	 * @param username new username
 	 * @throws RecordNotFoundException if the account no longer exists
 	 * @throws DuplicateRecordException if another account owns the username
+	 * @throws ReadFailureException if the profile or username lookup fails
 	 * @throws WriteFailureException if the repository cannot commit the update
 	 */
 	void updateUsername(UUID userId, String username)
-			throws RecordNotFoundException, DuplicateRecordException, WriteFailureException;
+			throws RecordNotFoundException, DuplicateRecordException, ReadFailureException, WriteFailureException;
 
 	/**
 	 * Atomically replaces or clears the profile image reference.
@@ -89,16 +92,18 @@ public interface UserRepository {
 	 * @param imageKey new storage key, or empty to remove the image
 	 * @return the previous storage key, or empty if the account had no image
 	 * @throws RecordNotFoundException if the account no longer exists
+	 * @throws ReadFailureException if reading the current image reference fails
 	 * @throws WriteFailureException if the repository cannot commit the update
 	 */
 	Optional<String> updateProfileImage(UUID userId, Optional<String> imageKey)
-			throws RecordNotFoundException, WriteFailureException;
+			throws RecordNotFoundException, ReadFailureException, WriteFailureException;
 
 	/**
 	 * Removes the identity link, personal data and devices while preserving obligations under Deleted User placeholders.
 	 *
 	 * @param userId account to delete
+	 * @throws ReadFailureException if reading the account, devices or memberships fails
 	 * @throws WriteFailureException if the repository cannot commit the deletion
 	 */
-	void deleteUser(UUID userId) throws WriteFailureException;
+	void deleteUser(UUID userId) throws ReadFailureException, WriteFailureException;
 }

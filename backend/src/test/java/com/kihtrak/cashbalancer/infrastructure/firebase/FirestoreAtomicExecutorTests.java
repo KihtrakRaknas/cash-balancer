@@ -7,6 +7,7 @@ import com.google.cloud.firestore.Query;
 import com.google.cloud.firestore.QuerySnapshot;
 import com.google.cloud.firestore.Transaction;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,18 @@ class FirestoreAtomicExecutorTests extends FirestoreTestSupport {
 			});
 
 			verifyNoInteractions(document, query);
+		}
+
+		/** A failed read reaches the caller unchanged, even inside a nested operation. */
+		@Test
+		void preservesReadFailure() {
+			ReadFailureException failure = new ReadFailureException("Group lookup failed");
+
+			assertThatThrownBy(() -> firestoreAtomicExecutor.executeAtomically(() -> {
+				firestoreAtomicExecutor.executeAtomically(() -> {
+					throw failure;
+				});
+			})).isSameAs(failure);
 		}
 
 		/** Commits both repository writes together. */

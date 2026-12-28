@@ -1,5 +1,6 @@
 package com.kihtrak.cashbalancer.users.application;
 
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.application.port.out.DeviceRepository;
@@ -39,6 +40,7 @@ public class DeviceService {
 	 * @param accountPrincipal authenticated identity and account mapping
 	 * @param deviceId installation UUID
 	 * @throws RecordNotFoundException if the identity has no registered account
+	 * @throws ReadFailureException if checking device ownership fails
 	 * @throws WriteFailureException if the removal cannot be confirmed
 	 */
 	public void unregisterDevice(AccountPrincipal accountPrincipal, UUID deviceId) {

@@ -238,6 +238,19 @@ class ProfileServiceTests {
 			verify(imageStorage).deleteImage(NEW_KEY);
 		}
 
+		/** A failed lookup leaves the uploaded image unreferenced. */
+		@Test
+		void removesUnusedUploadWhenProfileReadFails() throws IOException {
+			prepareUpload();
+			ReadFailureException failure = new ReadFailureException("Profile lookup failed");
+			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenThrow(failure);
+
+			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+					.isSameAs(failure);
+
+			verify(imageStorage).deleteImage(NEW_KEY);
+		}
+
 		/** Verifies a timeout cannot cause deletion of a potentially referenced image. */
 		@Test
 		void retainsUploadWhenCommitIsUncertain() throws IOException {

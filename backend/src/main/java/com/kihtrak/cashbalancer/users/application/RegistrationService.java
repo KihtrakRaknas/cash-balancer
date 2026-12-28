@@ -1,6 +1,7 @@
 package com.kihtrak.cashbalancer.users.application;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
@@ -28,6 +29,7 @@ public class RegistrationService {
 	 * @param username requested username
 	 * @return the newly registered profile
 	 * @throws DuplicateRecordException if an identifier is already registered
+	 * @throws ReadFailureException if checking account identifiers fails
 	 * @throws WriteFailureException if the profile cannot be saved
 	 */
 	public UserProfile register(ExternalIdentity identity, Optional<String> verifiedPhone, String name, String username) {
