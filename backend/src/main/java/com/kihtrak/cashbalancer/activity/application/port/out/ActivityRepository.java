@@ -1,7 +1,9 @@
 package com.kihtrak.cashbalancer.activity.application.port.out;
 
 import com.kihtrak.cashbalancer.activity.domain.Activity;
+import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 
 import java.time.Instant;
 import java.util.List;
@@ -9,8 +11,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Provides read-only access to a group's append-only activity history.
- * The repository performing a change appends its activity entry in the same commit.
+ * Stores a group's append-only activity history. The application service coordinates
+ * each entry with the change it describes through the shared atomic executor.
  */
 public interface ActivityRepository {
 
@@ -29,6 +31,16 @@ public interface ActivityRepository {
 	 * @param next position of the last returned entry if more entries exist, otherwise empty
 	 */
 	record Page(List<Activity> entries, Optional<Position> next) {}
+
+	/**
+	 * Appends an entry without overwriting an existing activity.
+	 *
+	 * @param groupId group whose history receives the entry
+	 * @param activity event with its ID, actor and recording time
+	 * @throws DuplicateRecordException if this group already contains the activity ID
+	 * @throws WriteFailureException if the activity cannot be saved
+	 */
+	void createActivity(UUID groupId, Activity activity) throws DuplicateRecordException, WriteFailureException;
 
 	/**
 	 * Lists activity from all actors in a group, newest first.

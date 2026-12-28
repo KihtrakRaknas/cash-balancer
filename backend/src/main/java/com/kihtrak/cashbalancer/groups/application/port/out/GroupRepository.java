@@ -5,11 +5,11 @@ import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordExce
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import org.eclipse.collections.api.map.ImmutableMap;
 
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,13 +33,14 @@ public interface GroupRepository {
 	 *                           yet to review, regardless of whether the split is resolved
 	 * @param lastActivityAt time of the most recent group activity
 	 */
-	record GroupDetails(Group group, long revision, int pendingReviewCount, Instant lastActivityAt) {}
+	record GroupDetails(Group group, long revision, long pendingReviewCount, Instant lastActivityAt) {}
 
 	/**
 	 * One entry in a user's group list.
 	 *
 	 * @param groupId unique group identifier
 	 * @param name group display name
+	 * @param archived whether the requesting account has archived this group
 	 * @param currency ISO 4217 currency fixed at group creation
 	 * @param imageKey storage key for the optional group image
 	 * @param members participants keyed by ID, including placeholders
@@ -48,8 +49,8 @@ public interface GroupRepository {
 	 * @param pendingReviewCount number of allocated expenses awaiting this user's review
 	 * @param lastActivityAt time of the most recent group activity
 	 */
-	record GroupSummary(UUID groupId, String name, Currency currency, Optional<String> imageKey,
-			Map<UUID, Group.Member> members, long myBalanceMinor, int pendingReviewCount,
+	record GroupSummary(UUID groupId, String name, boolean archived, Currency currency, Optional<String> imageKey,
+			ImmutableMap<UUID, Group.Member> members, long myBalanceMinor, long pendingReviewCount,
 			Instant lastActivityAt) {}
 
 	/**
@@ -61,7 +62,7 @@ public interface GroupRepository {
 	 * @return a list of matching {@link GroupSummary} entries, or an empty list if none match
 	 * @throws ReadFailureException if the repository cannot load the group summaries
 	 */
-	List<GroupSummary> findByUser(UUID userId, boolean archived) throws ReadFailureException;
+	List<GroupSummary> listGroupsForUser(UUID userId, boolean archived) throws ReadFailureException;
 
 	/**
 	 * Loads one group for an active account member, even if they archived it.
@@ -71,7 +72,7 @@ public interface GroupRepository {
 	 * @return an optional {@link GroupDetails}, empty for missing groups or inactive membership
 	 * @throws ReadFailureException if the repository cannot load the group details
 	 */
-	Optional<GroupDetails> findById(UUID groupId, UUID userId) throws ReadFailureException;
+	Optional<GroupDetails> findGroupForUser(UUID groupId, UUID userId) throws ReadFailureException;
 
 	/**
 	 * Creates a group at its initial revision. An existing group with the
@@ -81,7 +82,7 @@ public interface GroupRepository {
 	 * @throws DuplicateRecordException if a group with this ID already exists
 	 * @throws WriteFailureException if the repository cannot commit the group
 	 */
-	void create(Group group) throws DuplicateRecordException, WriteFailureException;
+	void createGroup(Group group) throws DuplicateRecordException, WriteFailureException;
 
 	/**
 	 * Saves the replacement state and advances the revision. Rejects the write
@@ -93,7 +94,7 @@ public interface GroupRepository {
 	 *         {@code expectedRevision} or the group has since been deleted
 	 * @throws WriteFailureException if the repository cannot commit the group update
 	 */
-	void update(Group group, long expectedRevision) throws StaleRevisionException, WriteFailureException;
+	void updateGroup(Group group, long expectedRevision) throws StaleRevisionException, WriteFailureException;
 
 	/**
 	 * Deletes the group when its last account member leaves. A concurrent
@@ -105,5 +106,5 @@ public interface GroupRepository {
 	 *         {@code expectedRevision} or the group has since been deleted
 	 * @throws WriteFailureException if the repository cannot commit the group deletion
 	 */
-	void delete(UUID groupId, long expectedRevision) throws StaleRevisionException, WriteFailureException;
+	void deleteGroup(UUID groupId, long expectedRevision) throws StaleRevisionException, WriteFailureException;
 }
