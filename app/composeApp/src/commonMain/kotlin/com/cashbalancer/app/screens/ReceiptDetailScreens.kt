@@ -1,9 +1,6 @@
 package com.cashbalancer.app.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +18,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -37,26 +35,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cashbalancer.app.components.ActionChevronLink
 import com.cashbalancer.app.components.AmountSummaryRow
 import com.cashbalancer.app.components.BottomDock
-import com.cashbalancer.app.components.BottomSheetOverlay
-import com.cashbalancer.app.components.CBCurrencyField
-import com.cashbalancer.app.components.CBTextField
 import com.cashbalancer.app.components.CircleIconButton
-import com.cashbalancer.app.components.DangerOutlineButton
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.InlineReviewedLabel
 import com.cashbalancer.app.components.MintScreenContainer
@@ -66,21 +55,20 @@ import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
 import com.cashbalancer.app.components.SecondaryOutlineButton
 import com.cashbalancer.app.components.SerratedReceiptCard
-import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.ItemizationMode
-import com.cashbalancer.app.model.SupportedCurrency
+import com.cashbalancer.app.model.Screen
 import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
-import com.cashbalancer.app.theme.ReceiptMonoFamily
 
 /**
- * Redesigned Receipt & Transaction Detail screen matching:
- * - `spec/screens/receipt-detail/01 Reopened receipt detail.png` (already reviewed / waiting state)
- * - `spec/screens/receipt-detail/01b Receipt detail needs your review.png` (unreviewed participant state)
+ * Receipt, Simple Expense, and Settlement detail screen:
+ * - Itemized receipts (`ALLOCATED` / `INFORMATIONAL`): full item claiming, assigning, review status, photo & share link.
+ * - Simple expenses (`NONE`): clean payer + split breakdown and 1-tap `Edit Expense` without receipt-only clutter.
+ * - Settlements: clear payment summary with group context and 1-tap `Edit Payment`.
  */
 @Composable
 fun TransactionDetailScreen(
@@ -96,14 +84,15 @@ fun TransactionDetailScreen(
     MintScreenContainer {
         when (tx) {
             is Transaction.Expense -> {
+                val isReceipt = tx.isReceipt
                 val billCurrency = tx.originalCurrency ?: group.currency
+                val hasForeignCurrency = tx.originalCurrency != null &&
+                    tx.originalTotalMinor != null &&
+                    !tx.originalCurrency.equals(group.currency, ignoreCase = true)
                 val isAllocated = tx.itemizationMode == ItemizationMode.ALLOCATED
                 val payerIsMe = tx.primaryPayerId == uid
-                val payerLabel = if (payerIsMe) {
-                    "You"
-                } else {
-                    group.participantById(tx.primaryPayerId)?.firstName ?: "Member"
-                }
+                val payerPerson = group.participantById(tx.primaryPayerId)
+                val payerLabel = if (payerIsMe) "You" else payerPerson?.firstName ?: "Member"
                 val amParticipant = uid in tx.participantIds
                 val canClaimOrAssign = isAllocated && (amParticipant || uid in group.activeMemberIds)
                 val reviewedByMe = uid in tx.reviewedBy
@@ -136,7 +125,7 @@ fun TransactionDetailScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
-                    // Top Bar: real source back pill + status pill + delete icon (only payer/reviewed)
+                    // Top Bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -147,17 +136,21 @@ fun TransactionDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            StatusPill(
-                                text = if (isAllocated && !tx.resolved) "Unresolved" else "Resolved",
-                                tone = if (isAllocated && !tx.resolved) PillTone.AMBER else PillTone.GREEN,
-                            )
-                            CircleIconButton(
-                                icon = Icons.Rounded.IosShare,
-                                contentDescription = "Share link",
-                                onClick = { state.showShareSheetContext = group.groupId to tx.transactionId },
-                                tint = CBColors.Ink,
-                                size = 34.dp,
-                            )
+                            if (isReceipt) {
+                                val (statusText, statusTone) = when {
+                                    isAllocated && !tx.resolved -> "Unresolved" to PillTone.AMBER
+                                    needsMyReview -> "Needs review" to PillTone.AMBER
+                                    else -> "Resolved" to PillTone.GREEN
+                                }
+                                StatusPill(text = statusText, tone = statusTone)
+                                CircleIconButton(
+                                    icon = Icons.Rounded.IosShare,
+                                    contentDescription = "Share link",
+                                    onClick = { state.showShareSheetContext = group.groupId to tx.transactionId },
+                                    tint = CBColors.Ink,
+                                    size = 34.dp,
+                                )
+                            }
                             CircleIconButton(
                                 icon = Icons.Rounded.DeleteOutline,
                                 contentDescription = "Delete",
@@ -168,13 +161,25 @@ fun TransactionDetailScreen(
                         }
                     }
 
-                    // Title + action-oriented subtitle + optional Photo button
+                    // Group context breadcrumb + Title + optional Photo button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            val groupLinkLabel = if (group.name.equals(tx.title, ignoreCase = true)) {
+                                "Group: ${group.name}"
+                            } else {
+                                group.name
+                            }
+                            ActionChevronLink(
+                                text = groupLinkLabel,
+                                onClick = { state.navigateTo(Screen.GroupSummary(group.groupId)) },
+                                fontSizeSp = 12.5f,
+                                iconSize = 14.dp,
+                            )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = tx.title,
                                 fontSize = 26.sp,
@@ -182,11 +187,12 @@ fun TransactionDetailScreen(
                                 letterSpacing = (-0.5).sp,
                                 color = CBColors.Ink,
                             )
+                            val totalText = AllocationEngine.formatMinor(tx.totalMinor, group.currency)
                             val subtitle = when {
-                                needsMyReview -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 Needs your review"
-                                isAllocated && waitingNames.isNotEmpty() -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 Waiting on ${waitingNames.joinToString(" & ")}"
-                                isAllocated -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 All reviewed"
-                                else -> "$payerLabel paid ${AllocationEngine.formatMinor(tx.totalMinor, group.currency)} \u00b7 ${tx.occurredAt}"
+                                needsMyReview -> "$payerLabel paid $totalText \u00b7 Needs your review"
+                                isAllocated && waitingNames.isNotEmpty() -> "$payerLabel paid $totalText \u00b7 Waiting on ${waitingNames.joinToString(" & ")}"
+                                isAllocated -> "$payerLabel paid $totalText \u00b7 All reviewed \u00b7 ${tx.occurredAt}"
+                                else -> "$payerLabel paid $totalText \u00b7 ${tx.occurredAt}"
                             }
                             Text(
                                 text = subtitle,
@@ -280,9 +286,66 @@ fun TransactionDetailScreen(
                         }
                     }
 
-                    // Unified Serrated Receipt Card (Items + Sales Tax/Tip + Current Shares)
+                    // Main Breakdown Card
                     SerratedReceiptCard(contentPadding = 16.dp) {
-                        if (tx.items.isNotEmpty()) {
+                        if (!isReceipt) {
+                            // Clean Paid By summary section for Simple Expenses
+                            Text(
+                                text = "PAID BY",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp,
+                                color = CBColors.TextMuted,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    PersonAvatar(
+                                        initials = payerPerson?.initials ?: "?",
+                                        color = payerPerson?.avatarColor ?: CBColors.Action,
+                                        size = 32.dp,
+                                    )
+                                    Column {
+                                        Text(
+                                            text = if (payerIsMe) "You (${payerPerson?.name ?: "You"})" else payerPerson?.name ?: "Member",
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CBColors.Ink,
+                                        )
+                                        Text(
+                                            text = "Paid full expense \u00b7 ${tx.occurredAt}",
+                                            fontSize = 11.5.sp,
+                                            color = CBColors.TextSubtle,
+                                        )
+                                    }
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = AllocationEngine.formatMinor(tx.totalMinor, group.currency),
+                                        fontFamily = MonoFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp,
+                                        color = CBColors.Ink,
+                                    )
+                                    if (hasForeignCurrency) {
+                                        Text(
+                                            text = "${AllocationEngine.formatMinor(tx.originalTotalMinor!!, tx.originalCurrency!!)} ${tx.originalCurrency}",
+                                            fontFamily = MonoFamily,
+                                            fontSize = 11.sp,
+                                            color = CBColors.TextSubtle,
+                                        )
+                                    }
+                                }
+                            }
+                            DashedDivider(verticalPadding = 11.dp)
+                        } else if (tx.items.isNotEmpty()) {
                             tx.items.forEachIndexed { idx, item ->
                                 if (idx > 0) DashedDivider(verticalPadding = 10.dp)
                                 val iClaimed = uid in item.assigneeIds
@@ -342,7 +405,6 @@ fun TransactionDetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         if (canClaimOrAssign) {
-                                            // Assign-to-anyone pill available to ALL members (creator or not, reviewed or not)
                                             Surface(
                                                 modifier = Modifier
                                                     .height(24.dp)
@@ -373,7 +435,6 @@ fun TransactionDetailScreen(
                                                 }
                                             }
 
-                                            // 1-tap self-claim pill
                                             val pillLabel = when {
                                                 iClaimed && item.assigneeIds.size > 1 -> "Shared"
                                                 iClaimed -> "Mine"
@@ -452,17 +513,32 @@ fun TransactionDetailScreen(
                                     )
                                 }
                             }
+
+                            if (hasForeignCurrency) {
+                                DashedDivider(verticalPadding = 10.dp)
+                                AmountSummaryRow(
+                                    label = "Receipt total (${tx.originalCurrency})",
+                                    amountText = AllocationEngine.formatMinor(tx.originalTotalMinor!!, tx.originalCurrency!!),
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                AmountSummaryRow(
+                                    label = "Converted (${group.currency})",
+                                    amountText = AllocationEngine.formatMinor(tx.totalMinor, group.currency),
+                                    labelColor = CBColors.Action,
+                                    amountColor = CBColors.Action,
+                                )
+                            }
                             DashedDivider(verticalPadding = 11.dp)
                         }
 
-                        // CURRENT SHARES header with clear net balance headline
+                        // CURRENT SHARES / SPLIT BREAKDOWN header
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "CURRENT SHARES",
+                                text = if (isReceipt) "CURRENT SHARES" else "SPLIT BREAKDOWN",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.6.sp,
@@ -498,7 +574,7 @@ fun TransactionDetailScreen(
                             val personReviewed = pid in tx.reviewedBy
 
                             val breakdownLine = when {
-                                !isAllocated -> if (pid == tx.primaryPayerId) "Paid bill" else "Full bill share"
+                                !isAllocated -> if (pid == tx.primaryPayerId) "Included in split \u00b7 paid bill" else "Included in split"
                                 unclaimedPart > 0L && adjPart != 0L ->
                                     "${AllocationEngine.formatMinor(unclaimedPart, group.currency)} unclaimed + ${AllocationEngine.formatMinor(adjPart, group.currency)} tax/tip"
                                 unclaimedPart > 0L ->
@@ -523,6 +599,7 @@ fun TransactionDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
@@ -545,6 +622,41 @@ fun TransactionDetailScreen(
                                             if (isAllocated) {
                                                 if (personReviewed) {
                                                     InlineReviewedLabel(fontSizeSp = 11f)
+                                                } else if (person?.placeholder == true) {
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .clickable {
+                                                                state.openPlaceholderInviteLink(
+                                                                    groupId = group.groupId,
+                                                                    participantId = pid,
+                                                                    transactionId = tx.transactionId,
+                                                                )
+                                                            },
+                                                        shape = CircleShape,
+                                                        color = CBColors.AmberBg,
+                                                        border = BorderStroke(1.dp, CBColors.AmberBorder),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Share,
+                                                                contentDescription = "Invite ${person.firstName}",
+                                                                tint = CBColors.AmberText,
+                                                                modifier = Modifier.size(10.dp),
+                                                            )
+                                                            Text(
+                                                                text = "Invite",
+                                                                fontSize = 10.sp,
+                                                                lineHeight = 11.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = CBColors.AmberText,
+                                                            )
+                                                        }
+                                                    }
                                                 } else {
                                                     Text(
                                                         text = if (isMe) "\u00b7 Not reviewed" else "\u00b7 Pending",
@@ -591,40 +703,48 @@ fun TransactionDetailScreen(
 
                 // State-aware bottom dock
                 BottomDock {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (needsMyReview) {
-                            SecondaryOutlineButton(
-                                text = if (tx.items.isNotEmpty()) "Edit Items" else "Edit Split",
-                                onClick = { state.openExpenseInReceiptEditor(group.groupId, tx) },
-                                modifier = Modifier.weight(0.95f),
-                            )
-                            PrimaryButton(
-                                text = "Mark Reviewed",
-                                icon = Icons.Rounded.Check,
-                                onClick = { state.markExpenseReviewedByMe(group.groupId, tx) },
-                                modifier = Modifier.weight(1.25f),
-                            )
-                        } else {
-                            SecondaryOutlineButton(
-                                text = if (tx.items.isNotEmpty()) "Edit Items" else "Edit Split",
-                                onClick = { state.openExpenseInReceiptEditor(group.groupId, tx) },
-                                modifier = Modifier.weight(0.95f),
-                            )
-                            PrimaryButton(
-                                text = if (isAllocated && (unclaimedItems.isNotEmpty() || waitingNames.isNotEmpty())) {
-                                    "Remind & Share"
-                                } else {
-                                    "Share Link"
-                                },
-                                icon = if (isAllocated && (unclaimedItems.isNotEmpty() || waitingNames.isNotEmpty())) {
-                                    Icons.Rounded.IosShare
-                                } else null,
-                                onClick = { state.showShareSheetContext = group.groupId to tx.transactionId },
-                                modifier = Modifier.weight(1.25f),
-                            )
+                    if (!isReceipt) {
+                        PrimaryButton(
+                            text = "Edit Expense",
+                            icon = Icons.Rounded.Edit,
+                            onClick = { state.openEditSimpleExpenseSheet(group.groupId, tx) },
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (needsMyReview) {
+                                SecondaryOutlineButton(
+                                    text = if (tx.items.isNotEmpty()) "Edit Items" else "Edit Split",
+                                    onClick = { state.openExpenseInReceiptEditor(group.groupId, tx) },
+                                    modifier = Modifier.weight(0.95f),
+                                )
+                                PrimaryButton(
+                                    text = "Mark Reviewed",
+                                    icon = Icons.Rounded.Check,
+                                    onClick = { state.markExpenseReviewedByMe(group.groupId, tx) },
+                                    modifier = Modifier.weight(1.25f),
+                                )
+                            } else {
+                                SecondaryOutlineButton(
+                                    text = if (tx.items.isNotEmpty()) "Edit Items" else "Edit Split",
+                                    onClick = { state.openExpenseInReceiptEditor(group.groupId, tx) },
+                                    modifier = Modifier.weight(0.95f),
+                                )
+                                PrimaryButton(
+                                    text = if (isAllocated && (unclaimedItems.isNotEmpty() || waitingNames.isNotEmpty())) {
+                                        "Remind & Share"
+                                    } else {
+                                        "Share Link"
+                                    },
+                                    icon = if (isAllocated && (unclaimedItems.isNotEmpty() || waitingNames.isNotEmpty())) {
+                                        Icons.Rounded.IosShare
+                                    } else null,
+                                    onClick = { state.showShareSheetContext = group.groupId to tx.transactionId },
+                                    modifier = Modifier.weight(1.25f),
+                                )
+                            }
                         }
                     }
                 }
@@ -634,6 +754,15 @@ fun TransactionDetailScreen(
                 val fromP = group.participantById(tx.fromParticipantId)
                 val toP = group.participantById(tx.toParticipantId)
                 val backLabel = state.backLabelFor(currentFallback = group.name)
+                val headline = when {
+                    tx.fromParticipantId == uid -> "You paid ${toP?.name ?: "Member"}"
+                    tx.toParticipantId == uid -> "${fromP?.name ?: "Member"} paid you"
+                    else -> "${fromP?.name ?: "Member"} paid ${toP?.name ?: "Member"}"
+                }
+                val hasForeign = tx.originalCurrency != null &&
+                    tx.originalTotalMinor != null &&
+                    !tx.originalCurrency.equals(group.currency, ignoreCase = true)
+
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -670,13 +799,34 @@ fun TransactionDetailScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = CBColors.Action,
                             )
+                            if (hasForeign) {
+                                Text(
+                                    text = "Converted from ${AllocationEngine.formatMinor(tx.originalTotalMinor!!, tx.originalCurrency!!)} ${tx.originalCurrency}",
+                                    fontFamily = MonoFamily,
+                                    fontSize = 12.sp,
+                                    color = CBColors.TextSubtle,
+                                )
+                            }
                             Text(
-                                text = "${fromP?.name ?: "Member"} paid ${toP?.name ?: "Member"}",
+                                text = headline,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = CBColors.Ink,
                             )
                             DashedDivider(verticalPadding = 8.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Group", fontSize = 13.5.sp, color = CBColors.TextMuted)
+                                ActionChevronLink(
+                                    text = group.name,
+                                    onClick = { state.navigateTo(Screen.GroupSummary(group.groupId)) },
+                                    fontSizeSp = 13.5f,
+                                    iconSize = 15.dp,
+                                )
+                            }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Payment method", fontSize = 13.5.sp, color = CBColors.TextMuted)
                                 Text(tx.paymentMethod, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = CBColors.Ink)
@@ -687,6 +837,14 @@ fun TransactionDetailScreen(
                             }
                         }
                     }
+                }
+
+                BottomDock {
+                    PrimaryButton(
+                        text = "Edit Payment",
+                        icon = Icons.Rounded.Edit,
+                        onClick = { state.openEditSettlementSheet(group.groupId, tx) },
+                    )
                 }
             }
         }
@@ -727,499 +885,5 @@ fun TransactionDetailScreen(
                 }
             },
         )
-    }
-}
-
-/**
- * Quick bottom sheet launched by tapping `Assign` on an unclaimed item inside `TransactionDetailScreen`.
- * Lets the user assign an item directly to one or more people (e.g., Bob & Jordan) without leaving the page.
- */
-@Composable
-fun AssignItemSheet(state: AppStateHolder) {
-    val ctx = state.assignItemContext
-    val group = ctx?.let { state.groupById(it.first) }
-    val expense = ctx?.let { state.transactionById(it.first, it.second) as? Transaction.Expense }
-    val item = ctx?.let { expense?.items?.firstOrNull { i -> i.itemId == it.third } }
-    val uid = state.currentUserId
-
-    var selectedIds by remember(ctx) { mutableStateOf(item?.assigneeIds ?: emptySet()) }
-
-    BottomSheetOverlay(
-        visible = group != null && expense != null && item != null,
-        onDismiss = { state.assignItemContext = null },
-    ) {
-        if (group != null && expense != null && item != null) {
-            val billCurrency = expense.originalCurrency ?: group.currency
-            val formattedPrice = AllocationEngine.formatMinor(item.amountMinor, billCurrency)
-            val subtitleText = if (selectedIds.isEmpty()) {
-                "$formattedPrice \u00b7 Leave empty to keep unclaimed"
-            } else {
-                val perPersonAmount = item.amountMinor / selectedIds.size
-                "$formattedPrice \u00b7 ${AllocationEngine.formatMinor(perPersonAmount, billCurrency)} each (${selectedIds.size} selected)"
-            }
-            val eligibleIds = (expense.participantIds + group.activeMemberIds).distinct()
-            val allSelected = eligibleIds.size >= 2 && eligibleIds.all { it in selectedIds }
-
-            SheetHeader(
-                title = "Assign ${item.title}",
-                subtitle = subtitleText,
-                onClose = { state.assignItemContext = null },
-            )
-
-            if (eligibleIds.size >= 2) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                selectedIds = if (allSelected) emptySet() else eligibleIds.toSet()
-                            },
-                        shape = CircleShape,
-                        color = if (allSelected) CBColors.Ink else CBColors.MintTint,
-                        border = BorderStroke(1.dp, if (allSelected) CBColors.Ink else CBColors.MintBorder),
-                    ) {
-                        Text(
-                            text = if (allSelected) "Clear all" else "Select everyone",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (allSelected) CBColors.OnAction else CBColors.Action,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        )
-                    }
-                    if (selectedIds.isNotEmpty() && !allSelected) {
-                        Surface(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { selectedIds = emptySet() },
-                            shape = CircleShape,
-                            color = CBColors.CreamInset,
-                            border = BorderStroke(1.dp, CBColors.CardBorder),
-                        ) {
-                            Text(
-                                text = "Unclaim",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = CBColors.TextMuted,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column {
-                eligibleIds.forEachIndexed { idx, pid ->
-                    if (idx > 0) DashedDivider(verticalPadding = 8.dp)
-                    val person = group.participantById(pid)
-                    val checked = pid in selectedIds
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                selectedIds = if (checked) selectedIds - pid else selectedIds + pid
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            PersonAvatar(
-                                initials = person?.initials ?: "?",
-                                color = if (checked) person?.avatarColor ?: CBColors.Action else CBColors.TextDisabled,
-                                size = 33.dp,
-                            )
-                            Text(
-                                text = if (pid == uid) "You (${person?.firstName ?: "You"})" else person?.name ?: "Member",
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (checked) CBColors.Ink else CBColors.TextMuted,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (checked) CBColors.Action else CBColors.Field)
-                                .border(1.8.dp, if (checked) CBColors.Action else CBColors.InputBorder, RoundedCornerShape(7.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (checked) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CBColors.White, modifier = Modifier.size(14.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            PrimaryButton(
-                text = if (selectedIds.isEmpty()) "Keep Unclaimed" else "Save Assignment",
-                onClick = {
-                    state.updateItemAssigneesOnSavedExpense(group.groupId, expense, item.itemId, selectedIds)
-                },
-            )
-        }
-    }
-}
-
-@Composable
-fun ShareReceiptSheet(state: AppStateHolder) {
-    val ctx = state.showShareSheetContext
-    val group = ctx?.let { state.groupById(it.first) }
-    val expense = ctx?.let { state.transactionById(it.first, it.second) as? Transaction.Expense }
-    val clipboard = LocalClipboardManager.current
-
-    BottomSheetOverlay(
-        visible = group != null && expense != null,
-        onDismiss = { state.showShareSheetContext = null },
-    ) {
-        if (group != null && expense != null) {
-            val shortToken = expense.transactionId.takeLast(7)
-            val shareUrl = "https://cashbalancer.app/r/$shortToken"
-
-            SheetHeader(
-                title = "Share receipt",
-                subtitle = "${expense.title} \u00b7 ${AllocationEngine.formatMinor(expense.totalMinor, group.currency)}",
-                onClose = { state.showShareSheetContext = null },
-            )
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = CBColors.Field,
-                border = BorderStroke(1.dp, CBColors.CardBorder),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(11.dp),
-                ) {
-                    val matrix = listOf(
-                        1, 0, 1, 0, 1,
-                        0, 1, 1, 1, 0,
-                        1, 1, 0, 1, 1,
-                        0, 1, 0, 0, 1,
-                        1, 0, 1, 1, 0,
-                    )
-                    Surface(
-                        modifier = Modifier.size(130.dp),
-                        shape = RoundedCornerShape(13.dp),
-                        color = CBColors.Canvas,
-                        border = BorderStroke(2.dp, CBColors.Ink),
-                    ) {
-                        Canvas(modifier = Modifier.padding(13.dp)) {
-                            val cell = size.width / 5f
-                            val gap = cell * 0.18f
-                            for (r in 0..4) {
-                                for (c in 0..4) {
-                                    if (matrix[r * 5 + c] == 1) {
-                                        drawRoundRect(
-                                            color = CBColors.Ink,
-                                            topLeft = Offset(c * cell + gap / 2f, r * cell + gap / 2f),
-                                            size = Size(cell - gap, cell - gap),
-                                            cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(8.dp), color = CBColors.MintTint) {
-                        Text(
-                            text = shareUrl.removePrefix("https://"),
-                            fontFamily = ReceiptMonoFamily,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = CBColors.Action,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SecondaryOutlineButton(
-                    text = "Copy Link",
-                    onClick = {
-                        clipboard.setText(AnnotatedString(shareUrl))
-                        state.showShareSheetContext = null
-                        state.showToast("Link copied to clipboard")
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                PrimaryButton(
-                    text = "iMessage",
-                    onClick = {
-                        clipboard.setText(AnnotatedString(shareUrl))
-                        state.showShareSheetContext = null
-                        state.showToast("Receipt link ready to share")
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Text(
-                text = "Participants can view this receipt, claim their items, and mark their share reviewed.",
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
-                color = CBColors.TextSubtle,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-fun EditReceiptItemSheet(state: AppStateHolder) {
-    val item = state.editingDraftItem
-    val draft = state.receiptDraft
-    val billCurrency = draft?.originalCurrency ?: draft?.currency ?: "USD"
-    val sym = SupportedCurrency.fromCode(billCurrency).symbol
-
-    var title by remember(item?.itemId) { mutableStateOf(item?.title.orEmpty()) }
-    var priceText by remember(item?.itemId) {
-        mutableStateOf(item?.let { AllocationEngine.formatMinorPlainInput(it.amountMinor, billCurrency) }.orEmpty())
-    }
-
-    BottomSheetOverlay(
-        visible = item != null,
-        onDismiss = { state.editingDraftItem = null },
-    ) {
-        if (item != null) {
-            SheetHeader(
-                title = "Edit item",
-                onClose = { state.editingDraftItem = null },
-            )
-
-            if (item.rawOcrLine != null) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = CBColors.ThermalBottom,
-                    border = BorderStroke(1.dp, CBColors.ThermalBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(item.rawOcrLine, fontFamily = ReceiptMonoFamily, fontSize = 12.5.sp, color = CBColors.ThermalText)
-                        Text(item.rawOcrPrice.orEmpty(), fontFamily = ReceiptMonoFamily, fontSize = 12.5.sp, color = CBColors.ThermalText)
-                    }
-                }
-            }
-
-            CBTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = "Item name",
-                placeholder = "Shared Platter",
-            )
-
-            CBCurrencyField(
-                value = priceText,
-                onValueChange = { priceText = it },
-                currencySymbol = sym,
-                label = "Price",
-                large = true,
-            )
-
-            if (item.quantity > 1) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(11.dp))
-                        .clickable { state.unrollDraftItem(item) },
-                    shape = RoundedCornerShape(11.dp),
-                    color = CBColors.MintTint,
-                    border = BorderStroke(1.dp, CBColors.MintBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Split ${item.quantity}x qty into separate items",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = CBColors.Action,
-                        )
-                        Text(
-                            text = "Unroll \u203a",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CBColors.Action,
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                DangerOutlineButton(
-                    text = "Delete",
-                    onClick = {
-                        state.deleteDraftItem(item.itemId)
-                        state.editingDraftItem = null
-                    },
-                    modifier = Modifier.weight(0.42f),
-                )
-                PrimaryButton(
-                    text = "Save Item",
-                    onClick = {
-                        val minor = AllocationEngine.parseMajorToMinor(priceText, billCurrency) ?: item.amountMinor
-                        state.updateDraftItem(
-                            item.copy(
-                                title = title.trim().ifEmpty { item.title },
-                                amountMinor = minor,
-                                needsCheck = false,
-                            )
-                        )
-                        state.editingDraftItem = null
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ReceiptPhotoPreviewSheet(state: AppStateHolder) {
-    val receiptTitle = state.showReceiptImagePreviewForTitle
-    val matchedPair = remember(receiptTitle, state.revision) {
-        if (receiptTitle == null) null
-        else {
-            val currentDetail = state.currentScreen as? com.cashbalancer.app.model.Screen.TransactionDetail
-            val fromDetail = currentDetail?.let { d ->
-                val g = state.groupById(d.groupId)
-                val exp = state.transactionById(d.groupId, d.transactionId) as? Transaction.Expense
-                if (g != null && exp != null) g to exp else null
-            }
-            fromDetail ?: state.recentActivityTransactions()
-                .mapNotNull { (g, tx) -> (tx as? Transaction.Expense)?.let { g to it } }
-                .firstOrNull { (_, exp) -> exp.title == receiptTitle }
-        }
-    }
-
-    BottomSheetOverlay(
-        visible = receiptTitle != null,
-        onDismiss = { state.showReceiptImagePreviewForTitle = null },
-    ) {
-        if (receiptTitle != null) {
-            SheetHeader(
-                title = "Receipt Photo",
-                subtitle = matchedPair?.let { (g, exp) -> "${g.name} \u00b7 ${exp.occurredAt}" },
-                onClose = { state.showReceiptImagePreviewForTitle = null },
-            )
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFFAF7F0),
-                border = BorderStroke(1.dp, CBColors.ThermalBorder),
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    Text(
-                        text = receiptTitle.uppercase(),
-                        fontFamily = ReceiptMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.5.sp,
-                        color = CBColors.ThermalText,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    DashedDivider(color = CBColors.ThermalBorder, verticalPadding = 4.dp)
-
-                    val expense = matchedPair?.second
-                    val currency = expense?.originalCurrency ?: matchedPair?.first?.currency ?: "USD"
-                    if (expense != null && expense.items.isNotEmpty()) {
-                        expense.items.forEach { item ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = (item.rawOcrLine ?: item.title).uppercase(),
-                                    fontFamily = ReceiptMonoFamily,
-                                    fontSize = 12.5.sp,
-                                    color = CBColors.ThermalText,
-                                )
-                                Text(
-                                    text = item.rawOcrPrice ?: AllocationEngine.formatMinorPlainInput(item.amountMinor, currency),
-                                    fontFamily = ReceiptMonoFamily,
-                                    fontSize = 12.5.sp,
-                                    color = CBColors.ThermalText,
-                                )
-                            }
-                        }
-                        DashedDivider(color = CBColors.ThermalBorder, verticalPadding = 4.dp)
-                        if (expense.adjustments.taxMinor > 0L) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("TAX", fontFamily = ReceiptMonoFamily, fontSize = 12.sp, color = CBColors.ThermalText)
-                                Text(
-                                    AllocationEngine.formatMinorPlainInput(expense.adjustments.taxMinor, currency),
-                                    fontFamily = ReceiptMonoFamily,
-                                    fontSize = 12.sp,
-                                    color = CBColors.ThermalText,
-                                )
-                            }
-                        }
-                        if (expense.adjustments.tipMinor > 0L) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("TIP", fontFamily = ReceiptMonoFamily, fontSize = 12.sp, color = CBColors.ThermalText)
-                                Text(
-                                    AllocationEngine.formatMinorPlainInput(expense.adjustments.tipMinor, currency),
-                                    fontFamily = ReceiptMonoFamily,
-                                    fontSize = 12.sp,
-                                    color = CBColors.ThermalText,
-                                )
-                            }
-                        }
-                        val displayTotal = expense.originalTotalMinor ?: expense.totalMinor
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("TOTAL", fontFamily = ReceiptMonoFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = CBColors.ThermalText)
-                            Text(
-                                AllocationEngine.formatMinorPlainInput(displayTotal, currency),
-                                fontFamily = ReceiptMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = CBColors.ThermalText,
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "SCANNED ON-DEVICE \u00b7 THANK YOU",
-                            fontFamily = ReceiptMonoFamily,
-                            fontSize = 10.5.sp,
-                            color = CBColors.TextSubtle,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        Text(
-                            text = "Original thermal scan attached to this expense.",
-                            fontFamily = ReceiptMonoFamily,
-                            fontSize = 12.sp,
-                            color = CBColors.ThermalText,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
     }
 }

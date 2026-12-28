@@ -1,38 +1,22 @@
 package com.cashbalancer.app.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AttachMoney
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CropFree
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,56 +27,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.BottomSheetOverlay
 import com.cashbalancer.app.components.CBCurrencyField
-import com.cashbalancer.app.components.CBTextField
-import com.cashbalancer.app.components.CircleIconButton
-import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.CurrencyPicker
 import com.cashbalancer.app.components.CurrencyPickerStyle
 import com.cashbalancer.app.components.DashedDivider
-import com.cashbalancer.app.components.FullBillModeSelector
-import com.cashbalancer.app.components.FullBillParticipantSharesList
-import com.cashbalancer.app.components.ItemAssignmentCard
-import com.cashbalancer.app.components.LiquidGlassPill
-import com.cashbalancer.app.components.MintScreenContainer
-import com.cashbalancer.app.components.PaidBySelectorRow
-import com.cashbalancer.app.components.PersonAvatar
-import com.cashbalancer.app.components.PillBackButton
-import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
-import com.cashbalancer.app.components.SegmentedControl
 import com.cashbalancer.app.components.SheetHeader
-import com.cashbalancer.app.components.SerratedReceiptCard
-import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.math.AllocationEngine
-import com.cashbalancer.app.model.Adjustments
-import com.cashbalancer.app.model.ExpenseItem
-import com.cashbalancer.app.model.FullBillMode
 import com.cashbalancer.app.model.Group
 import com.cashbalancer.app.model.Screen
-import com.cashbalancer.app.model.Split
-import com.cashbalancer.app.model.SplitTab
 import com.cashbalancer.app.model.SupportedCurrency
-import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
-import kotlin.math.roundToLong
 /** Settle Up payment modal with live balance preview and the Group History activity sheet. */
 
 /**
@@ -103,29 +60,37 @@ fun SettleUpSheet(state: AppStateHolder) {
     val groupId = state.showSettleUpForGroupId
     val group = groupId?.let { state.groupById(it) }
     val prefill = state.settleUpPrefill
+    val editingCtx = state.editingSettlement?.takeIf { it.groupId == groupId }
+    val editingSettle = editingCtx?.settlement
     val uid = state.currentUserId
 
     val firstOtherId = group?.activeMembers?.firstOrNull { it.participantId != uid }?.participantId ?: uid
-    var txCurrency by remember(groupId) { mutableStateOf(group?.currency ?: "USD") }
-    var settleFromId by remember(groupId, prefill) {
-        mutableStateOf(prefill?.fromParticipantId ?: uid)
+    var txCurrency by remember(groupId, editingSettle?.transactionId) {
+        mutableStateOf(editingSettle?.originalCurrency ?: group?.currency ?: "USD")
     }
-    var settleToId by remember(groupId, prefill) {
-        mutableStateOf(prefill?.toParticipantId ?: firstOtherId)
+    var settleFromId by remember(groupId, prefill, editingSettle?.transactionId) {
+        mutableStateOf(editingSettle?.fromParticipantId ?: prefill?.fromParticipantId ?: uid)
     }
-    var amountText by remember(groupId, prefill) {
-        val initMinor = prefill?.amountMinor
+    var settleToId by remember(groupId, prefill, editingSettle?.transactionId) {
+        mutableStateOf(editingSettle?.toParticipantId ?: prefill?.toParticipantId ?: firstOtherId)
+    }
+    var amountText by remember(groupId, prefill, editingSettle?.transactionId) {
+        val initMinor = editingSettle?.let { it.originalTotalMinor ?: it.totalMinor } ?: prefill?.amountMinor
+        val initCurr = editingSettle?.originalCurrency ?: group?.currency ?: "USD"
         mutableStateOf(
             if (initMinor != null && initMinor > 0L) {
-                AllocationEngine.formatMinorPlainInput(initMinor, group?.currency ?: "USD")
+                AllocationEngine.formatMinorPlainInput(initMinor, initCurr)
             } else {
                 ""
             }
         )
     }
-    var paymentMethod by remember(groupId) { mutableStateOf("Venmo") }
+    var paymentMethod by remember(groupId, editingSettle?.transactionId) {
+        mutableStateOf(editingSettle?.paymentMethod ?: "Venmo")
+    }
 
     fun syncSuggestedAmount(fromId: String, toId: String) {
+        if (editingSettle != null) return
         val g = group ?: return
         val matched = g.paymentObligations.firstOrNull {
             it.fromParticipantId == fromId && it.toParticipantId == toId
@@ -138,30 +103,25 @@ fun SettleUpSheet(state: AppStateHolder) {
 
     BottomSheetOverlay(
         visible = group != null,
-        onDismiss = {
-            state.showSettleUpForGroupId = null
-            state.settleUpPrefill = null
-        },
+        onDismiss = { state.dismissSettleUpSheet() },
     ) {
         if (group != null) {
             val enteredMinor = AllocationEngine.parseMajorToMinor(amountText, txCurrency) ?: 0L
             val fxRate = state.exchangeRate(txCurrency, group.currency)
-            val groupTotalMinor = if (txCurrency == group.currency) {
-                enteredMinor
-            } else {
-                (enteredMinor * fxRate).roundToLong().coerceAtLeast(0L)
-            }
+            val groupTotalMinor = AllocationEngine.convertMinor(
+                amountMinor = enteredMinor,
+                fromCurrency = txCurrency,
+                toCurrency = group.currency,
+                majorRate = fxRate,
+            ).coerceAtLeast(0L)
             val currSpec = SupportedCurrency.fromCode(txCurrency)
 
             SheetHeader(
-                title = "Settle Up",
-                subtitle = "Record a payment in ${group.name}",
+                title = if (editingSettle != null) "Edit Payment" else "Settle Up",
+                subtitle = if (editingSettle != null) "Update payment in ${group.name}" else "Record a payment in ${group.name}",
                 titleSizeSp = 21f,
                 closeButtonSize = 31.dp,
-                onClose = {
-                    state.showSettleUpForGroupId = null
-                    state.settleUpPrefill = null
-                },
+                onClose = { state.dismissSettleUpSheet() },
             )
 
             CBCurrencyField(
@@ -251,28 +211,33 @@ fun SettleUpSheet(state: AppStateHolder) {
                 }
             }
 
-            // Live balance-impact preview banner matching `06 Settle up sheet.png`
+            // Live balance-impact preview banner (turns amber when overpaying or paying against direction!)
             if (groupTotalMinor > 0L && settleFromId != settleToId) {
                 val balancesMap = group.balances.associate { it.participantId to it.amountMinor }
-                val previewText = buildSettlementPreviewText(
+                val preview = buildSettlementPreview(
                     group = group,
                     uid = uid,
                     fromId = settleFromId,
                     toId = settleToId,
                     payMinor = groupTotalMinor,
+                    priorSameDirectionMinor = if (
+                        editingSettle != null &&
+                        editingSettle.fromParticipantId == settleFromId &&
+                        editingSettle.toParticipantId == settleToId
+                    ) editingSettle.totalMinor else 0L,
                     balancesMap = balancesMap,
                 )
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(11.dp),
-                    color = CBColors.MintBanner,
-                    border = BorderStroke(1.dp, CBColors.MintBorder),
+                    color = if (preview.isWarning) CBColors.AmberBg else CBColors.MintBanner,
+                    border = BorderStroke(1.dp, if (preview.isWarning) CBColors.AmberBorder else CBColors.MintBorder),
                 ) {
                     Text(
-                        text = previewText,
+                        text = preview.message,
                         fontSize = 12.sp,
                         lineHeight = 16.5.sp,
-                        color = Color(0xFF1D4F35),
+                        color = if (preview.isWarning) Color(0xFF7C4D05) else Color(0xFF1D4F35),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                     )
@@ -280,39 +245,84 @@ fun SettleUpSheet(state: AppStateHolder) {
             }
 
             PrimaryButton(
-                text = "Record Payment",
+                text = if (editingSettle != null) "Save Changes" else "Record Payment",
                 enabled = groupTotalMinor > 0L && settleFromId != settleToId,
                 onClick = {
-                    state.submitSettlement(
-                        groupId = group.groupId,
-                        fromParticipantId = settleFromId,
-                        toParticipantId = settleToId,
-                        totalMinor = groupTotalMinor,
-                        paymentMethod = paymentMethod,
-                        originalCurrency = txCurrency.takeIf { it != group.currency },
-                        originalTotalMinor = enteredMinor.takeIf { txCurrency != group.currency },
-                    )
+                    if (editingSettle != null) {
+                        state.submitUpdatedSettlement(
+                            groupId = group.groupId,
+                            existing = editingSettle,
+                            fromParticipantId = settleFromId,
+                            toParticipantId = settleToId,
+                            totalMinor = groupTotalMinor,
+                            paymentMethod = paymentMethod,
+                            originalCurrency = txCurrency.takeIf { it != group.currency },
+                            originalTotalMinor = enteredMinor.takeIf { txCurrency != group.currency },
+                        )
+                    } else {
+                        state.submitSettlement(
+                            groupId = group.groupId,
+                            fromParticipantId = settleFromId,
+                            toParticipantId = settleToId,
+                            totalMinor = groupTotalMinor,
+                            paymentMethod = paymentMethod,
+                            originalCurrency = txCurrency.takeIf { it != group.currency },
+                            originalTotalMinor = enteredMinor.takeIf { txCurrency != group.currency },
+                        )
+                    }
                 },
             )
         }
     }
 }
 
-private fun buildSettlementPreviewText(
+private data class SettlementPreviewInfo(
+    val message: AnnotatedString,
+    val isWarning: Boolean,
+)
+
+private fun buildSettlementPreview(
     group: Group,
     uid: String,
     fromId: String,
     toId: String,
     payMinor: Long,
+    priorSameDirectionMinor: Long,
     balancesMap: Map<String, Long>,
-): androidx.compose.ui.text.AnnotatedString {
+): SettlementPreviewInfo {
     val cur = group.currency
-    // When someone pays `You`, show how much they still owe you (or settled); when `You` pay someone, show your group balance update.
-    return if (toId == uid) {
+    val currentObligation = (
+        group.paymentObligations
+            .firstOrNull { it.fromParticipantId == fromId && it.toParticipantId == toId }
+            ?.amountMinor ?: 0L
+        ) + priorSameDirectionMinor
+    val reverseObligation = group.paymentObligations
+        .firstOrNull { it.fromParticipantId == toId && it.toParticipantId == fromId }
+        ?.amountMinor ?: 0L
+
+    val isWarning = reverseObligation > 0L || currentObligation == 0L || payMinor > currentObligation
+
+    if (toId == uid) {
         val payerName = group.participantById(fromId)?.firstName ?: "Member"
-        val currentOwedFromPayer = group.paymentObligations
-            .firstOrNull { it.fromParticipantId == fromId && it.toParticipantId == uid }
-            ?.amountMinor ?: -(balancesMap[fromId] ?: 0L).coerceAtMost(0L)
+        if (reverseObligation > 0L) {
+            return SettlementPreviewInfo(
+                isWarning = true,
+                message = buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Heads up: ") }
+                    append("You currently owe $payerName ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(AllocationEngine.formatMinor(reverseObligation, cur))
+                    }
+                    append(" \u2014 recording this adds ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(AllocationEngine.formatMinor(payMinor, cur))
+                    }
+                    append(" more that you\u2019ll owe.")
+                },
+            )
+        }
+        val currentOwedFromPayer = currentObligation.takeIf { it > 0L }
+            ?: -(balancesMap[fromId] ?: 0L).coerceAtMost(0L)
         val afterOwed = currentOwedFromPayer - payMinor
         val beforeLabel = AllocationEngine.formatMinor(currentOwedFromPayer, cur, showPlus = currentOwedFromPayer > 0L) +
             if (currentOwedFromPayer > 0L) " owed to you" else ""
@@ -321,14 +331,34 @@ private fun buildSettlementPreviewText(
             afterOwed > 0L -> "${AllocationEngine.formatMinor(afterOwed, cur, showPlus = true)} owed to you"
             else -> "${AllocationEngine.formatMinor(afterOwed, cur)} you owe"
         }
-        buildAnnotatedString {
-            append("$payerName\u2019s balance will go from ")
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(beforeLabel) }
-            append(" to ")
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$afterLabel.") }
-        }
+        return SettlementPreviewInfo(
+            isWarning = afterOwed < 0L || currentOwedFromPayer == 0L,
+            message = buildAnnotatedString {
+                if (afterOwed < 0L) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Overpayment: ") }
+                }
+                append("$payerName\u2019s balance will go from ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(beforeLabel) }
+                append(" to ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$afterLabel.") }
+            },
+        )
     } else if (fromId == uid) {
-        val myBefore = balancesMap[uid] ?: 0L
+        val payeeName = group.participantById(toId)?.firstName ?: "Member"
+        if (reverseObligation > 0L) {
+            return SettlementPreviewInfo(
+                isWarning = true,
+                message = buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Heads up: ") }
+                    append("$payeeName currently owes you ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(AllocationEngine.formatMinor(reverseObligation, cur))
+                    }
+                    append(". Did you mean $payeeName paid you?")
+                },
+            )
+        }
+        val myBefore = (balancesMap[uid] ?: 0L) - priorSameDirectionMinor
         val myAfter = myBefore + payMinor
         val beforeLabel = when {
             myBefore < 0L -> "${AllocationEngine.formatMinor(myBefore, cur)} you owe"
@@ -340,22 +370,34 @@ private fun buildSettlementPreviewText(
             myAfter < 0L -> "${AllocationEngine.formatMinor(myAfter, cur)} you owe"
             else -> "${AllocationEngine.formatMinor(myAfter, cur, showPlus = true)} owed to you"
         }
-        buildAnnotatedString {
-            append("Your group balance will go from ")
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(beforeLabel) }
-            append(" to ")
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$afterLabel.") }
-        }
+        return SettlementPreviewInfo(
+            isWarning = isWarning,
+            message = buildAnnotatedString {
+                if (myBefore >= 0L || myAfter > 0L) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Note: ") }
+                }
+                append("Your group balance will go from ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(beforeLabel) }
+                append(" to ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$afterLabel.") }
+            },
+        )
     } else {
         val fromName = group.participantById(fromId)?.firstName ?: "Member"
         val toName = group.participantById(toId)?.firstName ?: "Member"
-        buildAnnotatedString {
-            append("Records ")
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                append(AllocationEngine.formatMinor(payMinor, cur))
-            }
-            append(" from $fromName to $toName.")
-        }
+        return SettlementPreviewInfo(
+            isWarning = isWarning,
+            message = buildAnnotatedString {
+                if (reverseObligation > 0L) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Heads up ($toName owes $fromName): ") }
+                }
+                append("Records ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(AllocationEngine.formatMinor(payMinor, cur))
+                }
+                append(" from $fromName to $toName.")
+            },
+        )
     }
 }
 
@@ -415,24 +457,50 @@ fun GroupActivityHistorySheet(state: AppStateHolder) {
                 } else {
                     records.forEachIndexed { idx, rec ->
                         if (idx > 0) DashedDivider(verticalPadding = 9.dp)
+                        val linkedTx = rec.transactionId?.let { state.transactionById(group.groupId, it) }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (linkedTx != null) {
+                                        Modifier.clickable {
+                                            state.showGroupActivitySheetForId = null
+                                            state.navigateTo(Screen.TransactionDetail(group.groupId, linkedTx.transactionId))
+                                        }
+                                    } else Modifier
+                                ),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(rec.summary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = CBColors.Ink)
-                                val sub = listOfNotNull(rec.detail, rec.createdAt).joinToString(" \u00b7 ")
+                                val sub = listOfNotNull(
+                                    rec.detail?.takeUnless { it.equals(group.name, ignoreCase = true) },
+                                    rec.createdAt,
+                                ).joinToString(" \u00b7 ")
                                 Text(sub, fontSize = 11.5.sp, color = CBColors.TextSubtle)
                             }
-                            if (rec.amountMinor != null) {
-                                Text(
-                                    text = AllocationEngine.formatMinor(rec.amountMinor, rec.currency),
-                                    fontFamily = MonoFamily,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CBColors.Ink,
-                                )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                if (rec.amountMinor != null) {
+                                    Text(
+                                        text = AllocationEngine.formatMinor(rec.amountMinor, rec.currency),
+                                        fontFamily = MonoFamily,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CBColors.Ink,
+                                    )
+                                }
+                                if (linkedTx != null) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Open transaction",
+                                        tint = CBColors.Action,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }

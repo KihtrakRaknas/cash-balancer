@@ -62,8 +62,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.ActionChevronLink
@@ -125,21 +130,35 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
     val participants: List<Participant> = draft.participantIds.mapNotNull { pid ->
         allEligibleMembers.firstOrNull { it.participantId == pid }
     }
+    val isEditingSaved = draft.existingTransactionId != null
+    var editingTitleInline by remember(draft.existingTransactionId) { mutableStateOf(false) }
+    var showChargesSheet by remember { mutableStateOf(false) }
 
-    val preview = AllocationEngine.previewDraftAllocation(draft)
+    val existingSavedExpense = draft.existingTransactionId?.let { txId ->
+        boundGroup?.let { g -> state.transactionById(g.groupId, txId) as? Transaction.Expense }
+    }
+    val previewReviewedBy = when {
+        draft.splitTab != SplitTab.BY_ITEM -> emptySet()
+        existingSavedExpense != null -> existingSavedExpense.reviewedBy
+        uid in draft.participantIds -> setOf(uid)
+        else -> emptySet()
+    }
+    val preview = AllocationEngine.previewDraftAllocation(draft, reviewedBy = previewReviewedBy)
 
+    val evenIncludedSet = remember(draft.participantIds, draft.evenExcludedIds) {
+        draft.participantIds.filter { it !in draft.evenExcludedIds }.ifEmpty { draft.participantIds }.toSet()
+    }
     val customAssignedSum = participants.sumOf { draft.customAmountsMinor[it.participantId] ?: 0L }
     val customRemaining = draft.totalInGroupCurrencyMinor - customAssignedSum
     val ratioSum = participants.sumOf { draft.ratioWeights[it.participantId] ?: 1L }
 
     val canSave = when {
         participants.isEmpty() -> false
+        draft.splitTab == SplitTab.FULL_BILL && draft.fullBillMode == FullBillMode.EVEN -> evenIncludedSet.isNotEmpty()
         draft.splitTab == SplitTab.FULL_BILL && draft.fullBillMode == FullBillMode.AMOUNT -> customRemaining == 0L
         draft.splitTab == SplitTab.FULL_BILL && draft.fullBillMode == FullBillMode.RATIO -> ratioSum > 0L
         else -> true
     }
-
-    val isEditingSaved = draft.existingTransactionId != null
 
     MintScreenContainer {
         Column(
@@ -151,18 +170,57 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
         ) {
             StepHeaderBar(
                 backLabel = if (isEditingSaved) "Cancel" else "People",
-                stepLabel = if (isEditingSaved) null else "Step 3 of 3",
+                stepLabel = if (isEditingSaved) "Edit receipt" else "Step 3 of 3",
                 onBack = { state.popBack() },
             )
 
             Column {
-                Text(
-                    text = if (draft.splitTab == SplitTab.BY_ITEM) "Assign items" else "Split full bill",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp,
-                    color = CBColors.Ink,
-                )
+                if (isEditingSaved) {
+                    if (editingTitleInline) {
+                        CBTextField(
+                            value = draft.title,
+                            onValueChange = { state.receiptDraft = draft.copy(title = it.take(60)) },
+                            label = "Receipt title",
+                            trailing = {
+                                Text(
+                                    text = "Done",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CBColors.Action,
+                                    modifier = Modifier.clickable { editingTitleInline = false },
+                                )
+                            },
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.clickable { editingTitleInline = true },
+                        ) {
+                            Text(
+                                text = draft.title,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.5).sp,
+                                color = CBColors.Ink,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Rename receipt",
+                                tint = CBColors.TextDisabled,
+                                modifier = Modifier.padding(top = 2.dp).size(17.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (draft.splitTab == SplitTab.BY_ITEM) "Assign items" else "Split full bill",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.5).sp,
+                        color = CBColors.Ink,
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = when {
@@ -174,6 +232,36 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                     fontSize = 13.5.sp,
                     color = CBColors.TextMuted,
                 )
+            }
+
+            if (isEditingSaved && boundGroup != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { state.showEditParticipantsSheet = true },
+                    shape = RoundedCornerShape(10.dp),
+                    color = CBColors.Canvas,
+                    border = BorderStroke(1.dp, CBColors.CardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${participants.size} of ${boundGroup.activeMembers.size} people on this receipt",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CBColors.Ink,
+                        )
+                        ActionChevronLink(
+                            text = "Edit people",
+                            fontSizeSp = 12.5f,
+                            iconSize = 15.dp,
+                        )
+                    }
+                }
             }
 
             SegmentedControl(
@@ -194,27 +282,40 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                         useYouLabelForCurrentUser = true,
                         onToggleAssignee = { pid -> state.toggleDraftItemAssignee(item.itemId, pid) },
                         onToggleAll = { selectAll -> state.setAllDraftItemAssignees(item.itemId, selectAll) },
-                        onEditItem = if (isEditingSaved) {
-                            { state.editingDraftItem = item }
+                        onEditItem = { state.openEditDraftItemSheet(item) },
+                        onDelete = if (draft.items.size > 1) {
+                            { state.deleteDraftItem(item.itemId) }
                         } else null,
                     )
                 }
 
-                // Receipt totals & personal share summary strip so tax/tip and total stay visible on Step 3
+                if (isEditingSaved) {
+                    DashedOutlineActionCard(
+                        text = "+ Add item",
+                        onClick = { state.openNewDraftItemSheet() },
+                    )
+                }
+
+                // Receipt totals & personal share summary strip (tappable to edit tax/tip/discount)
                 val extraChargesMinor = draft.taxMinor + draft.tipMinor - draft.discountMinor
                 val myPreviewShare = preview.totalShareMinor[uid] ?: 0L
-                CreamCard(contentPadding = 13.dp) {
+                val hasUnclaimedItems = draft.items.any { !it.isAssigned }
+                CreamCard(
+                    contentPadding = 13.dp,
+                    onClick = { showChargesSheet = true },
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = buildString {
+                                text = buildAnnotatedString {
                                     append("Items ${AllocationEngine.formatMinor(draft.itemsSubtotalMinor, billCurrency)}")
-                                    if (extraChargesMinor != 0L) {
-                                        append(" \u00b7 Tax/Tip ${AllocationEngine.formatMinor(extraChargesMinor, billCurrency)}")
+                                    append(" \u00b7 Tax/Tip ${AllocationEngine.formatMinor(extraChargesMinor, billCurrency)} ")
+                                    withStyle(SpanStyle(color = CBColors.Action, fontWeight = FontWeight.Bold)) {
+                                        append("\u00b7 Edit")
                                     }
                                 },
                                 fontSize = 12.sp,
@@ -222,7 +323,11 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                             )
                             if (uid in draft.participantIds) {
                                 Text(
-                                    text = "Your current share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}",
+                                    text = if (!isEditingSaved && hasUnclaimedItems) {
+                                        "Your claimed share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}"
+                                    } else {
+                                        "Your current share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}"
+                                    },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = CBColors.Action,
@@ -297,11 +402,15 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                         calculatedSharesMinor = preview.totalShareMinor,
                         ratioWeights = draft.ratioWeights,
                         customAmountsMinor = draft.customAmountsMinor,
+                        evenIncludedIds = evenIncludedSet,
+                        onToggleEvenParticipant = { state.toggleDraftEvenParticipant(it) },
                         useYouLabelForCurrentUser = true,
                         onAdjustRatio = { pid, delta -> state.adjustDraftRatio(pid, delta) },
                         onUpdateCustomAmount = { pid, minor -> state.updateDraftCustomAmount(pid, minor) },
                     )
                 }
+
+                InfoBanner("Full Bill splits the receipt total right away while keeping the scanned items visible for reference.")
             }
         }
 
@@ -321,6 +430,17 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
             )
         }
     }
+
+    EditReceiptChargesSheet(
+        visible = showChargesSheet,
+        draft = draft,
+        currency = billCurrency,
+        onDismiss = { showChargesSheet = false },
+        onSave = { tax, tip, disc ->
+            state.receiptDraft = draft.copy(taxMinor = tax, tipMinor = tip, discountMinor = disc)
+            showChargesSheet = false
+        },
+    )
 }
 
 /**
@@ -344,11 +464,13 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
         rotationSlot = expense.rotationSlot,
     )
 
+    val haptic = LocalHapticFeedback.current
     val circleScale = remember { Animatable(if (state.shouldAnimateCheckmark) 0.55f else 1f) }
     val checkProgress = remember { Animatable(if (state.shouldAnimateCheckmark) 0f else 1f) }
 
     LaunchedEffect(expense.transactionId) {
         if (state.shouldAnimateCheckmark) {
+            runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
             launch {
                 circleScale.animateTo(
                     targetValue = 1f,
@@ -587,10 +709,7 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
             ) {
                 SecondaryOutlineButton(
                     text = "Done",
-                    onClick = {
-                        state.receiptDraft = null
-                        state.resetTo(Screen.GroupSummary(group.groupId))
-                    },
+                    onClick = { state.finishConfirmedReceiptToGroup(group.groupId) },
                     modifier = Modifier.weight(1f),
                 )
                 PrimaryButton(

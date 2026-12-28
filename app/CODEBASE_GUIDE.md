@@ -96,7 +96,8 @@ These just mount the shared `App()` composable on each platform:
 | `ReceiptExtractionScreen.kt` | ~492 | `ReceiptExtractionReviewScreen` (step 1: verify parsed items, tax, tip) |
 | `ReceiptPeopleScreens.kt` | ~557 | `ReceiptCreateGroupScreen`, `ReceiptChooseGroupScreen`, `EditParticipantsSheet` (step 2: pick who's splitting) |
 | `ReceiptAssignAndConfirmScreens.kt` | ~545 | `ReceiptAssignScreen`, `ReceiptConfirmationScreen` (step 3: assign/split + animated checkmark confirmation) |
-| `ReceiptDetailScreens.kt` | ~1,034 | `TransactionDetailScreen`, `AssignItemSheet`, `ShareReceiptSheet`, `EditReceiptItemSheet`, `ReceiptPhotoPreviewSheet` |
+| `ReceiptDetailScreens.kt` | ~675 | `TransactionDetailScreen` (itemized receipts, simple expenses, and settlements) |
+| `ReceiptDetailSheets.kt` | ~525 | `AssignItemSheet`, `ShareReceiptSheet`, `EditReceiptItemSheet`, `ReceiptPhotoPreviewSheet` |
 
 ### Tests
 - `composeApp/src/commonTest/kotlin/com/cashbalancer/app/AllocationEngineTest.kt` — Math, odd-cent rotation, simplify payments, archiving, review rules, invitations, mock Alice account assertions, and onboarding tear state tests.

@@ -49,9 +49,13 @@ fun TransactionSummaryRow(
                 group.participantById(tx.primaryPayerId)?.firstName ?: "Member"
             }
             val totalFormatted = AllocationEngine.formatMinor(tx.totalMinor, group.currency)
+            val foreignBadge = if (tx.originalCurrency != null && tx.originalTotalMinor != null && tx.originalCurrency != group.currency) {
+                " (${AllocationEngine.formatMinor(tx.originalTotalMinor, tx.originalCurrency)})"
+            } else {
+                ""
+            }
 
             val splitContext = when {
-                showGroupName -> "${group.name} \u00b7 $payerName paid $totalFormatted"
                 !tx.isReceipt && tx.participantIds.size == 1 && tx.participantIds.first() != tx.primaryPayerId -> {
                     val targetId = tx.participantIds.first()
                     val targetName = if (targetId == currentUserId) {
@@ -59,17 +63,17 @@ fun TransactionSummaryRow(
                     } else {
                         group.participantById(targetId)?.firstName ?: "member"
                     }
-                    "$payerName paid $totalFormatted for $targetName"
+                    "$payerName paid $totalFormatted$foreignBadge for $targetName"
                 }
                 tx.isReceipt -> {
-                    "$payerName paid $totalFormatted \u00b7 ${tx.reviewedCount}/${tx.participantIds.size} reviewed"
+                    "$payerName paid $totalFormatted$foreignBadge \u00b7 ${tx.reviewedCount}/${tx.participantIds.size} reviewed"
                 }
                 else -> {
-                    "$payerName paid $totalFormatted \u00b7 ${tx.participantIds.size} people"
+                    "$payerName paid $totalFormatted$foreignBadge \u00b7 ${tx.participantIds.size} people"
                 }
             }
 
-            val subtitle = "$splitContext \u00b7 ${tx.occurredAt}"
+            val needsMyReview = tx.isReceipt && currentUserId in tx.participantIds && currentUserId !in tx.reviewedBy
 
             Row(
                 modifier = modifier
@@ -90,22 +94,43 @@ fun TransactionSummaryRow(
                             color = CBColors.Ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (showStatusPills && tx.isReceipt) {
-                            StatusPill(
-                                text = if (tx.resolved) "Resolved" else "Unresolved",
-                                tone = if (tx.resolved) PillTone.GREEN else PillTone.AMBER,
-                            )
+                            val (pillText, pillTone) = when {
+                                !tx.resolved -> "Unresolved" to PillTone.AMBER
+                                needsMyReview -> "Needs review" to PillTone.AMBER
+                                else -> "Resolved" to PillTone.GREEN
+                            }
+                            StatusPill(text = pillText, tone = pillTone)
                         }
                     }
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = CBColors.TextSubtle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (showGroupName) {
+                        Text(
+                            text = "${group.name} \u00b7 ${tx.occurredAt}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CBColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = splitContext,
+                            fontSize = 12.sp,
+                            color = CBColors.TextSubtle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Text(
+                            text = "$splitContext \u00b7 ${tx.occurredAt}",
+                            fontSize = 12.sp,
+                            color = CBColors.TextSubtle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Column(horizontalAlignment = Alignment.End) {
@@ -151,10 +176,15 @@ fun TransactionSummaryRow(
             } else {
                 group.participantById(tx.toParticipantId)?.firstName ?: "Member"
             }
-            val subtitle = if (showGroupName) {
-                "${group.name} \u00b7 Via ${tx.paymentMethod} \u00b7 ${tx.occurredAt}"
+            val foreignBadge = if (tx.originalCurrency != null && tx.originalTotalMinor != null && tx.originalCurrency != group.currency) {
+                " (${AllocationEngine.formatMinor(tx.originalTotalMinor, tx.originalCurrency)})"
             } else {
-                "Via ${tx.paymentMethod} \u00b7 ${tx.occurredAt}"
+                ""
+            }
+            val subtitle = if (showGroupName) {
+                "${group.name} \u00b7 Via ${tx.paymentMethod}$foreignBadge \u00b7 ${tx.occurredAt}"
+            } else {
+                "Via ${tx.paymentMethod}$foreignBadge \u00b7 ${tx.occurredAt}"
             }
 
             Row(

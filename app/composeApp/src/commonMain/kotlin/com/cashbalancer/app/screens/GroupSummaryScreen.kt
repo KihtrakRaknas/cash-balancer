@@ -41,58 +41,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cashbalancer.app.components.BottomSheetOverlay
-import com.cashbalancer.app.components.CBCurrencyField
-import com.cashbalancer.app.components.CBTextField
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
-import com.cashbalancer.app.components.CurrencyPicker
-import com.cashbalancer.app.components.CurrencyPickerStyle
 import com.cashbalancer.app.components.DashedDivider
-import com.cashbalancer.app.components.FullBillModeSelector
-import com.cashbalancer.app.components.FullBillParticipantSharesList
-import com.cashbalancer.app.components.ItemAssignmentCard
 import com.cashbalancer.app.components.LiquidGlassPill
 import com.cashbalancer.app.components.MintScreenContainer
-import com.cashbalancer.app.components.PaidBySelectorRow
 import com.cashbalancer.app.components.PersonAvatar
 import com.cashbalancer.app.components.PillBackButton
 import com.cashbalancer.app.components.PillTone
-import com.cashbalancer.app.components.PrimaryButton
-import com.cashbalancer.app.components.SegmentedControl
-import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.SerratedReceiptCard
 import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.components.TransactionSummaryRow
 import com.cashbalancer.app.math.AllocationEngine
-import com.cashbalancer.app.model.Adjustments
-import com.cashbalancer.app.model.ExpenseItem
-import com.cashbalancer.app.model.FullBillMode
-import com.cashbalancer.app.model.Group
 import com.cashbalancer.app.model.Screen
-import com.cashbalancer.app.model.Split
 import com.cashbalancer.app.model.SplitTab
-import com.cashbalancer.app.model.SupportedCurrency
-import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
-import kotlin.math.roundToLong
 /** Main group detail screen showing net balance, who owes whom, activity list, and + Add menu. */
 
 @Composable
@@ -115,6 +88,7 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (menuExpanded) Modifier.blur(6.dp) else Modifier)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(13.dp),

@@ -1,11 +1,6 @@
 package com.cashbalancer.app.screens
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,30 +8,25 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.PieChart
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,68 +36,37 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.ActionChevronLink
 import com.cashbalancer.app.components.AvatarStack
 import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.BottomSheetOverlay
-import com.cashbalancer.app.components.CBCurrencyField
 import com.cashbalancer.app.components.CBTextField
-import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.CurrencyPicker
 import com.cashbalancer.app.components.CurrencyPickerStyle
 import com.cashbalancer.app.components.DashedDivider
-import com.cashbalancer.app.components.FullBillModeSelector
-import com.cashbalancer.app.components.FullBillParticipantSharesList
 import com.cashbalancer.app.components.InfoBanner
-import com.cashbalancer.app.components.InlineReviewedLabel
-import com.cashbalancer.app.components.ItemAssignmentCard
 import com.cashbalancer.app.components.MintScreenContainer
-import com.cashbalancer.app.components.PaidBySelectorRow
 import com.cashbalancer.app.components.PersonAvatar
-import com.cashbalancer.app.components.PillBackButton
 import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
 import com.cashbalancer.app.components.ScreenTitleHeader
-import com.cashbalancer.app.components.SecondaryOutlineButton
-import com.cashbalancer.app.components.SegmentedControl
-import com.cashbalancer.app.components.SerratedReceiptCard
 import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.components.StepHeaderBar
-import com.cashbalancer.app.math.AllocationEngine
-import com.cashbalancer.app.model.ExpenseItem
-import com.cashbalancer.app.model.FullBillMode
-import com.cashbalancer.app.model.ItemizationMode
 import com.cashbalancer.app.model.Participant
 import com.cashbalancer.app.model.Screen
-import com.cashbalancer.app.model.SplitTab
-import com.cashbalancer.app.model.SupportedCurrency
-import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
-import com.cashbalancer.app.theme.MonoFamily
-import com.cashbalancer.app.theme.ReceiptMonoFamily
 /** Step 2 of 3: pick an existing group, edit who is included, or add new people. */
 
 /**
@@ -144,7 +103,7 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             StepHeaderBar(
-                backLabel = "Review",
+                backLabel = state.backLabelFor("Review"),
                 stepLabel = "Step 2 of 3",
                 onBack = { state.popBack() },
             )
@@ -156,7 +115,7 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
 
             CBTextField(
                 value = draft.newGroupName,
-                onValueChange = { state.receiptDraft = draft.copy(groupId = "", newGroupName = it) },
+                onValueChange = { state.receiptDraft = draft.copy(groupId = "", newGroupName = it.take(50)) },
                 label = "Group name (optional)",
                 placeholder = draft.title,
                 containerColor = CBColors.Canvas,
@@ -165,10 +124,15 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
             CurrencyPicker(
                 selectedCurrency = draft.newGroupCurrency,
                 onSelectCurrency = { newCode ->
+                    val billCurr = draft.originalCurrency ?: draft.currency
+                    val nextOrig = billCurr.takeIf { !it.equals(newCode, ignoreCase = true) }
+                    val nextRate = if (nextOrig != null) state.exchangeRate(nextOrig, newCode) else 1.0
                     state.receiptDraft = draft.copy(
                         groupId = "",
                         newGroupCurrency = newCode,
                         currency = newCode,
+                        originalCurrency = nextOrig,
+                        exchangeRate = nextRate,
                     )
                 },
                 label = "Currency",
@@ -176,43 +140,63 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
                 containerColor = CBColors.Canvas,
             )
 
+            val trimmedSearch = search.trim()
+            fun addTypedGuest() {
+                if (trimmedSearch.isNotEmpty()) {
+                    val matchedContact = availableContacts.firstOrNull {
+                        it.name.equals(trimmedSearch, ignoreCase = true)
+                    }
+                    addPersonToDraft(
+                        matchedContact ?: Participant(
+                            participantId = state.newClientId(),
+                            name = trimmedSearch,
+                            placeholder = true,
+                            active = true,
+                            avatarColorIndex = draft.newGroupPeople.size % 7,
+                        )
+                    )
+                    search = ""
+                }
+            }
+
             CBTextField(
                 value = search,
                 onValueChange = { search = it },
-                placeholder = "Add from contacts or type name\u2026",
+                label = "Add people",
+                placeholder = "Search contacts or type a guest name\u2026",
                 containerColor = CBColors.Canvas,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { addTypedGuest() }),
                 trailing = {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Add person",
-                        tint = CBColors.Action,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clickable {
-                                val trimmed = search.trim()
-                                if (trimmed.isNotEmpty()) {
-                                    addPersonToDraft(
-                                        Participant(
-                                            participantId = state.newClientId(),
-                                            name = trimmed,
-                                            placeholder = true,
-                                            active = true,
-                                            avatarColorIndex = draft.newGroupPeople.size % 7,
-                                        )
-                                    )
-                                    search = ""
-                                }
-                            },
-                    )
+                    if (trimmedSearch.isNotEmpty()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add person",
+                            tint = CBColors.Action,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clickable { addTypedGuest() },
+                        )
+                    }
                 },
             )
 
             if (availableContacts.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val bleedPx = 16.dp.roundToPx()
+                        val widened = constraints.copy(
+                            maxWidth = (constraints.maxWidth + bleedPx * 2).coerceAtLeast(constraints.minWidth),
+                        )
+                        val placeable = measurable.measure(widened)
+                        layout(constraints.maxWidth, placeable.height) {
+                            placeable.place(-bleedPx, 0)
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    availableContacts.take(5).forEach { contact ->
+                    items(availableContacts, key = { it.participantId }) { contact ->
                         Surface(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -298,14 +282,36 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
             InfoBanner("We\u2019ll save these folks as a group so it\u2019s easy to split again later.")
         }
 
+        val pendingTypedName = search.trim().takeIf { raw ->
+            raw.isNotEmpty() && draft.newGroupPeople.none { it.name.equals(raw, ignoreCase = true) }
+        }
+        val totalPeopleCount = draft.newGroupPeople.size + if (pendingTypedName != null) 1 else 0
+        val canProceedToAssign = totalPeopleCount >= 2
+
         BottomDock {
             PrimaryButton(
-                text = "Next: Assign Items \u2192",
-                enabled = draft.newGroupPeople.isNotEmpty(),
+                text = if (canProceedToAssign) "Next: Assign Items ($totalPeopleCount people) \u2192" else "Add someone to split with",
+                enabled = canProceedToAssign,
                 onClick = {
+                    val finalPeople = if (pendingTypedName != null) {
+                        val matchedContact = availableContacts.firstOrNull {
+                            it.name.equals(pendingTypedName, ignoreCase = true)
+                        }
+                        search = ""
+                        draft.newGroupPeople + (matchedContact ?: Participant(
+                            participantId = state.newClientId(),
+                            name = pendingTypedName,
+                            placeholder = true,
+                            active = true,
+                            avatarColorIndex = draft.newGroupPeople.size % 7,
+                        ))
+                    } else {
+                        draft.newGroupPeople
+                    }
                     state.receiptDraft = draft.copy(
                         groupId = "",
-                        participantIds = draft.newGroupPeople.map { it.participantId },
+                        newGroupPeople = finalPeople,
+                        participantIds = finalPeople.map { it.participantId },
                     )
                     state.navigateTo(Screen.ReceiptAssign)
                 },
@@ -327,11 +333,7 @@ fun ReceiptChooseGroupScreen(state: AppStateHolder) {
 
     LaunchedEffect(selectedGroupId) {
         if (draft.groupId.isEmpty() && selectedGroup != null) {
-            state.receiptDraft = draft.copy(
-                groupId = selectedGroup.groupId,
-                currency = selectedGroup.currency,
-                participantIds = selectedGroup.activeMemberIds,
-            )
+            state.selectDraftGroup(selectedGroup.groupId)
         }
     }
 
@@ -362,13 +364,7 @@ fun ReceiptChooseGroupScreen(state: AppStateHolder) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                state.receiptDraft = draft.copy(
-                                    groupId = group.groupId,
-                                    currency = group.currency,
-                                    participantIds = group.activeMemberIds,
-                                )
-                            },
+                            .clickable { state.selectDraftGroup(group.groupId) },
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

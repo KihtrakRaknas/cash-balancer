@@ -29,11 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonOutline
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.AvatarColorSwatchRow
 import com.cashbalancer.app.components.BalanceScaleLogo
 import com.cashbalancer.app.components.CBTextField
+import com.cashbalancer.app.components.CountryDialOptions
+import com.cashbalancer.app.components.CountryDialPicker
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.PrimaryButton
@@ -85,24 +84,10 @@ import com.cashbalancer.app.model.OnboardingStep
 import com.cashbalancer.app.model.Screen
 import com.cashbalancer.app.model.avatarPaletteColor
 import com.cashbalancer.app.model.computeInitials
+import com.cashbalancer.app.model.validateUsernameFormat
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import kotlinx.coroutines.delay
-
-private data class CountryDialOption(
-    val flag: String,
-    val code: String,
-    val label: String,
-)
-
-private val DialOptions = listOf(
-    CountryDialOption("\uD83C\uDDFA\uD83C\uDDF8", "+1", "United States (+1)"),
-    CountryDialOption("\uD83C\uDDE8\uD83C\uDDE6", "+1", "Canada (+1)"),
-    CountryDialOption("\uD83C\uDDEC\uD83C\uDDE7", "+44", "United Kingdom (+44)"),
-    CountryDialOption("\uD83C\uDDEA\uD83C\uDDFA", "+33", "Europe (+33)"),
-    CountryDialOption("\uD83C\uDDE6\uD83C\uDDFA", "+61", "Australia (+61)"),
-    CountryDialOption("\uD83C\uDDEF\uD83C\uDDF5", "+81", "Japan (+81)"),
-)
 
 /**
  * Continuous physical receipt-printer onboarding implementing:
@@ -431,8 +416,7 @@ private fun WelcomeStripSection(
     upperBodyAlpha: Float,
     tailFadeProgress: Float,
 ) {
-    val selectedDial = DialOptions[state.onboardingDialIndex.coerceIn(0, DialOptions.lastIndex)]
-    var dialMenuExpanded by remember { mutableStateOf(false) }
+    val selectedDial = CountryDialOptions[state.onboardingDialIndex.coerceIn(0, CountryDialOptions.lastIndex)]
     val phoneInput = state.onboardingPhoneInput
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -488,53 +472,11 @@ private fun WelcomeStripSection(
                 minHeight = 50.dp,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 leading = {
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .then(
-                                    if (canAct) Modifier.clickable { dialMenuExpanded = true }
-                                    else Modifier
-                                )
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(text = selectedDial.flag, fontSize = 16.sp)
-                            Text(
-                                text = selectedDial.code,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CBColors.Ink,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Country code",
-                                tint = CBColors.Ink,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(20.dp)
-                                    .background(CBColors.InputBorder),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = dialMenuExpanded && canAct,
-                            onDismissRequest = { dialMenuExpanded = false },
-                        ) {
-                            DialOptions.forEachIndexed { idx, opt ->
-                                DropdownMenuItem(
-                                    text = { Text("${opt.flag}  ${opt.label}") },
-                                    onClick = {
-                                        state.onboardingDialIndex = idx
-                                        dialMenuExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    CountryDialPicker(
+                        selectedIndex = state.onboardingDialIndex,
+                        onSelectIndex = { state.onboardingDialIndex = it },
+                        enabled = canAct,
+                    )
                 },
             )
 
@@ -901,6 +843,7 @@ private fun RegistrationStripSection(
 
             Spacer(Modifier.height(12.dp))
 
+            val showLiveInitials = fullName.isNotBlank() || hasPhoto
             Box(
                 modifier = Modifier
                     .size(76.dp)
@@ -917,20 +860,21 @@ private fun RegistrationStripSection(
                 Surface(
                     modifier = Modifier.size(72.dp),
                     shape = CircleShape,
-                    color = if (hasPhoto) avatarPaletteColor(avatarColorIdx) else Color(0xFFDDF7E6),
+                    color = if (showLiveInitials) avatarPaletteColor(avatarColorIdx) else Color(0xFFDDF7E6),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (hasPhoto) {
+                        if (showLiveInitials) {
                             Text(
                                 text = computeInitials(fullName.ifBlank { "You" }),
                                 fontSize = 22.sp,
+                                lineHeight = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = CBColors.White,
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.PersonOutline,
-                                contentDescription = "Profile photo",
+                                contentDescription = "Avatar preview",
                                 tint = CBColors.Ink,
                                 modifier = Modifier.size(38.dp),
                             )
@@ -940,17 +884,17 @@ private fun RegistrationStripSection(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(27.dp),
+                        .size(26.dp),
                     shape = CircleShape,
                     color = CBColors.Action,
                     border = BorderStroke(2.dp, CBColors.Canvas),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.CameraAlt,
+                            imageVector = Icons.Rounded.Palette,
                             contentDescription = "Choose avatar color",
                             tint = CBColors.White,
-                            modifier = Modifier.size(13.5.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     }
                 }
@@ -959,22 +903,31 @@ private fun RegistrationStripSection(
             Spacer(Modifier.height(8.dp))
             AvatarColorSwatchRow(
                 selectedColorIndex = avatarColorIdx,
-                hasCustomColor = hasPhoto,
+                hasCustomColor = true,
                 onSelectColor = { idx ->
                     if (canAct) {
                         state.onboardingHasPhoto = true
                         state.onboardingAvatarColorIdx = idx
                     }
                 },
-                onClearCustom = {
-                    if (canAct) {
-                        state.onboardingHasPhoto = false
-                    }
-                },
             )
         }
 
         // Inputs group
+        val trimmedUser = username.trim().removePrefix("@").lowercase()
+        val liveFormatError = if (trimmedUser.isNotEmpty()) validateUsernameFormat(trimmedUser) else null
+        val liveAvailable = if (trimmedUser.isNotEmpty() && liveFormatError == null) {
+            state.checkUsernameAvailability(trimmedUser).getOrNull()
+        } else null
+        val usernameError = errorText
+            ?: liveFormatError
+            ?: if (liveAvailable == false) "Username @$trimmedUser is already taken." else null
+        val usernameHelper = when {
+            usernameError != null -> null
+            liveAvailable == true -> "\u2713 @$trimmedUser is available"
+            else -> "3\u201330 lowercase letters, numbers, or _"
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -984,7 +937,7 @@ private fun RegistrationStripSection(
                 value = fullName,
                 onValueChange = {
                     if (canAct) {
-                        state.onboardingFullName = it
+                        state.onboardingFullName = it.take(50)
                         errorText = null
                     }
                 },
@@ -999,13 +952,14 @@ private fun RegistrationStripSection(
                 value = username,
                 onValueChange = {
                     if (canAct) {
-                        state.onboardingUsername = it.removePrefix("@").lowercase()
+                        state.onboardingUsername = it.removePrefix("@").lowercase().take(30)
                         errorText = null
                     }
                 },
                 label = "Username",
                 placeholder = "username",
-                errorText = errorText,
+                helperText = usernameHelper,
+                errorText = usernameError,
                 enabled = isCurrentSection,
                 minHeight = 48.dp,
                 leading = {

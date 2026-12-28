@@ -83,6 +83,7 @@ import com.cashbalancer.app.model.Screen
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
+import com.cashbalancer.app.theme.ReceiptMonoFamily
 
 /**
  * Matches `spec/screens/group-settings/01 Group settings.png` directly:
@@ -128,13 +129,16 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                     color = CBColors.Ink,
                     textAlign = TextAlign.Center,
                 )
-                if (!group.description.isNullOrBlank()) {
-                    Text(
-                        text = "${group.description} \u00b7 ${group.currency}",
-                        fontSize = 12.5.sp,
-                        color = CBColors.TextMuted,
-                    )
-                }
+                Text(
+                    text = if (!group.description.isNullOrBlank()) {
+                        "${group.description} \u00b7 ${group.currency}"
+                    } else {
+                        "${group.currency} \u00b7 ${group.activeMembers.size} ${if (group.activeMembers.size == 1) "member" else "members"}"
+                    },
+                    fontSize = 12.5.sp,
+                    color = CBColors.TextMuted,
+                    textAlign = TextAlign.Center,
+                )
             }
 
             // Edit group / Members rows
@@ -358,15 +362,16 @@ fun EditGroupDetailsScreen(state: AppStateHolder, groupId: String) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     CBTextField(
                         value = name,
-                        onValueChange = { name = it },
+                        onValueChange = { name = it.take(50) },
                         label = "Group name",
                         placeholder = "Lake weekend",
                     )
                     CBTextField(
                         value = description,
-                        onValueChange = { description = it },
+                        onValueChange = { description = it.take(500) },
                         label = "Description (optional)",
                         placeholder = "Cabin rental, groceries & boat gas",
+                        helperText = "Group currency: ${group.currency} (set permanently when created)",
                     )
                 }
             }
@@ -757,7 +762,7 @@ fun InvitationLinkSheet(state: AppStateHolder) {
                     Surface(shape = RoundedCornerShape(8.dp), color = CBColors.MintTint) {
                         Text(
                             text = inv.shareUrl.removePrefix("https://"),
-                            fontFamily = MonoFamily,
+                            fontFamily = ReceiptMonoFamily,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = CBColors.Action,
@@ -768,7 +773,7 @@ fun InvitationLinkSheet(state: AppStateHolder) {
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryOutlineButton(
+                DangerOutlineButton(
                     text = "Revoke Link",
                     onClick = {
                         state.revokeInvitation(inv.groupId, inv.participantId)

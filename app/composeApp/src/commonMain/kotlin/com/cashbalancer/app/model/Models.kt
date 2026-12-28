@@ -1,6 +1,7 @@
 package com.cashbalancer.app.model
 
 import androidx.compose.ui.graphics.Color
+import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.theme.CBColors
 
 /**
@@ -90,6 +91,23 @@ fun formatE164ForDisplay(e164: String): String {
         "+1 ($area) $mid-$tail"
     } else {
         e164
+    }
+}
+
+private val VALID_USERNAME_REGEX = Regex("^[a-z0-9_]{3,30}$")
+
+/**
+ * Validates username syntax (`3..30` lowercase ASCII letters, digits, or underscores).
+ * Returns a plain-English validation message when invalid, or `null` when valid.
+ */
+fun validateUsernameFormat(raw: String): String? {
+    val clean = raw.trim().removePrefix("@").lowercase()
+    return when {
+        clean.isEmpty() -> "Choose a username."
+        clean.length < 3 -> "Username must be at least 3 characters."
+        clean.length > 30 -> "Username must be 30 characters or fewer."
+        !VALID_USERNAME_REGEX.matches(clean) -> "Use only lowercase letters, numbers, or underscores."
+        else -> null
     }
 }
 
@@ -430,6 +448,7 @@ data class ReceiptDraft(
     val discountMinor: Long = 0L,
     val splitTab: SplitTab = SplitTab.BY_ITEM,
     val fullBillMode: FullBillMode = FullBillMode.EVEN,
+    val evenExcludedIds: Set<String> = emptySet(),
     val ratioWeights: Map<String, Long> = emptyMap(),
     val customAmountsMinor: Map<String, Long> = emptyMap(),
     val hasReceiptImage: Boolean = true,
@@ -444,7 +463,13 @@ data class ReceiptDraft(
         get() = if (originalCurrency == null || originalCurrency == currency) {
             billTotalInReceiptCurrencyMinor
         } else {
-            kotlin.math.round(billTotalInReceiptCurrencyMinor * exchangeRate).toLong().coerceAtLeast(1L)
+            val converted = AllocationEngine.convertMinor(
+                amountMinor = billTotalInReceiptCurrencyMinor,
+                fromCurrency = originalCurrency,
+                toCurrency = currency,
+                majorRate = exchangeRate,
+            )
+            if (billTotalInReceiptCurrencyMinor > 0L) converted.coerceAtLeast(1L) else 0L
         }
 }
 

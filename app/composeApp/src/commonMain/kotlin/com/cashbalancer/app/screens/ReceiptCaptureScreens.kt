@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.DashedDivider
+import com.cashbalancer.app.components.InfoBanner
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.SecondaryOutlineButton
 import com.cashbalancer.app.math.AllocationEngine
@@ -361,6 +362,11 @@ fun ReceiptProcessingScreen(state: AppStateHolder, preselectedGroupId: String?) 
                 DashedDivider(verticalPadding = 11.dp)
                 ProcessingStageRow("Verifying totals", done = step >= 3, active = step == 2)
             }
+            Spacer(Modifier.height(14.dp))
+            InfoBanner(
+                text = "Your receipt photo stays on this device.",
+                center = true,
+            )
         }
 
         BottomDock {

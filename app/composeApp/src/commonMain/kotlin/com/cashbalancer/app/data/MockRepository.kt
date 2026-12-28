@@ -19,6 +19,7 @@ import com.cashbalancer.app.model.Profile
 import com.cashbalancer.app.model.Split
 import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.model.VerificationOutcome
+import com.cashbalancer.app.model.validateUsernameFormat
 
 data class ScannedReceiptSample(
     val merchantTitle: String,
@@ -348,6 +349,10 @@ class MockCashBalancerApi : CashBalancerApi {
         )
         val snacksTxId = "00000000-0000-4000-8000-000000000302"
         val concertTxId = "00000000-0000-4000-8000-000000000303"
+        val snacksOrder = nextOrder()
+        val concertOrder = nextOrder()
+        val snacksActivityOrder = nextOrder()
+        val concertActivityOrder = nextOrder()
         transactionsByGroup[gJimmyId] = mutableListOf(
             Transaction.Expense(
                 transactionId = concertTxId,
@@ -355,7 +360,7 @@ class MockCashBalancerApi : CashBalancerApi {
                 totalMinor = 2400L,
                 occurredAt = "Dec 24",
                 etag = "v1",
-                sortOrder = nextOrder(),
+                sortOrder = concertOrder,
                 title = "Concert ticket",
                 payers = mapOf(jimmyId to 2400L),
                 participantIds = listOf(aliceId),
@@ -379,7 +384,7 @@ class MockCashBalancerApi : CashBalancerApi {
                 totalMinor = 7500L,
                 occurredAt = "Dec 20",
                 etag = "v1",
-                sortOrder = nextOrder(),
+                sortOrder = snacksOrder,
                 title = "Party Snacks",
                 payers = mapOf(aliceId to 7500L),
                 participantIds = snacksParticipants,
@@ -407,11 +412,11 @@ class MockCashBalancerApi : CashBalancerApi {
                 actorId = jimmyId,
                 action = "transactionCreated",
                 summary = "Jimmy paid for Concert ticket",
-                detail = "Jimmy, Mary & Friends",
+                detail = "Paid for Alice",
                 amountMinor = 2400L,
                 transactionId = concertTxId,
                 createdAt = "Dec 24",
-                sortOrder = nextOrder(),
+                sortOrder = concertActivityOrder,
             ),
             ActivityRecord(
                 activityId = nextUuid(),
@@ -423,7 +428,7 @@ class MockCashBalancerApi : CashBalancerApi {
                 amountMinor = 7500L,
                 transactionId = snacksTxId,
                 createdAt = "Dec 20",
-                sortOrder = nextOrder(),
+                sortOrder = snacksActivityOrder,
             ),
         )
 
@@ -742,12 +747,15 @@ class MockCashBalancerApi : CashBalancerApi {
         avatarColorIndex: Int,
     ): Result<Profile> {
         val cleanName = name.trim()
-        val cleanUser = username.trim().removePrefix("@")
+        val cleanUser = username.trim().removePrefix("@").lowercase()
         if (cleanName.isEmpty()) {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Enter your full name."))
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Enter your full name."))
         }
-        if (cleanUser.isEmpty() || cleanUser.contains(" ")) {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Choose a username without spaces."))
+        if (cleanName.length > 50) {
+            return Result.failure(ApiError(400, "INVALID_REQUEST", "Name must be 50 characters or fewer."))
+        }
+        validateUsernameFormat(cleanUser)?.let { msg ->
+            return Result.failure(ApiError(400, "INVALID_REQUEST", msg))
         }
         val collision = accountsById.values.any { it.username.equals(cleanUser, ignoreCase = true) }
         if (collision) {
@@ -768,6 +776,17 @@ class MockCashBalancerApi : CashBalancerApi {
         return Result.success(profile)
     }
 
+    override fun checkUsernameAvailability(username: String): Result<Boolean> {
+        val cleanUser = username.trim().removePrefix("@").lowercase()
+        validateUsernameFormat(cleanUser)?.let { msg ->
+            return Result.failure(ApiError(400, "INVALID_REQUEST", msg))
+        }
+        val available = accountsById.values.none {
+            it.userId != currentUserId && it.username.equals(cleanUser, ignoreCase = true)
+        }
+        return Result.success(available)
+    }
+
     override fun getMyProfile(): Profile? = currentUserId?.let { accountsById[it] }
 
     override fun updateMyProfile(
@@ -779,14 +798,18 @@ class MockCashBalancerApi : CashBalancerApi {
     ): Result<Profile> {
         val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
         val current = accountsById.getValue(uid)
-        val nextName = name?.trim()?.ifEmpty { return Result.failure(ApiError(422, "VALIDATION_ERROR", "Name cannot be empty.")) } ?: current.name
-        val nextUsername = username?.trim()?.removePrefix("@")?.ifEmpty {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Username cannot be empty."))
+        val nextName = name?.trim()?.let { trimmed ->
+            if (trimmed.isEmpty()) return Result.failure(ApiError(400, "INVALID_REQUEST", "Name cannot be empty."))
+            if (trimmed.length > 50) return Result.failure(ApiError(400, "INVALID_REQUEST", "Name must be 50 characters or fewer."))
+            trimmed
+        } ?: current.name
+        val nextUsername = username?.trim()?.removePrefix("@")?.lowercase()?.let { cleaned ->
+            validateUsernameFormat(cleaned)?.let { msg ->
+                return Result.failure(ApiError(400, "INVALID_REQUEST", msg))
+            }
+            cleaned
         } ?: current.username
 
-        if (nextUsername.contains(" ")) {
-            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Username cannot contain spaces."))
-        }
         val collision = accountsById.values.any { it.userId != uid && it.username.equals(nextUsername, ignoreCase = true) }
         if (collision) {
             return Result.failure(ApiError(409, "CONFLICT", "Username @$nextUsername is already taken."))
@@ -1236,14 +1259,17 @@ class MockCashBalancerApi : CashBalancerApi {
         val list = invitationsByGroup.getOrPut(groupId) { mutableListOf() }
         val existing = list.firstOrNull { it.participantId == participantId }
         if (existing != null) {
-            if (existing.phoneNumber == phoneNumber && existing.username == username && existing.transactionId == transactionId) {
+            val sameTarget = existing.phoneNumber == phoneNumber && existing.username == username
+            val compatibleTx = transactionId == null || existing.transactionId == transactionId
+            if (sameTarget && compatibleTx) {
                 return Result.success(existing)
             }
             list.remove(existing)
         }
-        val token = participantId.takeLast(6)
+        val invId = generateClientUuid()
+        val token = invId.substringBefore("-")
         val created = Invitation(
-            invitationId = nextUuid(),
+            invitationId = invId,
             groupId = groupId,
             participantId = participantId,
             shareUrl = "https://cashbalancer.app/i/$token",
@@ -1634,6 +1660,78 @@ class MockCashBalancerApi : CashBalancerApi {
             action = "transactionUpdated",
             summary = "${actorName(uid)} updated ${updated.title}",
             detail = sg.name,
+            amountMinor = updated.totalMinor,
+            currency = sg.currency,
+            transactionId = updated.transactionId,
+        )
+        return Result.success(updated)
+    }
+
+    override fun updateSettlement(
+        groupId: String,
+        transactionId: String,
+        ifMatchEtag: String,
+        fromParticipantId: String,
+        toParticipantId: String,
+        totalMinor: Long,
+        paymentMethod: String,
+        occurredAt: String?,
+        originalCurrency: String?,
+        originalTotalMinor: Long?,
+    ): Result<Transaction.Settlement> {
+        val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
+        val sg = rawGroupsById[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Group not found."))
+        val list = transactionsByGroup[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
+        val idx = list.indexOfFirst { it.transactionId == transactionId }
+        if (idx < 0) return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
+        val existing = list[idx] as? Transaction.Settlement
+            ?: return Result.failure(ApiError(400, "INVALID_REQUEST", "Transaction type is immutable."))
+
+        if (ifMatchEtag.isBlank()) {
+            return Result.failure(ApiError(428, "PRECONDITION_REQUIRED", "Missing version header."))
+        }
+        if (existing.etag != ifMatchEtag) {
+            return Result.failure(ApiError(412, "STALE_VERSION", "This payment was updated by someone else. Please review the latest version."))
+        }
+        if (fromParticipantId == toParticipantId) {
+            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Payer and recipient must be different people."))
+        }
+        if (totalMinor <= 0L) {
+            return Result.failure(ApiError(422, "VALIDATION_ERROR", "Amount must be greater than zero."))
+        }
+        val activeIds = sg.members.filter { it.active }.map { it.participantId }.toSet()
+        if (fromParticipantId !in activeIds || toParticipantId !in activeIds) {
+            return Result.failure(ApiError(409, "CONFLICT", "Both members must be active in this group."))
+        }
+
+        val nextVersionNum = (existing.etag.removePrefix("v").toIntOrNull() ?: 1) + 1
+        val cleanOrigCurr = originalCurrency?.takeIf { it != sg.currency }
+        val updated = existing.copy(
+            totalMinor = totalMinor,
+            occurredAt = occurredAt?.takeIf { it.isNotBlank() } ?: existing.occurredAt,
+            updatedAt = "Just now",
+            originalCurrency = cleanOrigCurr,
+            originalTotalMinor = if (cleanOrigCurr != null) originalTotalMinor else null,
+            etag = "v$nextVersionNum",
+            fromParticipantId = fromParticipantId,
+            toParticipantId = toParticipantId,
+            paymentMethod = paymentMethod.trim().ifEmpty { existing.paymentMethod },
+        )
+
+        val candidateList = list.toMutableList().also { it[idx] = updated }
+        ensureInactiveMembersUnburdened(sg, candidateList)?.let { return Result.failure(it) }
+
+        list[idx] = updated
+        rawGroupsById[groupId] = sg.copy(lastActivityAt = "Just now")
+        autoUnarchiveNonzeroMembers(groupId)
+        val fromName = sg.members.firstOrNull { it.participantId == fromParticipantId }?.firstName ?: "Member"
+        val toName = sg.members.firstOrNull { it.participantId == toParticipantId }?.firstName ?: "Member"
+        recordActivity(
+            groupId = groupId,
+            actorId = uid,
+            action = "transactionUpdated",
+            summary = "${actorName(uid)} updated payment ($fromName \u2192 $toName)",
+            detail = "Via ${updated.paymentMethod}",
             amountMinor = updated.totalMinor,
             currency = sg.currency,
             transactionId = updated.transactionId,

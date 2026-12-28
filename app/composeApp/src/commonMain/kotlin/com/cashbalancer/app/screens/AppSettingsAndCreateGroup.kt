@@ -13,21 +13,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -44,13 +43,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.AvatarColorSwatchRow
 import com.cashbalancer.app.components.BottomSheetOverlay
 import com.cashbalancer.app.components.CBTextField
-import com.cashbalancer.app.components.CircleIconButton
+import com.cashbalancer.app.components.CountryDialOptions
+import com.cashbalancer.app.components.CountryDialPicker
 import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.CurrencyPicker
 import com.cashbalancer.app.components.CurrencyPickerStyle
@@ -66,9 +67,9 @@ import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.model.GroupArtworkPreset
 import com.cashbalancer.app.model.Participant
 import com.cashbalancer.app.model.PhoneVerificationChallenge
-import com.cashbalancer.app.model.SupportedCurrency
 import com.cashbalancer.app.model.avatarPaletteColor
 import com.cashbalancer.app.model.computeInitials
+import com.cashbalancer.app.model.validateUsernameFormat
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 
@@ -114,8 +115,8 @@ fun CreateGroupModal(state: AppStateHolder) {
         ) {
             CBTextField(
                 value = groupName,
-                onValueChange = { groupName = it },
-                label = "Group name (optional)",
+                onValueChange = { groupName = it.take(50) },
+                label = "Group name",
                 placeholder = "Roommates, Trip, Dinner crew\u2026",
             )
 
@@ -136,11 +137,20 @@ fun CreateGroupModal(state: AppStateHolder) {
             )
 
             val trimmedSearch = search.trim()
+            val allKnown = customGuests + contacts
+            val chosenParticipants = allKnown.filter { it.participantId in selectedIds }
+
             CBTextField(
                 value = search,
                 onValueChange = { search = it },
                 label = "Add people",
                 placeholder = "Search contacts or type a guest name\u2026",
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (trimmedSearch.isNotEmpty()) addCustomGuest(trimmedSearch)
+                    }
+                ),
                 trailing = {
                     if (trimmedSearch.isNotEmpty()) {
                         Icon(
@@ -155,15 +165,56 @@ fun CreateGroupModal(state: AppStateHolder) {
                 },
             )
 
-            val allKnown = customGuests + contacts
+            if (chosenParticipants.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    chosenParticipants.forEach { person ->
+                        Surface(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { selectedIds = selectedIds - person.participantId },
+                            shape = CircleShape,
+                            color = CBColors.MintTint,
+                            border = BorderStroke(1.dp, CBColors.MintBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = person.firstName,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CBColors.Action,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove ${person.name}",
+                                    tint = CBColors.Action,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             val allCandidates = allKnown.filter {
                 trimmedSearch.isBlank() || it.name.contains(trimmedSearch, ignoreCase = true)
-            }.take(5)
+            }
             val hasExactMatch = trimmedSearch.isNotEmpty() && allKnown.any {
                 it.name.equals(trimmedSearch, ignoreCase = true)
             }
 
-            Column {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 195.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 if (trimmedSearch.isNotEmpty() && !hasExactMatch) {
                     Surface(
                         modifier = Modifier
@@ -237,14 +288,33 @@ fun CreateGroupModal(state: AppStateHolder) {
         }
 
         val chosenParticipants = (customGuests + contacts).filter { it.participantId in selectedIds }
-        val buttonLabel = if (chosenParticipants.isEmpty()) {
-            "Create Solo Group"
-        } else {
-            "Create Group (${chosenParticipants.size + 1} people)"
+        val pendingTypedGuest = search.trim().takeIf { raw ->
+            raw.isNotEmpty() && (customGuests + contacts).none { it.name.equals(raw, ignoreCase = true) }
+        }
+        val effectivePeopleCount = chosenParticipants.size + if (pendingTypedGuest != null) 1 else 0
+        val canCreate = groupName.isNotBlank() || effectivePeopleCount > 0
+        val buttonLabel = when {
+            !canCreate -> "Enter a name or pick people"
+            effectivePeopleCount == 0 -> "Create Group"
+            else -> "Create Group (${effectivePeopleCount + 1} people)"
         }
         PrimaryButton(
             text = buttonLabel,
-            onClick = { state.createNewGroup(groupName, currency, chosenParticipants, artwork) },
+            enabled = canCreate,
+            onClick = {
+                val finalPeople = if (pendingTypedGuest != null) {
+                    chosenParticipants + Participant(
+                        participantId = state.newClientId(),
+                        name = pendingTypedGuest,
+                        placeholder = true,
+                        active = true,
+                        avatarColorIndex = (customGuests.size + 3) % 7,
+                    )
+                } else {
+                    chosenParticipants
+                }
+                state.createNewGroup(groupName, currency, finalPeople, artwork)
+            },
         )
     }
 }
@@ -295,8 +365,7 @@ fun AppSettingsScreen(state: AppStateHolder) {
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(profile.name, fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                        val phonePart = profile.formattedPhone ?: "No phone linked"
-                        Text("${profile.displayUsername} \u00b7 $phonePart", fontSize = 12.5.sp, color = CBColors.TextSubtle)
+                        Text("${profile.displayUsername} \u00b7 Profile & avatar", fontSize = 12.5.sp, color = CBColors.TextSubtle)
                     }
                     Text(
                         text = "Edit",
@@ -457,10 +526,26 @@ fun EditProfileSheet(state: AppStateHolder) {
                 }
             }
 
+            val trimmedUser = username.trim().removePrefix("@").lowercase()
+            val isUnchangedUsername = trimmedUser.equals(profile.username, ignoreCase = true)
+            val liveFormatErr = if (trimmedUser.isNotEmpty()) validateUsernameFormat(trimmedUser) else "Choose a username."
+            val liveAvail = if (liveFormatErr == null && !isUnchangedUsername) {
+                state.checkUsernameAvailability(trimmedUser).getOrNull()
+            } else null
+            val resolvedError = errorText
+                ?: liveFormatErr
+                ?: if (liveAvail == false) "Username @$trimmedUser is already taken." else null
+            val resolvedHelper = when {
+                resolvedError != null -> null
+                isUnchangedUsername -> "Current username"
+                liveAvail == true -> "\u2713 @$trimmedUser is available"
+                else -> "3\u201330 lowercase letters, numbers, or _"
+            }
+
             CBTextField(
                 value = name,
                 onValueChange = {
-                    name = it
+                    name = it.take(50)
                     errorText = null
                 },
                 label = "Full name",
@@ -469,11 +554,12 @@ fun EditProfileSheet(state: AppStateHolder) {
             CBTextField(
                 value = username,
                 onValueChange = {
-                    username = it.removePrefix("@").lowercase()
+                    username = it.removePrefix("@").lowercase().take(30)
                     errorText = null
                 },
                 label = "Username",
-                errorText = errorText,
+                helperText = resolvedHelper,
+                errorText = resolvedError,
                 leading = {
                     Text("@", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
                 },
@@ -481,6 +567,7 @@ fun EditProfileSheet(state: AppStateHolder) {
 
             PrimaryButton(
                 text = "Save Profile",
+                enabled = name.isNotBlank() && resolvedError == null,
                 onClick = {
                     val err = state.saveProfileEdits(name, username, hasPhoto, colorIdx)
                     if (err != null) errorText = err
@@ -492,9 +579,8 @@ fun EditProfileSheet(state: AppStateHolder) {
 
 @Composable
 fun LinkPhoneSheet(state: AppStateHolder) {
-    val dialCodes = listOf("+1", "+44", "+33", "+61", "+81")
-    var selectedDialCode by remember(state.showLinkPhoneSheet) { mutableStateOf("+1") }
-    var dialExpanded by remember(state.showLinkPhoneSheet) { mutableStateOf(false) }
+    var selectedDialIndex by remember(state.showLinkPhoneSheet) { mutableStateOf(0) }
+    val selectedDial = CountryDialOptions[selectedDialIndex.coerceIn(0, CountryDialOptions.lastIndex)]
     var phoneInput by remember(state.showLinkPhoneSheet) {
         val current = state.profile?.formattedPhone?.removePrefix("+1 ")?.trim().orEmpty()
         mutableStateOf(current)
@@ -525,29 +611,10 @@ fun LinkPhoneSheet(state: AppStateHolder) {
                 errorText = errorText,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 leading = {
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .clickable { dialExpanded = true }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(selectedDialCode, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Country code", tint = CBColors.Ink, modifier = Modifier.size(16.dp))
-                        }
-                        DropdownMenu(expanded = dialExpanded, onDismissRequest = { dialExpanded = false }) {
-                            dialCodes.forEach { dc ->
-                                DropdownMenuItem(
-                                    text = { Text(dc) },
-                                    onClick = {
-                                        selectedDialCode = dc
-                                        dialExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
+                    CountryDialPicker(
+                        selectedIndex = selectedDialIndex,
+                        onSelectIndex = { selectedDialIndex = it },
+                    )
                 },
             )
             PrimaryButton(
@@ -556,7 +623,7 @@ fun LinkPhoneSheet(state: AppStateHolder) {
                     val fullPhone = if (phoneInput.trim().startsWith("+")) {
                         phoneInput.trim()
                     } else {
-                        "$selectedDialCode ${phoneInput.trim()}"
+                        "${selectedDial.code} ${phoneInput.trim()}"
                     }
                     state.startLinkPhone(fullPhone)
                         .onSuccess { challenge = it }
@@ -575,25 +642,57 @@ fun LinkPhoneSheet(state: AppStateHolder) {
                 errorText = errorText,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             )
-            Surface(
-                modifier = Modifier.clickable {
-                    code = "482190"
-                    errorText = null
-                },
-                shape = CircleShape,
-                color = CBColors.MintTint,
-                border = BorderStroke(1.dp, CBColors.MintBorder),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Demo: enter any 6 digits \u00b7 Tap to fill 482190",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CBColors.Action,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
-                )
+                Surface(
+                    modifier = Modifier.clickable {
+                        code = "482190"
+                        errorText = null
+                    },
+                    shape = CircleShape,
+                    color = CBColors.MintTint,
+                    border = BorderStroke(1.dp, CBColors.MintBorder),
+                ) {
+                    Text(
+                        text = "Demo: tap to fill 482190",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CBColors.Action,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Resend",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CBColors.Action,
+                        modifier = Modifier.clickable {
+                            state.startLinkPhone(challenge!!.phoneNumber).onSuccess {
+                                challenge = it
+                                state.showToast("Sent a new verification code")
+                            }
+                        },
+                    )
+                    Text(
+                        text = "Change number",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CBColors.TextMuted,
+                        modifier = Modifier.clickable {
+                            challenge = null
+                            code = ""
+                            errorText = null
+                        },
+                    )
+                }
             }
             PrimaryButton(
                 text = "Verify & Link Number",
+                enabled = code.length == 6,
                 onClick = {
                     state.confirmLinkPhone(challenge!!.verificationId, code)
                         .onSuccess {

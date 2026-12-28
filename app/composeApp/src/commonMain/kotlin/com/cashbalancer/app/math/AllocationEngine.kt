@@ -14,9 +14,49 @@ import com.cashbalancer.app.model.SplitTab
 import com.cashbalancer.app.model.SupportedCurrency
 import com.cashbalancer.app.model.Transaction
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToLong
 
 object AllocationEngine {
+
+    private fun minorScale(digits: Int): Double = 10.0.pow(digits)
+
+    /**
+     * Converts integer minor units from [fromCurrency] into integer minor units of [toCurrency]
+     * using [majorRate] (target major units per 1 source major unit), properly accounting for
+     * currencies with different decimal places (for example, 0-decimal `JPY` vs 2-decimal `USD`).
+     */
+    fun convertMinor(
+        amountMinor: Long,
+        fromCurrency: String,
+        toCurrency: String,
+        majorRate: Double,
+    ): Long {
+        if (fromCurrency.equals(toCurrency, ignoreCase = true)) return amountMinor
+        val fromSpec = SupportedCurrency.fromCode(fromCurrency)
+        val toSpec = SupportedCurrency.fromCode(toCurrency)
+        val majorFrom = amountMinor.toDouble() / minorScale(fromSpec.minorDigits)
+        val majorTo = majorFrom * majorRate
+        return (majorTo * minorScale(toSpec.minorDigits)).roundToLong()
+    }
+
+    /**
+     * Computes the implied major-unit exchange rate (`to` major units per 1 `from` major unit)
+     * from stored minor-unit totals.
+     */
+    fun impliedMajorRate(
+        fromMinor: Long,
+        fromCurrency: String,
+        toMinor: Long,
+        toCurrency: String,
+    ): Double {
+        if (fromMinor <= 0L || fromCurrency.equals(toCurrency, ignoreCase = true)) return 1.0
+        val fromSpec = SupportedCurrency.fromCode(fromCurrency)
+        val toSpec = SupportedCurrency.fromCode(toCurrency)
+        val majorFrom = fromMinor.toDouble() / minorScale(fromSpec.minorDigits)
+        val majorTo = toMinor.toDouble() / minorScale(toSpec.minorDigits)
+        return if (majorFrom > 0.0) majorTo / majorFrom else 1.0
+    }
 
     /**
      * Exact integer minor-unit formatter honoring ISO 4217 currency precision.
@@ -328,11 +368,20 @@ object AllocationEngine {
     /**
      * Live preview breakdown for a [ReceiptDraft] in the 3-step post-scan UI.
      */
-    fun previewDraftAllocation(draft: ReceiptDraft, rotationSlot: Int = 0): ExpenseAllocationBreakdown {
+    fun previewDraftAllocation(
+        draft: ReceiptDraft,
+        reviewedBy: Set<String> = emptySet(),
+        rotationSlot: Int = 0,
+    ): ExpenseAllocationBreakdown {
         val mode = if (draft.splitTab == SplitTab.BY_ITEM) ItemizationMode.ALLOCATED else ItemizationMode.INFORMATIONAL
+        val effectiveParticipants = if (draft.splitTab == SplitTab.FULL_BILL && draft.fullBillMode == FullBillMode.EVEN) {
+            draft.participantIds.filter { it !in draft.evenExcludedIds }.ifEmpty { draft.participantIds }
+        } else {
+            draft.participantIds
+        }
         val split: Split? = if (draft.splitTab == SplitTab.FULL_BILL) {
             when (draft.fullBillMode) {
-                FullBillMode.EVEN -> Split.Ratios(draft.participantIds.associateWith { 1L })
+                FullBillMode.EVEN -> Split.Ratios(effectiveParticipants.associateWith { 1L })
                 FullBillMode.RATIO -> Split.Ratios(
                     draft.participantIds.associateWith { (draft.ratioWeights[it] ?: 1L).coerceAtLeast(0L) }
                 )
@@ -345,7 +394,7 @@ object AllocationEngine {
         }
         return calculateExpenseAllocation(
             totalMinor = draft.totalInGroupCurrencyMinor,
-            participantIds = draft.participantIds,
+            participantIds = effectiveParticipants,
             itemizationMode = mode,
             split = split,
             items = draft.items,
@@ -354,7 +403,7 @@ object AllocationEngine {
                 tipMinor = draft.tipMinor,
                 discountMinor = draft.discountMinor,
             ),
-            reviewedBy = emptySet(),
+            reviewedBy = reviewedBy.intersect(effectiveParticipants.toSet()),
             rotationSlot = rotationSlot,
         )
     }

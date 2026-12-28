@@ -124,13 +124,14 @@ fun DashboardScreen(state: AppStateHolder) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Overall balance",
+                            text = if (summary.hasMultipleCurrencies) "Overall balance (est.)" else "Overall balance",
                             fontSize = 13.sp,
                             color = CBColors.TextMuted,
                         )
                         Spacer(Modifier.height(2.dp))
+                        val netFormatted = AllocationEngine.formatMinor(net, summaryCurrency, showPlus = net > 0L)
                         Text(
-                            text = AllocationEngine.formatMinor(net, summaryCurrency, showPlus = net > 0L),
+                            text = if (summary.hasMultipleCurrencies && net != 0L) "\u2248 $netFormatted" else netFormatted,
                             fontSize = 29.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.7).sp,
@@ -178,19 +179,19 @@ fun DashboardScreen(state: AppStateHolder) {
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Row {
-                            Text("Owed: ", fontSize = 13.sp, color = CBColors.TextMuted)
+                            Text("Owed to you: ", fontSize = 12.5.sp, color = CBColors.TextMuted)
                             Text(
                                 text = AllocationEngine.formatMinor(owedToYouMinor, summaryCurrency),
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (owedToYouMinor > 0L) CBColors.Action else CBColors.TextMuted,
                             )
                         }
                         Row {
-                            Text("You owe: ", fontSize = 13.sp, color = CBColors.TextMuted)
+                            Text("You owe: ", fontSize = 12.5.sp, color = CBColors.TextMuted)
                             Text(
                                 text = AllocationEngine.formatMinor(youOweMinor, summaryCurrency),
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (youOweMinor > 0L) CBColors.Red else CBColors.TextMuted,
                             )
@@ -294,15 +295,33 @@ fun DashboardScreen(state: AppStateHolder) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(Modifier.height(2.dp))
+                                if (!topGroup.name.equals(topExpense.title, ignoreCase = true)) {
+                                    Text(
+                                        text = topGroup.name,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = CBColors.Action,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                val unclaimedClause = if (topExpense.unassignedCount > 0) {
+                                    " \u00b7 ${topExpense.unassignedCount} unclaimed"
+                                } else {
+                                    ""
+                                }
                                 Text(
-                                    text = "$payerLabel paid ${AllocationEngine.formatMinor(topExpense.totalMinor, topGroup.currency)} \u00b7 ${topExpense.unassignedCount} unclaimed",
+                                    text = "$payerLabel paid ${AllocationEngine.formatMinor(topExpense.totalMinor, topGroup.currency)}$unclaimedClause",
                                     fontSize = 12.5.sp,
                                     color = CBColors.TextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            StatusPill("Unresolved", PillTone.AMBER)
+                            StatusPill(
+                                text = if (!topExpense.resolved) "Unresolved" else "Needs review",
+                                tone = PillTone.AMBER,
+                            )
                         }
                         DashedDivider(verticalPadding = 9.dp)
                         Row(
@@ -494,14 +513,29 @@ fun DashboardScreen(state: AppStateHolder) {
                             }
                         }
 
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
-                            displayedGroups.forEachIndexed { idx, group ->
-                                if (idx > 0) DashedDivider(verticalPadding = 0.dp)
-                                DashboardGroupRow(
-                                    state = state,
-                                    group = group,
-                                    onClick = { state.navigateTo(Screen.GroupSummary(group.groupId)) },
-                                )
+                        if (displayedGroups.isEmpty()) {
+                            Text(
+                                text = if (state.showArchivedOnDashboard) {
+                                    "No archived groups."
+                                } else if (archivedGroups.isNotEmpty()) {
+                                    "All your groups are archived. Tap Archived (${archivedGroups.size}) above to view them."
+                                } else {
+                                    "Join your invitation above or tap + New Group to get started."
+                                },
+                                fontSize = 13.sp,
+                                color = CBColors.TextMuted,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            )
+                        } else {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
+                                displayedGroups.forEachIndexed { idx, group ->
+                                    if (idx > 0) DashedDivider(verticalPadding = 0.dp)
+                                    DashboardGroupRow(
+                                        state = state,
+                                        group = group,
+                                        onClick = { state.navigateTo(Screen.GroupSummary(group.groupId)) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -563,9 +597,12 @@ private fun DashboardGroupRow(
 ) {
     val others = group.activeMembers.filter { it.participantId != state.currentUserId }
     val memberCount = group.activeMembers.size
+    val uid = state.currentUserId
     val openCount = state.transactionsForGroup(group.groupId)
         .filterIsInstance<Transaction.Expense>()
-        .count { !it.resolved }
+        .count { exp ->
+            !exp.resolved || (exp.isReceipt && uid in exp.participantIds && uid !in exp.reviewedBy)
+        }
     val bal = group.myBalanceMinor
 
     val metaText = buildAnnotatedString {

@@ -427,4 +427,102 @@ class AllocationEngineTest {
         // Sammy's existing review is preserved across assignment changes
         assertTrue(sammyId in tacoAfterSplit.reviewedBy)
     }
+
+    @Test
+    fun foreignCurrencyConversionRespectsZeroDecimalJpyMinorUnits() {
+        // ¥1,000 JPY (1000 minor units, 0 decimals) at 0.0067 USD/JPY = $6.70 USD (670 cents, 2 decimals)
+        val usdCents = AllocationEngine.convertMinor(
+            amountMinor = 1000L,
+            fromCurrency = "JPY",
+            toCurrency = "USD",
+            majorRate = 0.0067,
+        )
+        assertEquals(670L, usdCents)
+
+        val implied = AllocationEngine.impliedMajorRate(
+            fromMinor = 1000L,
+            fromCurrency = "JPY",
+            toMinor = 670L,
+            toCurrency = "USD",
+        )
+        assertEquals(0.0067, implied, 0.00001)
+    }
+
+    @Test
+    fun usernameValidationSimpleExpenseEditSettlementEditAndResolvedUnreviewedAttentionWork() {
+        val state = com.cashbalancer.app.state.AppStateHolder()
+        // Username format & availability
+        assertTrue(state.checkUsernameAvailability("ab").isFailure)
+        assertTrue(state.checkUsernameAvailability("bad!name").isFailure)
+        assertEquals(false, state.checkUsernameAvailability("alicechen").getOrThrow())
+        assertEquals(true, state.checkUsernameAvailability("fresh_user_99").getOrThrow())
+
+        // Sign in as Alice
+        state.requestOnboardingCode("+1", "5551234567")
+        val verifyScreen = state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding
+        assertEquals("+1 (555) 123-4567", verifyScreen.phoneDisplay)
+        state.submitOnboardingCode("482190")
+
+        // SimpleExpense edit preserves ItemizationMode.NONE instead of converting into a receipt
+        val jimmyGroup = state.activeGroups().first { it.name.startsWith("Jimmy") }
+        // Chronological order: Dec 24 (Concert ticket) appears before Dec 20 (Party Snacks)
+        val jimmyTxs = state.transactionsForGroup(jimmyGroup.groupId)
+        assertEquals("Concert ticket", (jimmyTxs.first() as Transaction.Expense).title)
+
+        val concert = jimmyTxs.first() as Transaction.Expense
+        state.openExpenseInReceiptEditor(jimmyGroup.groupId, concert)
+        assertNotNull(state.editingSimpleExpense)
+        state.submitUpdatedSimpleExpense(
+            groupId = jimmyGroup.groupId,
+            existing = concert,
+            title = "VIP Concert ticket",
+            totalMinor = 3000L,
+            payerId = concert.primaryPayerId,
+            participantIds = concert.participantIds,
+            split = Split.Ratios(concert.participantIds.associateWith { 1L }),
+        )
+        val updatedConcert = state.transactionById(jimmyGroup.groupId, concert.transactionId) as Transaction.Expense
+        assertEquals(3000L, updatedConcert.totalMinor)
+        assertEquals(ItemizationMode.NONE, updatedConcert.itemizationMode)
+        assertFalse(updatedConcert.isReceipt)
+
+        // Settlement editing updates amount and payment method
+        val lakeGroup = state.activeGroups().first { it.name == "Lake weekend" }
+        val settlement = state.transactionsForGroup(lakeGroup.groupId)
+            .filterIsInstance<Transaction.Settlement>()
+            .first()
+        state.openEditSettlementSheet(lakeGroup.groupId, settlement)
+        assertNotNull(state.editingSettlement)
+        state.submitUpdatedSettlement(
+            groupId = lakeGroup.groupId,
+            existing = settlement,
+            fromParticipantId = settlement.fromParticipantId,
+            toParticipantId = settlement.toParticipantId,
+            totalMinor = 2500L,
+            paymentMethod = "Zelle",
+        )
+        val updatedSettlement = state.transactionById(lakeGroup.groupId, settlement.transactionId) as Transaction.Settlement
+        assertEquals(2500L, updatedSettlement.totalMinor)
+        assertEquals("Zelle", updatedSettlement.paymentMethod)
+
+        // Canceling "+ Add missing item" leaves zero phantom items on receiptDraft
+        state.startScannedReceiptDraft(null)
+        val countBefore = state.receiptDraft!!.items.size
+        state.openNewDraftItemSheet()
+        state.dismissDraftItemSheet()
+        assertEquals(countBefore, state.receiptDraft!!.items.size)
+
+        // Pre-assigned (resolved = true) allocated receipt still needing Alice's review stays in Needs Attention
+        val sammyGroup = state.activeGroups().first { it.name == "Sammy & Terry" }
+        val taco = state.transactionsForGroup(sammyGroup.groupId)
+            .filterIsInstance<Transaction.Expense>()
+            .first { it.title == "Taco Night" }
+        val nachosId = taco.items.first { it.title == "Shared Nachos" }.itemId
+        val terryId = sammyGroup.activeMembers.first { it.firstName == "Terry" }.participantId
+        state.updateItemAssigneesOnSavedExpense(sammyGroup.groupId, taco, nachosId, setOf(terryId))
+        val resolvedTaco = state.transactionById(sammyGroup.groupId, taco.transactionId) as Transaction.Expense
+        assertTrue(resolvedTaco.resolved)
+        assertFalse(state.currentUserId in resolvedTaco.reviewedBy)
+        assertTrue(state.needsAttentionExpenses().any { it.second.transactionId == resolvedTaco.transactionId })
+    }
 }

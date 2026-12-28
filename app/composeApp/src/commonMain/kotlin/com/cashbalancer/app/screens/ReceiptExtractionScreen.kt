@@ -1,15 +1,8 @@
 package com.cashbalancer.app.screens
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,90 +14,48 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AttachMoney
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.PieChart
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cashbalancer.app.components.ActionChevronLink
 import com.cashbalancer.app.components.AmountSummaryRow
-import com.cashbalancer.app.components.AvatarStack
 import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.BottomSheetOverlay
 import com.cashbalancer.app.components.CBCurrencyField
 import com.cashbalancer.app.components.CBTextField
-import com.cashbalancer.app.components.CircleIconButton
-import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.CurrencyPicker
 import com.cashbalancer.app.components.CurrencyPickerStyle
 import com.cashbalancer.app.components.DashedDivider
-import com.cashbalancer.app.components.FullBillModeSelector
-import com.cashbalancer.app.components.FullBillParticipantSharesList
-import com.cashbalancer.app.components.InfoBanner
-import com.cashbalancer.app.components.InlineReviewedLabel
-import com.cashbalancer.app.components.ItemAssignmentCard
 import com.cashbalancer.app.components.MintScreenContainer
-import com.cashbalancer.app.components.PaidBySelectorRow
-import com.cashbalancer.app.components.PersonAvatar
-import com.cashbalancer.app.components.PillBackButton
 import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
-import com.cashbalancer.app.components.ScreenTitleHeader
-import com.cashbalancer.app.components.SecondaryOutlineButton
-import com.cashbalancer.app.components.SegmentedControl
 import com.cashbalancer.app.components.SerratedReceiptCard
 import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.components.StepHeaderBar
 import com.cashbalancer.app.math.AllocationEngine
-import com.cashbalancer.app.model.ExpenseItem
-import com.cashbalancer.app.model.FullBillMode
-import com.cashbalancer.app.model.ItemizationMode
-import com.cashbalancer.app.model.Participant
+import com.cashbalancer.app.model.ReceiptDraft
 import com.cashbalancer.app.model.Screen
-import com.cashbalancer.app.model.SplitTab
 import com.cashbalancer.app.model.SupportedCurrency
-import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
@@ -207,7 +158,7 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { state.editingDraftItem = item },
+                            .clickable { state.openEditDraftItemSheet(item) },
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -283,15 +234,7 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            val blank = ExpenseItem(
-                                itemId = state.newClientId(),
-                                title = "Item ${draft.items.size + 1}",
-                                amountMinor = 1000L,
-                            )
-                            state.receiptDraft = draft.copy(items = draft.items + blank)
-                            state.editingDraftItem = blank
-                        }
+                        .clickable { state.openNewDraftItemSheet() }
                         .padding(vertical = 3.dp),
                 )
                 DashedDivider(verticalPadding = 10.dp)
@@ -436,9 +379,15 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
         }
 
         val hasExistingGroups = state.activeGroups().isNotEmpty()
+        val preselectedGroup = state.preselectedReceiptGroupId?.let { state.groupById(it) }
+        val nextLabel = when {
+            preselectedGroup != null -> "Next: Split with ${preselectedGroup.name} \u2192"
+            hasExistingGroups -> "Next: Choose Group \u2192"
+            else -> "Next: Add People \u2192"
+        }
         BottomDock {
             PrimaryButton(
-                text = if (hasExistingGroups) "Next: Choose Group \u2192" else "Next: Add People \u2192",
+                text = nextLabel,
                 enabled = draft.items.isNotEmpty() && draft.billTotalInReceiptCurrencyMinor > 0L,
                 onClick = {
                     val next = if (hasExistingGroups) Screen.ReceiptChooseGroup else Screen.ReceiptCreateGroup
@@ -462,16 +411,22 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
 }
 
 @Composable
-private fun EditReceiptChargesSheet(
+internal fun EditReceiptChargesSheet(
     visible: Boolean,
-    draft: com.cashbalancer.app.model.ReceiptDraft,
+    draft: ReceiptDraft,
     currency: String,
     onDismiss: () -> Unit,
     onSave: (Long, Long, Long) -> Unit,
 ) {
-    var taxStr by remember(visible) { mutableStateOf(AllocationEngine.formatMinorPlainInput(draft.taxMinor, currency)) }
-    var tipStr by remember(visible) { mutableStateOf(AllocationEngine.formatMinorPlainInput(draft.tipMinor, currency)) }
-    var discStr by remember(visible) { mutableStateOf(AllocationEngine.formatMinorPlainInput(draft.discountMinor, currency)) }
+    var taxStr by remember(visible, currency) {
+        mutableStateOf(if (draft.taxMinor > 0L) AllocationEngine.formatMinorPlainInput(draft.taxMinor, currency) else "")
+    }
+    var tipStr by remember(visible, currency) {
+        mutableStateOf(if (draft.tipMinor > 0L) AllocationEngine.formatMinorPlainInput(draft.tipMinor, currency) else "")
+    }
+    var discStr by remember(visible, currency) {
+        mutableStateOf(if (draft.discountMinor > 0L) AllocationEngine.formatMinorPlainInput(draft.discountMinor, currency) else "")
+    }
     val sym = SupportedCurrency.fromCode(currency).symbol
 
     BottomSheetOverlay(visible = visible, onDismiss = onDismiss) {
@@ -483,8 +438,8 @@ private fun EditReceiptChargesSheet(
         PrimaryButton(
             text = "Update Charges",
             onClick = {
-                val tax = AllocationEngine.parseMajorToMinor(taxStr, currency) ?: draft.taxMinor
-                val tip = AllocationEngine.parseMajorToMinor(tipStr, currency) ?: draft.tipMinor
+                val tax = AllocationEngine.parseMajorToMinor(taxStr, currency) ?: 0L
+                val tip = AllocationEngine.parseMajorToMinor(tipStr, currency) ?: 0L
                 val disc = AllocationEngine.parseMajorToMinor(discStr, currency) ?: 0L
                 onSave(tax, tip, disc)
             },

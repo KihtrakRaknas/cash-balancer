@@ -68,9 +68,12 @@ fun ActivityFeedScreen(state: AppStateHolder) {
     val needsAttention = state.needsAttentionExpenses().filter { (group, _) ->
         selectedGroup == null || group.groupId == selectedGroup.groupId
     }
+    val needsAttentionIds = remember(needsAttention) {
+        needsAttention.map { it.second.transactionId }.toSet()
+    }
     val recentResolved = state.recentActivityTransactions().filter { (group, tx) ->
         (selectedGroup == null || group.groupId == selectedGroup.groupId) &&
-            !(tx is Transaction.Expense && !tx.resolved)
+            tx.transactionId !in needsAttentionIds
     }
 
     MintScreenContainer {
@@ -229,10 +232,26 @@ fun ActivityFeedScreen(state: AppStateHolder) {
                                                 color = CBColors.Ink,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
                                             )
-                                            StatusPill("Unresolved", PillTone.AMBER)
+                                            StatusPill(
+                                                text = if (!exp.resolved) "Unresolved" else "Needs review",
+                                                tone = PillTone.AMBER,
+                                            )
                                         }
                                         Spacer(Modifier.height(2.dp))
+                                        val showDistinctGroup = selectedGroup == null &&
+                                            !group.name.equals(exp.title, ignoreCase = true)
+                                        if (showDistinctGroup) {
+                                            Text(
+                                                text = "${group.name} \u00b7 ${exp.occurredAt}",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = CBColors.TextMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         val metaLine = buildAnnotatedString {
                                             append("$payerName paid ${AllocationEngine.formatMinor(exp.totalMinor, group.currency)} \u00b7 ")
                                             if (needsMyReview) {

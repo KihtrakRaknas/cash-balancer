@@ -41,6 +41,8 @@ interface CashBalancerApi {
         avatarColorIndex: Int = 0,
     ): Result<Profile>
 
+    fun checkUsernameAvailability(username: String): Result<Boolean>
+
     fun getMyProfile(): Profile?
 
     fun updateMyProfile(
@@ -166,6 +168,19 @@ interface CashBalancerApi {
         adjustments: Adjustments,
         hasReceiptImage: Boolean,
     ): Result<Transaction.Expense>
+
+    fun updateSettlement(
+        groupId: String,
+        transactionId: String,
+        ifMatchEtag: String,
+        fromParticipantId: String,
+        toParticipantId: String,
+        totalMinor: Long,
+        paymentMethod: String,
+        occurredAt: String? = null,
+        originalCurrency: String? = null,
+        originalTotalMinor: Long? = null,
+    ): Result<Transaction.Settlement>
 
     fun markReviewed(
         groupId: String,

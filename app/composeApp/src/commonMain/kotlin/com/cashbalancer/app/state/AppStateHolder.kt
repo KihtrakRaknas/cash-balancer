@@ -32,12 +32,23 @@ import com.cashbalancer.app.model.Split
 import com.cashbalancer.app.model.SplitTab
 import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.model.VerificationOutcome
+import com.cashbalancer.app.model.formatE164ForDisplay
 
 data class SettleUpPrefill(
     val groupId: String,
     val fromParticipantId: String,
     val toParticipantId: String,
     val amountMinor: Long,
+)
+
+data class EditingSimpleExpenseContext(
+    val groupId: String,
+    val expense: Transaction.Expense,
+)
+
+data class EditingSettlementContext(
+    val groupId: String,
+    val settlement: Transaction.Settlement,
 )
 
 /**
@@ -48,6 +59,7 @@ data class BalanceSummary(
     val owedToYouMinor: Long,
     val youOweMinor: Long,
     val currency: String,
+    val hasMultipleCurrencies: Boolean = false,
 ) {
     val netMinor: Long
         get() = owedToYouMinor - youOweMinor
@@ -90,6 +102,7 @@ class AppStateHolder(
 
     // 3-step receipt flow state
     var receiptDraft by mutableStateOf<ReceiptDraft?>(null)
+    var preselectedReceiptGroupId by mutableStateOf<String?>(null)
     var lastSavedReceiptContext by mutableStateOf<Pair<String, String>?>(null) // groupId to txId
     var shouldAnimateCheckmark by mutableStateOf(false)
 
@@ -98,11 +111,14 @@ class AppStateHolder(
     var showAddMenuForGroupId by mutableStateOf<String?>(null)
     var showAddExpenseForGroupId by mutableStateOf<String?>(null)
     var addExpenseInitialTab by mutableStateOf(SplitTab.FULL_BILL)
+    var editingSimpleExpense by mutableStateOf<EditingSimpleExpenseContext?>(null)
     var showSettleUpForGroupId by mutableStateOf<String?>(null)
     var settleUpPrefill by mutableStateOf<SettleUpPrefill?>(null)
+    var editingSettlement by mutableStateOf<EditingSettlementContext?>(null)
     var showShareSheetContext by mutableStateOf<Pair<String, String>?>(null) // groupId to txId
     var showInvitationSheet by mutableStateOf<Invitation?>(null)
     var editingDraftItem by mutableStateOf<ExpenseItem?>(null)
+    var isAddingNewDraftItem by mutableStateOf(false)
     var showEditParticipantsSheet by mutableStateOf(false)
     var showEditProfileSheet by mutableStateOf(false)
     var showLinkPhoneSheet by mutableStateOf(false)
@@ -184,14 +200,20 @@ class AppStateHolder(
         revision
         val groups = activeGroups()
         val primaryCurrency = groups.firstOrNull()?.currency ?: "USD"
+        val hasMultiCurrency = groups.map { it.currency.uppercase() }.distinct().size > 1
         var owedToYouMinor = 0L
         var youOweMinor = 0L
         for (group in groups) {
-            val balanceInPrimary = if (group.currency == primaryCurrency) {
+            val balanceInPrimary = if (group.currency.equals(primaryCurrency, ignoreCase = true)) {
                 group.myBalanceMinor
             } else {
                 val rate = exchangeRate(group.currency, primaryCurrency)
-                kotlin.math.round(group.myBalanceMinor * rate).toLong()
+                AllocationEngine.convertMinor(
+                    amountMinor = group.myBalanceMinor,
+                    fromCurrency = group.currency,
+                    toCurrency = primaryCurrency,
+                    majorRate = rate,
+                )
             }
             if (balanceInPrimary > 0L) owedToYouMinor += balanceInPrimary
             else if (balanceInPrimary < 0L) youOweMinor += -balanceInPrimary
@@ -200,19 +222,23 @@ class AppStateHolder(
             owedToYouMinor = owedToYouMinor,
             youOweMinor = youOweMinor,
             currency = primaryCurrency,
+            hasMultipleCurrencies = hasMultiCurrency,
         )
     }
 
     /**
-     * Unresolved allocated receipts across all active groups (`Needs Attention`).
-     * Prioritizes receipts where the signed-in user's own review is still needed.
+     * Allocated receipts across all active groups that need attention: either unresolved
+     * (unclaimed items) or still awaiting the signed-in user's review.
      */
     fun needsAttentionExpenses(): List<Pair<Group, Transaction.Expense>> {
         revision
         val uid = currentUserId
         return activeGroups().flatMap { g ->
-            api.listTransactions(g.groupId, resolved = false)
+            val unresolved = api.listTransactions(g.groupId, resolved = false)
+            val unreviewedByMe = api.listTransactions(g.groupId, reviewedByMe = false)
+            (unresolved + unreviewedByMe)
                 .filterIsInstance<Transaction.Expense>()
+                .distinctBy { it.transactionId }
                 .map { g to it }
         }.sortedWith(
             compareByDescending<Pair<Group, Transaction.Expense>> { (_, exp) ->
@@ -273,6 +299,9 @@ class AppStateHolder(
         return when (prev) {
             Screen.Dashboard -> "Dashboard"
             Screen.ActivityFeed -> "Activity"
+            Screen.ReceiptExtractionReview -> "Review"
+            Screen.ReceiptChooseGroup -> "Groups"
+            Screen.ReceiptCreateGroup -> "People"
             is Screen.GroupSummary -> {
                 val name = groupById(prev.groupId)?.name ?: "Group"
                 if (avoidTitle != null && name.equals(avoidTitle, ignoreCase = true)) "Group" else name
@@ -321,7 +350,11 @@ class AppStateHolder(
         val e164 = normalizePhoneE164(countryCode, rawPhone)
         val challenge = api.startPhoneVerification(e164).getOrElse { return it.message }
         activeChallenge = challenge
-        val formattedDisplay = "$countryCode ${rawPhone.trim()}"
+        val formattedDisplay = if (e164.startsWith("+1") && e164.length == 12) {
+            formatE164ForDisplay(e164)
+        } else {
+            "$countryCode ${rawPhone.trim()}".trim()
+        }
         currentScreen = Screen.Onboarding(
             step = OnboardingStep.VERIFY_PHONE,
             previousStep = OnboardingStep.WELCOME,
@@ -330,6 +363,9 @@ class AppStateHolder(
         )
         return null
     }
+
+    fun checkUsernameAvailability(rawUsername: String): Result<Boolean> =
+        api.checkUsernameAvailability(rawUsername)
 
     fun resendOnboardingCode(phoneE164: String): Result<PhoneVerificationChallenge> =
         api.startPhoneVerification(phoneE164).onSuccess {
@@ -563,19 +599,25 @@ class AppStateHolder(
         api.addPlaceholder(groupId, name)
             .onSuccess { placeholder ->
                 val target = phoneOrUsername.trim()
-                val phone = target.takeIf { it.startsWith("+") }
-                val uname = target.takeIf { it.isNotEmpty() && !it.startsWith("+") }?.removePrefix("@")
-                val inv = api.issueInvitation(
+                val hasLetters = target.any { it.isLetter() }
+                val digitsOnly = target.filter { it.isDigit() }
+                val looksLikePhone = target.startsWith("+") || (!target.startsWith("@") && !hasLetters && digitsOnly.length >= 7)
+                val phone = if (looksLikePhone) {
+                    if (target.startsWith("+")) "+" + digitsOnly else normalizePhoneE164("+1", target)
+                } else null
+                val uname = if (!looksLikePhone && target.isNotEmpty()) target.removePrefix("@").lowercase() else null
+
+                api.issueInvitation(
                     groupId = groupId,
                     participantId = placeholder.participantId,
                     phoneNumber = phone,
                     username = uname,
-                ).getOrNull()
-                bump()
-                if (inv != null) {
+                ).onSuccess { inv ->
+                    bump()
                     showInvitationSheet = inv
-                } else {
-                    showToast("Added ${placeholder.name}")
+                }.onFailure { err ->
+                    bump()
+                    showAlert("Added ${placeholder.name}, but could not create invite", err.message ?: "Check the phone or username.")
                 }
             }
             .onFailure { showAlert("Could not add member", it.message ?: "Error") }
@@ -621,11 +663,24 @@ class AppStateHolder(
     // --- Expense & Settlement Sheets ---
 
     fun openAddExpenseSheet(groupId: String, initialTab: SplitTab = SplitTab.FULL_BILL) {
+        editingSimpleExpense = null
         addExpenseInitialTab = initialTab
         showAddExpenseForGroupId = groupId
     }
 
+    fun openEditSimpleExpenseSheet(groupId: String, expense: Transaction.Expense) {
+        editingSimpleExpense = EditingSimpleExpenseContext(groupId = groupId, expense = expense)
+        addExpenseInitialTab = SplitTab.FULL_BILL
+        showAddExpenseForGroupId = groupId
+    }
+
+    fun dismissAddExpenseSheet() {
+        showAddExpenseForGroupId = null
+        editingSimpleExpense = null
+    }
+
     fun openSettleUpSheet(groupId: String, prefill: SettleUpPrefill? = null) {
+        editingSettlement = null
         val resolvedPrefill = prefill ?: run {
             val g = groupById(groupId)
             val uid = currentUserId
@@ -643,6 +698,18 @@ class AppStateHolder(
         }
         settleUpPrefill = resolvedPrefill
         showSettleUpForGroupId = groupId
+    }
+
+    fun openEditSettlementSheet(groupId: String, settlement: Transaction.Settlement) {
+        editingSettlement = EditingSettlementContext(groupId = groupId, settlement = settlement)
+        settleUpPrefill = null
+        showSettleUpForGroupId = groupId
+    }
+
+    fun dismissSettleUpSheet() {
+        showSettleUpForGroupId = null
+        settleUpPrefill = null
+        editingSettlement = null
     }
 
     fun openSettleUpFromObligation(groupId: String, obligation: PaymentObligation) {
@@ -678,11 +745,46 @@ class AppStateHolder(
             itemizationMode = ItemizationMode.NONE,
             split = split,
         ).onSuccess {
-            showAddExpenseForGroupId = null
+            dismissAddExpenseSheet()
             bump()
             showToast("Added ${it.title}")
         }.onFailure {
             showAlert("Could not save expense", it.message ?: "Validation error")
+        }
+    }
+
+    fun submitUpdatedSimpleExpense(
+        groupId: String,
+        existing: Transaction.Expense,
+        title: String,
+        totalMinor: Long,
+        payerId: String,
+        participantIds: List<String>,
+        split: Split,
+        originalCurrency: String? = null,
+        originalTotalMinor: Long? = null,
+    ) {
+        api.updateExpense(
+            groupId = groupId,
+            transactionId = existing.transactionId,
+            ifMatchEtag = existing.etag,
+            title = title,
+            totalMinor = totalMinor,
+            originalCurrency = originalCurrency,
+            originalTotalMinor = originalTotalMinor,
+            payers = mapOf(payerId to totalMinor),
+            participantIds = participantIds,
+            itemizationMode = ItemizationMode.NONE,
+            split = split,
+            items = emptyList(),
+            adjustments = Adjustments(),
+            hasReceiptImage = false,
+        ).onSuccess {
+            dismissAddExpenseSheet()
+            bump()
+            showToast("Updated ${it.title}")
+        }.onFailure {
+            showAlert("Could not update expense", it.message ?: "Validation error")
         }
     }
 
@@ -710,7 +812,7 @@ class AppStateHolder(
             adjustments = adjustments,
             hasReceiptImage = false,
         ).onSuccess {
-            showAddExpenseForGroupId = null
+            dismissAddExpenseSheet()
             bump()
             showToast("Added ${it.title}")
         }.onFailure {
@@ -736,12 +838,41 @@ class AppStateHolder(
             originalCurrency = originalCurrency,
             originalTotalMinor = originalTotalMinor,
         ).onSuccess {
-            showSettleUpForGroupId = null
-            settleUpPrefill = null
+            dismissSettleUpSheet()
             bump()
             showToast("Payment recorded")
         }.onFailure {
             showAlert("Could not record payment", it.message ?: "Validation error")
+        }
+    }
+
+    fun submitUpdatedSettlement(
+        groupId: String,
+        existing: Transaction.Settlement,
+        fromParticipantId: String,
+        toParticipantId: String,
+        totalMinor: Long,
+        paymentMethod: String,
+        originalCurrency: String? = null,
+        originalTotalMinor: Long? = null,
+    ) {
+        api.updateSettlement(
+            groupId = groupId,
+            transactionId = existing.transactionId,
+            ifMatchEtag = existing.etag,
+            fromParticipantId = fromParticipantId,
+            toParticipantId = toParticipantId,
+            totalMinor = totalMinor,
+            paymentMethod = paymentMethod,
+            occurredAt = existing.occurredAt,
+            originalCurrency = originalCurrency,
+            originalTotalMinor = originalTotalMinor,
+        ).onSuccess {
+            dismissSettleUpSheet()
+            bump()
+            showToast("Payment updated")
+        }.onFailure {
+            showAlert("Could not update payment", it.message ?: "Validation error")
         }
     }
 
@@ -783,6 +914,7 @@ class AppStateHolder(
 
         val initialParticipants = boundGroup?.activeMemberIds ?: listOf(uid)
         val title = if (manualBlank) "Receipt" else sample.merchantTitle
+        preselectedReceiptGroupId = preselectedGroupId?.takeIf { groupById(it) != null }
 
         receiptDraft = ReceiptDraft(
             groupId = boundGroup?.groupId.orEmpty(),
@@ -804,6 +936,10 @@ class AppStateHolder(
 
     fun openExpenseInReceiptEditor(groupId: String, expense: Transaction.Expense) {
         val group = groupById(groupId) ?: return
+        if (expense.itemizationMode == ItemizationMode.NONE && !expense.hasReceiptImage) {
+            openEditSimpleExpenseSheet(groupId, expense)
+            return
+        }
         val splitTab = if (expense.itemizationMode == ItemizationMode.ALLOCATED) SplitTab.BY_ITEM else SplitTab.FULL_BILL
         val fullMode = when (val s = expense.split) {
             is Split.Amounts -> FullBillMode.AMOUNT
@@ -819,7 +955,12 @@ class AppStateHolder(
             ?: expense.shares.associate { it.participantId to it.amountMinor }
 
         val rate = if (expense.originalCurrency != null && expense.originalTotalMinor != null && expense.originalTotalMinor > 0L) {
-            expense.totalMinor.toDouble() / expense.originalTotalMinor.toDouble()
+            AllocationEngine.impliedMajorRate(
+                fromMinor = expense.originalTotalMinor,
+                fromCurrency = expense.originalCurrency,
+                toMinor = expense.totalMinor,
+                toCurrency = group.currency,
+            )
         } else 1.0
 
         receiptDraft = ReceiptDraft(
@@ -849,6 +990,47 @@ class AppStateHolder(
         )
         shouldAnimateCheckmark = false
         navigateTo(Screen.ReceiptAssign)
+    }
+
+    fun openNewDraftItemSheet() {
+        isAddingNewDraftItem = true
+        editingDraftItem = ExpenseItem(
+            itemId = generateClientUuid(),
+            title = "",
+            amountMinor = 0L,
+            quantity = 1,
+        )
+    }
+
+    fun openEditDraftItemSheet(item: ExpenseItem) {
+        isAddingNewDraftItem = false
+        editingDraftItem = item
+    }
+
+    fun dismissDraftItemSheet() {
+        editingDraftItem = null
+        isAddingNewDraftItem = false
+    }
+
+    fun saveDraftItemFromSheet(title: String, amountMinor: Long, quantity: Int) {
+        val d = receiptDraft ?: run {
+            dismissDraftItemSheet()
+            return
+        }
+        val item = editingDraftItem ?: return
+        val cleanTitle = title.trim().ifEmpty { "Item ${d.items.size + 1}" }
+        val updated = item.copy(
+            title = cleanTitle,
+            amountMinor = amountMinor.coerceAtLeast(0L),
+            quantity = quantity.coerceIn(1, 99),
+            needsCheck = false,
+        )
+        receiptDraft = if (isAddingNewDraftItem) {
+            d.copy(items = d.items + updated)
+        } else {
+            d.copy(items = d.items.map { if (it.itemId == updated.itemId) updated else it })
+        }
+        dismissDraftItemSheet()
     }
 
     fun addDraftItem(title: String, amountMinor: Long) {
@@ -883,15 +1065,45 @@ class AppStateHolder(
         val splitItems = (0 until qty).map { idx ->
             ExpenseItem(
                 itemId = generateClientUuid(),
-                title = "${item.title} (${idx + 1}/$qty)",
+                title = "${item.title.trim().ifEmpty { "Item" }} (${idx + 1}/$qty)",
                 amountMinor = base + if (idx < rem) 1L else 0L,
             )
         }
-        receiptDraft = d.copy(
-            items = d.items.flatMap { if (it.itemId == item.itemId) splitItems else listOf(it) }
-        )
-        editingDraftItem = null
+        val nextItems = if (isAddingNewDraftItem) {
+            d.items + splitItems
+        } else {
+            d.items.flatMap { if (it.itemId == item.itemId) splitItems else listOf(it) }
+        }
+        receiptDraft = d.copy(items = nextItems)
+        dismissDraftItemSheet()
         showToast("Split into $qty separate items")
+    }
+
+    fun selectDraftGroup(groupId: String) {
+        val d = receiptDraft ?: return
+        val group = groupById(groupId) ?: return
+        val billCurr = d.originalCurrency ?: d.currency
+        val nextOrig = billCurr.takeIf { !it.equals(group.currency, ignoreCase = true) }
+        val nextRate = if (nextOrig != null) exchangeRate(nextOrig, group.currency) else 1.0
+        receiptDraft = d.copy(
+            groupId = group.groupId,
+            currency = group.currency,
+            originalCurrency = nextOrig,
+            exchangeRate = nextRate,
+            participantIds = group.activeMemberIds,
+            evenExcludedIds = emptySet(),
+        )
+    }
+
+    fun toggleDraftEvenParticipant(participantId: String) {
+        val d = receiptDraft ?: return
+        val currentlyIncluded = d.participantIds.filter { it !in d.evenExcludedIds }
+        val nextExcluded = if (participantId in d.evenExcludedIds) {
+            d.evenExcludedIds - participantId
+        } else {
+            if (currentlyIncluded.size > 1) d.evenExcludedIds + participantId else d.evenExcludedIds
+        }
+        receiptDraft = d.copy(evenExcludedIds = nextExcluded)
     }
 
     fun toggleDraftItemAssignee(itemId: String, participantId: String) {
@@ -1013,10 +1225,29 @@ class AppStateHolder(
         }
 
         val resolvedParticipantIds = if (draft.groupId.isNotBlank()) {
-            draft.participantIds.filter { pid -> targetGroup.activeMembers.any { it.participantId == pid } }
+            val base = draft.participantIds.filter { pid -> targetGroup.activeMembers.any { it.participantId == pid } }
                 .ifEmpty { listOf(uid) }
+            if (draft.splitTab == SplitTab.FULL_BILL && draft.fullBillMode == FullBillMode.EVEN) {
+                base.filter { it !in draft.evenExcludedIds }.ifEmpty { base }
+            } else {
+                base
+            }
         } else {
-            targetGroup.activeMemberIds
+            val base = targetGroup.activeMemberIds
+            if (draft.splitTab == SplitTab.FULL_BILL && draft.fullBillMode == FullBillMode.EVEN) {
+                val excludedRemapped = draft.evenExcludedIds.mapNotNull { tempId ->
+                    if (tempId == uid) uid
+                    else {
+                        val tempPerson = draft.newGroupPeople.firstOrNull { it.participantId == tempId }
+                        targetGroup.activeMembers.firstOrNull {
+                            it.participantId != uid && tempPerson != null && it.name.equals(tempPerson.name, ignoreCase = true)
+                        }?.participantId
+                    }
+                }.toSet()
+                base.filter { it !in excludedRemapped }.ifEmpty { base }
+            } else {
+                base
+            }
         }
 
         val idRemap: Map<String, String> = if (draft.groupId.isNotBlank()) {
@@ -1217,15 +1448,30 @@ class AppStateHolder(
             }
     }
 
+    fun finishConfirmedReceiptToGroup(groupId: String) {
+        receiptDraft = null
+        preselectedReceiptGroupId = null
+        backStack.clear()
+        backStack.add(Screen.Dashboard)
+        currentScreen = Screen.GroupSummary(groupId)
+    }
+
     // --- Settings & Account ---
 
     fun saveProfileEdits(name: String, username: String, hasPhoto: Boolean, avatarColorIndex: Int): String? {
-        api.updateMyProfile(
-            name = name,
-            username = username,
-            hasPhoto = hasPhoto,
-            avatarColorIndex = avatarColorIndex,
-        ).getOrElse { return it.message }
+        val current = profile ?: return "Not signed in."
+        val cleanName = name.trim()
+        val cleanUser = username.trim().removePrefix("@").lowercase()
+        if (cleanName != current.name) {
+            api.updateMyProfile(name = cleanName).getOrElse { return it.message }
+        }
+        if (!cleanUser.equals(current.username, ignoreCase = true)) {
+            api.updateMyProfile(username = cleanUser).getOrElse { return it.message }
+        }
+        if (hasPhoto != current.hasPhoto || avatarColorIndex != current.avatarColorIndex) {
+            api.updateMyProfile(hasPhoto = hasPhoto, avatarColorIndex = avatarColorIndex)
+                .getOrElse { return it.message }
+        }
         bump()
         showEditProfileSheet = false
         showToast("Profile updated")

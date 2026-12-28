@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class LiveScreenSnapshotTest {
 
     private val outputDir = File(
-        "/Users/franklin/.gemini/antigravity/brain/109df615-be6e-416a-b5a1-8b8fd968f574/scratch/live_renders"
+        System.getProperty("cashbalancer.snapshots.dir") ?: "build/live_renders"
     )
 
     private fun renderScreenToPng(name: String, state: AppStateHolder) {
@@ -320,5 +320,109 @@ class LiveScreenSnapshotTest {
         sPhotoPreview.navigateTo(Screen.TransactionDetail(bistroGroup.groupId, bistroTx.transactionId))
         sPhotoPreview.showReceiptImagePreviewForTitle = "Bistro Dinner"
         renderScreenToPng("23_receipt_photo_preview", sPhotoPreview)
+
+        // 24. Receipt Processing Screen
+        val sProc = signedInAliceState()
+        sProc.navigateTo(Screen.ReceiptProcessing(null))
+        renderScreenToPng("24_receipt_processing", sProc)
+
+        // 25. Receipt Create Group Screen (Step 2a)
+        val sCreateReceiptGroup = signedInAliceState()
+        sCreateReceiptGroup.startScannedReceiptDraft(null)
+        sCreateReceiptGroup.navigateTo(Screen.ReceiptCreateGroup)
+        renderScreenToPng("25_receipt_create_group", sCreateReceiptGroup)
+
+        // 26. Edit Participants Sheet (Step 2c)
+        val sEditParticipants = signedInAliceState()
+        sEditParticipants.startScannedReceiptDraft(jimmyGroup.groupId)
+        sEditParticipants.navigateTo(Screen.ReceiptChooseGroup)
+        sEditParticipants.showEditParticipantsSheet = true
+        renderScreenToPng("26_edit_participants_sheet", sEditParticipants)
+
+        // 27. Receipt Assign — Full Bill Even & Amount
+        val sFullEven = signedInAliceState()
+        sFullEven.startScannedReceiptDraft(bistroGroup.groupId)
+        sFullEven.setDraftSplitTab(SplitTab.FULL_BILL)
+        sFullEven.setDraftFullBillMode(FullBillMode.EVEN)
+        sFullEven.navigateTo(Screen.ReceiptAssign)
+        renderScreenToPng("27a_receipt_full_bill_even", sFullEven)
+
+        val sFullAmt = signedInAliceState()
+        sFullAmt.startScannedReceiptDraft(bistroGroup.groupId)
+        sFullAmt.setDraftSplitTab(SplitTab.FULL_BILL)
+        sFullAmt.setDraftFullBillMode(FullBillMode.AMOUNT)
+        sFullAmt.navigateTo(Screen.ReceiptAssign)
+        renderScreenToPng("27b_receipt_full_bill_amount", sFullAmt)
+
+        // 28. Group Summary — You Owe (-$27.00 Sammy & Terry)
+        val sGroupYouOwe = signedInAliceState()
+        sGroupYouOwe.navigateTo(Screen.GroupSummary(sammyGroup.groupId))
+        renderScreenToPng("28_group_summary_you_owe", sGroupYouOwe)
+
+        // 29. Transaction Detail — Simple Expense ("Concert ticket") & Settlement ("Albert paid Alice")
+        val sSimpleTx = signedInAliceState()
+        val concertTx = sSimpleTx.transactionsForGroup(jimmyGroup.groupId).first {
+            it is com.cashbalancer.app.model.Transaction.Expense && it.title == "Concert ticket"
+        }
+        sSimpleTx.navigateTo(Screen.TransactionDetail(jimmyGroup.groupId, concertTx.transactionId))
+        renderScreenToPng("29a_simple_expense_detail", sSimpleTx)
+
+        val sSettlementTx = signedInAliceState()
+        val settleTx = sSettlementTx.transactionsForGroup(lakeGroup.groupId)
+            .filterIsInstance<com.cashbalancer.app.model.Transaction.Settlement>()
+            .first()
+        sSettlementTx.navigateTo(Screen.TransactionDetail(lakeGroup.groupId, settleTx.transactionId))
+        renderScreenToPng("29b_settlement_detail", sSettlementTx)
+
+        // 30. Share Receipt Sheet
+        val sShare = signedInAliceState()
+        sShare.navigateTo(Screen.TransactionDetail(bistroGroup.groupId, bistroTx.transactionId))
+        sShare.showShareSheetContext = bistroGroup.groupId to bistroTx.transactionId
+        renderScreenToPng("30_share_receipt_sheet", sShare)
+
+        // 31. Invitation Link Sheet
+        val sInviteSheet = signedInAliceState()
+        sInviteSheet.navigateTo(Screen.GroupMembers(bistroGroup.groupId))
+        val jordan = bistroGroup.activeMembers.first { it.placeholder }
+        sInviteSheet.openPlaceholderInviteLink(bistroGroup.groupId, jordan.participantId)
+        renderScreenToPng("31_invitation_link_sheet", sInviteSheet)
+
+        // 32. Edit Receipt Item Sheet (with 3x qty unroll)
+        val sEditItem = signedInAliceState()
+        sEditItem.startScannedReceiptDraft(null)
+        sEditItem.editingDraftItem = sEditItem.receiptDraft!!.items.last()
+        renderScreenToPng("32_edit_receipt_item_sheet", sEditItem)
+
+        // 33. Edit Profile Sheet
+        val sEditProf = signedInAliceState()
+        sEditProf.navigateTo(Screen.AppSettings)
+        sEditProf.showEditProfileSheet = true
+        renderScreenToPng("33_edit_profile_sheet", sEditProf)
+
+        // 34. Group Activity History Sheet
+        val sHist = signedInAliceState()
+        sHist.navigateTo(Screen.GroupSummary(jimmyGroup.groupId))
+        sHist.showGroupActivitySheetForId = jimmyGroup.groupId
+        renderScreenToPng("34_group_activity_history_sheet", sHist)
+
+        // 35. Edit Simple Expense Sheet (AddExpenseSheet in edit mode preserving ItemizationMode.NONE)
+        val sEditSimple = signedInAliceState()
+        sEditSimple.navigateTo(Screen.TransactionDetail(jimmyGroup.groupId, concertTx.transactionId))
+        sEditSimple.openEditSimpleExpenseSheet(jimmyGroup.groupId, concertTx as com.cashbalancer.app.model.Transaction.Expense)
+        renderScreenToPng("35_edit_simple_expense_sheet", sEditSimple)
+
+        // 36. Edit Settlement Sheet (SettleUpSheet in edit mode)
+        val sEditSettle = signedInAliceState()
+        sEditSettle.navigateTo(Screen.TransactionDetail(lakeGroup.groupId, settleTx.transactionId))
+        sEditSettle.openEditSettlementSheet(lakeGroup.groupId, settleTx)
+        renderScreenToPng("36_edit_settlement_sheet", sEditSettle)
+
+        // 37. Edit Saved Itemized Receipt (editable title, participants bar, + Add item, Tax/Tip Edit)
+        val sEditSavedReceipt = signedInAliceState()
+        sEditSavedReceipt.openExpenseInReceiptEditor(
+            bistroGroup.groupId,
+            bistroTx as com.cashbalancer.app.model.Transaction.Expense,
+        )
+        renderScreenToPng("37_edit_saved_receipt_screen", sEditSavedReceipt)
     }
 }
