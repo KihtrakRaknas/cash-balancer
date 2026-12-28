@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,18 +41,20 @@ import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.ActionChevronLink
 import com.cashbalancer.app.components.AvatarStack
 import com.cashbalancer.app.components.BalanceScaleLogo
-import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.DashedDivider
+import com.cashbalancer.app.components.GroupArtworkAvatar
 import com.cashbalancer.app.components.MintScreenContainer
-import com.cashbalancer.app.components.PrimaryButton
+import com.cashbalancer.app.components.PersonAvatar
 import com.cashbalancer.app.components.SecondaryOutlineButton
 import com.cashbalancer.app.components.SerratedReceiptCard
 import com.cashbalancer.app.components.TransactionSummaryRow
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.Group
+import com.cashbalancer.app.model.Profile
 import com.cashbalancer.app.model.Screen
+import com.cashbalancer.app.model.avatarPaletteColor
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
@@ -59,6 +66,7 @@ fun DashboardScreen(state: AppStateHolder) {
     val pendingInvites = state.pendingInvitations()
     val needsAttention = state.needsAttentionExpenses()
     val recentTransactions = state.recentActivityTransactions()
+    val currentProfile = state.profile
     val isEmptyState = activeGroups.isEmpty() && archivedGroups.isEmpty() && pendingInvites.isEmpty()
 
     val displayedGroups = if (state.showArchivedOnDashboard && archivedGroups.isNotEmpty()) {
@@ -68,73 +76,79 @@ fun DashboardScreen(state: AppStateHolder) {
     }
 
     MintScreenContainer {
-        if (isEmptyState) {
-            // Keep header pinned and center the empty-state receipt card cleanly
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                DashboardTopHeader(onSettings = { state.navigateTo(Screen.AppSettings) })
-                Box(
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (isEmptyState) {
+                // Keep header pinned and center the empty-state receipt card cleanly
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(bottom = 32.dp),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    SerratedReceiptCard(contentPadding = 24.dp) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(64.dp),
-                                shape = RoundedCornerShape(18.dp),
-                                color = CBColors.MintTint,
+                    DashboardTopHeader(
+                        profile = currentProfile,
+                        onSettings = { state.navigateTo(Screen.AppSettings) },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(bottom = 86.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SerratedReceiptCard(contentPadding = 24.dp) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Group,
-                                        contentDescription = null,
-                                        tint = CBColors.Ink,
-                                        modifier = Modifier.size(31.dp),
-                                    )
+                                Surface(
+                                    modifier = Modifier.size(64.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = CBColors.MintTint,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Group,
+                                            contentDescription = null,
+                                            tint = CBColors.Ink,
+                                            modifier = Modifier.size(31.dp),
+                                        )
+                                    }
                                 }
+                                Text(
+                                    text = "No groups yet",
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = CBColors.Ink,
+                                )
+                                Text(
+                                    text = "Create a group for roommates or trips, or scan a receipt to split a bill.",
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    color = CBColors.TextMuted,
+                                    textAlign = TextAlign.Center,
+                                )
+                                DashedDivider(verticalPadding = 6.dp)
+                                SecondaryOutlineButton(
+                                    text = "+ Create a group",
+                                    onClick = { state.showCreateGroupModal = true },
+                                )
                             }
-                            Text(
-                                text = "No groups yet",
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = CBColors.Ink,
-                            )
-                            Text(
-                                text = "Create a group for roommates or trips, or scan a receipt to split a bill.",
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
-                                color = CBColors.TextMuted,
-                                textAlign = TextAlign.Center,
-                            )
-                            DashedDivider(verticalPadding = 6.dp)
-                            SecondaryOutlineButton(
-                                text = "+ Create a group",
-                                onClick = { state.showCreateGroupModal = true },
-                            )
                         }
                     }
                 }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                DashboardTopHeader(onSettings = { state.navigateTo(Screen.AppSettings) })
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    DashboardTopHeader(
+                        profile = currentProfile,
+                        onSettings = { state.navigateTo(Screen.AppSettings) },
+                    )
 
                 // Slot 1: Needs Attention OR Recent Activity fallback
                 if (needsAttention.isNotEmpty()) {
@@ -324,23 +338,20 @@ fun DashboardScreen(state: AppStateHolder) {
                                                 )
                                             }
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Surface(
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                text = "Ignore",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = CBColors.TextSubtle,
                                                 modifier = Modifier
                                                     .clip(CircleShape)
-                                                    .clickable { state.rejectGroupInvitation(invite) },
-                                                shape = CircleShape,
-                                                color = CBColors.White,
-                                                border = BorderStroke(1.dp, CBColors.CardBorder),
-                                            ) {
-                                                Text(
-                                                    text = "Ignore",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = CBColors.TextMuted,
-                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                                                )
-                                            }
+                                                    .clickable { state.rejectGroupInvitation(invite) }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            )
                                             Surface(
                                                 modifier = Modifier
                                                     .clip(CircleShape)
@@ -350,10 +361,10 @@ fun DashboardScreen(state: AppStateHolder) {
                                             ) {
                                                 Text(
                                                     text = "Join",
-                                                    fontSize = 12.sp,
+                                                    fontSize = 12.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = CBColors.OnAction,
-                                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp),
+                                                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 6.dp),
                                                 )
                                             }
                                         }
@@ -392,22 +403,63 @@ fun DashboardScreen(state: AppStateHolder) {
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
             }
-        }
+            }
 
-        BottomDock {
-            PrimaryButton(
-                text = "Scan Receipt",
-                icon = Icons.Rounded.CropFree,
-                onClick = { state.navigateTo(Screen.ReceiptCapture(null)) },
-            )
+            // Soft bottom fade + floating pill CTA so mint backdrop flows naturally underneath
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, CBColors.MintBottom.copy(alpha = 0.92f)),
+                        ),
+                    )
+                    .padding(top = 18.dp, bottom = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .height(52.dp)
+                        .clip(CircleShape)
+                        .clickable { state.navigateTo(Screen.ReceiptCapture(null)) },
+                    shape = CircleShape,
+                    color = CBColors.Action,
+                    shadowElevation = 6.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 28.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CropFree,
+                            contentDescription = null,
+                            tint = CBColors.OnAction,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Scan Receipt",
+                            fontSize = 15.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CBColors.OnAction,
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun DashboardTopHeader(onSettings: () -> Unit) {
+private fun DashboardTopHeader(
+    profile: Profile?,
+    onSettings: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -426,12 +478,29 @@ private fun DashboardTopHeader(onSettings: () -> Unit) {
                 color = CBColors.Ink,
             )
         }
-        CircleIconButton(
-            icon = Icons.Rounded.Settings,
-            contentDescription = "Settings",
-            onClick = onSettings,
-            size = 38.dp,
-        )
+        if (profile != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onSettings)
+                    .semantics { contentDescription = "Settings" },
+            ) {
+                PersonAvatar(
+                    initials = profile.initials,
+                    color = avatarPaletteColor(profile.avatarColorIndex),
+                    size = 36.dp,
+                    ringColor = CBColors.Canvas,
+                    ringWidth = 2.dp,
+                )
+            }
+        } else {
+            CircleIconButton(
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Settings",
+                onClick = onSettings,
+                size = 38.dp,
+            )
+        }
     }
 }
 
@@ -488,9 +557,14 @@ private fun DashboardGroupRow(
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            AvatarStack(others.ifEmpty { group.activeMembers }, size = 28.dp)
+            val artwork = group.artwork
+            if (artwork != null) {
+                GroupArtworkAvatar(preset = artwork, size = 36.dp)
+            } else {
+                AvatarStack(others.ifEmpty { group.activeMembers }, size = 28.dp)
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = group.name,

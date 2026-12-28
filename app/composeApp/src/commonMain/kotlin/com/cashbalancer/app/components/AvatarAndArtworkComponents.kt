@@ -65,7 +65,8 @@ fun BalanceScaleLogo(
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val sw = (w * 0.044f).coerceAtLeast(2.2f)
+        val isCompact = size <= 42.dp
+        val sw = (w * if (isCompact) 0.058f else 0.044f).coerceAtLeast(2.4f)
         val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
         // 1. Horizontal capsule beam
@@ -144,11 +145,13 @@ fun BalanceScaleLogo(
             center = Offset(w * 0.415f, (baseTopY + baseBotY) * 0.5f),
             style = stroke,
         )
-        // Small corner accents inside bill
-        drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.395f, baseTopY + h * 0.06f))
-        drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.51f, baseTopY + h * 0.06f))
-        drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.315f, baseBotY - h * 0.06f))
-        drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.44f, baseBotY - h * 0.06f))
+        // Small corner accents inside bill (skip at compact header sizes for crisp legibility)
+        if (!isCompact) {
+            drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.395f, baseTopY + h * 0.06f))
+            drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.51f, baseTopY + h * 0.06f))
+            drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.315f, baseBotY - h * 0.06f))
+            drawCircle(tint, radius = sw * 0.55f, center = Offset(w * 0.44f, baseBotY - h * 0.06f))
+        }
     }
 }
 
