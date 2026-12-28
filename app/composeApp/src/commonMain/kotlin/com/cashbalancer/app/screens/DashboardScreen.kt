@@ -1,7 +1,6 @@
 package com.cashbalancer.app.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,15 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.ActionChevronLink
@@ -48,32 +41,25 @@ import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.MintScreenContainer
-import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
 import com.cashbalancer.app.components.SecondaryOutlineButton
 import com.cashbalancer.app.components.SerratedReceiptCard
-import com.cashbalancer.app.components.StatusPill
 import com.cashbalancer.app.components.TransactionSummaryRow
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.Group
 import com.cashbalancer.app.model.Screen
-import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
 
 @Composable
 fun DashboardScreen(state: AppStateHolder) {
-    val summary = state.overallBalanceSummary()
-    val owedToYouMinor = summary.owedToYouMinor
-    val youOweMinor = summary.youOweMinor
-    val summaryCurrency = summary.currency
-    val net = summary.netMinor
     val activeGroups = state.activeGroups()
     val archivedGroups = state.archivedGroups()
     val pendingInvites = state.pendingInvitations()
     val needsAttention = state.needsAttentionExpenses()
     val recentTransactions = state.recentActivityTransactions()
+    val isEmptyState = activeGroups.isEmpty() && archivedGroups.isEmpty() && pendingInvites.isEmpty()
 
     val displayedGroups = if (state.showArchivedOnDashboard && archivedGroups.isNotEmpty()) {
         archivedGroups
@@ -82,175 +68,75 @@ fun DashboardScreen(state: AppStateHolder) {
     }
 
     MintScreenContainer {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // Branded Header (Scale logo + Cash Balancer wordmark)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        if (isEmptyState) {
+            // Keep header pinned and center the empty-state receipt card cleanly
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                DashboardTopHeader(onSettings = { state.navigateTo(Screen.AppSettings) })
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(bottom = 32.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    BalanceScaleLogo(size = 33.dp)
-                    Text(
-                        text = "Cash Balancer",
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp,
-                        color = CBColors.Ink,
-                    )
-                }
-                CircleIconButton(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = "Settings",
-                    onClick = { state.navigateTo(Screen.AppSettings) },
-                    size = 38.dp,
-                )
-            }
-
-            // Overall Balance Card
-            CreamCard(contentPadding = 16.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (summary.hasMultipleCurrencies) "Overall balance (est.)" else "Overall balance",
-                            fontSize = 13.sp,
-                            color = CBColors.TextMuted,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        val netFormatted = AllocationEngine.formatMinor(net, summaryCurrency, showPlus = net > 0L)
-                        Text(
-                            text = if (summary.hasMultipleCurrencies && net != 0L) "\u2248 $netFormatted" else netFormatted,
-                            fontSize = 29.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.7).sp,
-                            color = when {
-                                net > 0L -> CBColors.Action
-                                net < 0L -> CBColors.Red
-                                else -> CBColors.Ink
-                            },
-                        )
-                        Text(
-                            text = when {
-                                net > 0L -> "owed to you"
-                                net < 0L -> "you owe"
-                                else -> "All settled"
-                            },
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                net > 0L -> CBColors.Action
-                                net < 0L -> CBColors.Red
-                                else -> CBColors.TextMuted
-                            },
-                        )
-                    }
-
-                    // Vertical dashed divider matching mockup
-                    Canvas(
-                        modifier = Modifier
-                            .width(2.dp)
-                            .height(50.dp)
-                    ) {
-                        drawLine(
-                            color = CBColors.DashedLine,
-                            start = Offset(size.width / 2f, 0f),
-                            end = Offset(size.width / 2f, size.height),
-                            strokeWidth = 1.4.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier.padding(start = 15.dp),
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    SerratedReceiptCard(contentPadding = 24.dp) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text("Owed", fontSize = 12.sp, color = CBColors.TextSubtle)
-                            Text(
-                                text = AllocationEngine.formatMinor(owedToYouMinor, summaryCurrency),
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (owedToYouMinor > 0L) CBColors.Action else CBColors.TextMuted,
-                            )
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("You owe", fontSize = 12.sp, color = CBColors.TextSubtle)
-                            Text(
-                                text = AllocationEngine.formatMinor(youOweMinor, summaryCurrency),
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (youOweMinor > 0L) CBColors.Red else CBColors.TextMuted,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (activeGroups.isEmpty() && archivedGroups.isEmpty() && pendingInvites.isEmpty()) {
-                // Empty state matching `Dashboard empty state with no groups.png`
-                Spacer(Modifier.height(4.dp))
-                SerratedReceiptCard(contentPadding = 24.dp) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Surface(
-                            modifier = Modifier.size(64.dp),
-                            shape = RoundedCornerShape(18.dp),
-                            color = CBColors.MintTint,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Group,
-                                    contentDescription = null,
-                                    tint = CBColors.Ink,
-                                    modifier = Modifier.size(31.dp),
-                                )
+                            Surface(
+                                modifier = Modifier.size(64.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                color = CBColors.MintTint,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Group,
+                                        contentDescription = null,
+                                        tint = CBColors.Ink,
+                                        modifier = Modifier.size(31.dp),
+                                    )
+                                }
                             }
+                            Text(
+                                text = "No groups yet",
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = CBColors.Ink,
+                            )
+                            Text(
+                                text = "Create a group for roommates or trips, or scan a receipt to split a bill.",
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = CBColors.TextMuted,
+                                textAlign = TextAlign.Center,
+                            )
+                            DashedDivider(verticalPadding = 6.dp)
+                            SecondaryOutlineButton(
+                                text = "+ Create a group",
+                                onClick = { state.showCreateGroupModal = true },
+                            )
                         }
-                        Text(
-                            text = "No groups yet",
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = CBColors.Ink,
-                        )
-                        Text(
-                            text = "Create a group for roommates or trips, or scan a receipt to split a bill.",
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = CBColors.TextMuted,
-                            textAlign = TextAlign.Center,
-                        )
-                        DashedDivider(verticalPadding = 6.dp)
-                        SecondaryOutlineButton(
-                            text = "+ Create a group",
-                            onClick = { state.showCreateGroupModal = true },
-                        )
                     }
                 }
-            } else {
-                // Slot 2: Needs Attention OR Recent Activity fallback
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                DashboardTopHeader(onSettings = { state.navigateTo(Screen.AppSettings) })
+
+                // Slot 1: Needs Attention OR Recent Activity fallback
                 if (needsAttention.isNotEmpty()) {
                     val (topGroup, topExpense) = needsAttention.first()
                     val currentUserId = state.currentUserId
@@ -259,253 +145,255 @@ fun DashboardScreen(state: AppStateHolder) {
                         .map { topGroup.participantById(it)?.firstName ?: "Member" }
                     val needsMyReview = currentUserId in topExpense.participantIds && currentUserId !in topExpense.reviewedBy
                     val statusLine = when {
-                        needsMyReview && topExpense.unassignedCount > 0 ->
-                            "Needs your review \u00b7 ${topExpense.unassignedCount} unclaimed"
-                        needsMyReview -> "Needs your review"
-                        topExpense.unassignedCount > 0 && waitingOthers.isNotEmpty() ->
-                            "${topExpense.unassignedCount} unclaimed \u00b7 Waiting on ${waitingOthers.joinToString(" & ")}"
+                        topExpense.unassignedCount > 0 ->
+                            "${topExpense.unassignedCount} unclaimed ${if (topExpense.unassignedCount == 1) "item" else "items"}"
                         waitingOthers.isNotEmpty() -> "Waiting on ${waitingOthers.joinToString(" & ")}"
                         else -> "${topExpense.reviewedCount}/${topExpense.participantIds.size} reviewed"
                     }
-                    val seeAllLabel = if (needsAttention.size > 1) "See all (${needsAttention.size})" else "See all"
 
-                    SectionHeaderRow(
-                        title = "Needs Attention",
-                        actionText = seeAllLabel,
-                        onAction = { state.navigateTo(Screen.ActivityFeed) },
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeaderRow(
+                            title = "Needs Attention (${needsAttention.size})",
+                            actionText = "See all",
+                            onAction = { state.navigateTo(Screen.ActivityFeed) },
+                        )
 
-                    SerratedReceiptCard(
-                        contentPadding = 15.dp,
-                        onClick = { state.navigateTo(Screen.TransactionDetail(topGroup.groupId, topExpense.transactionId)) },
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        SerratedReceiptCard(
+                            contentPadding = 15.dp,
+                            onClick = { state.navigateTo(Screen.TransactionDetail(topGroup.groupId, topExpense.transactionId)) },
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f).padding(end = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = topExpense.title,
-                                    fontSize = 15.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = CBColors.Ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val metaLine = buildString {
-                                    if (!topGroup.name.equals(topExpense.title, ignoreCase = true)) {
-                                        append(topGroup.name)
-                                        append(" \u00b7 ")
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = topExpense.title,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = CBColors.Ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val metaLine = buildString {
+                                        if (!topGroup.name.equals(topExpense.title, ignoreCase = true)) {
+                                            append(topGroup.name)
+                                            append(" \u00b7 ")
+                                        }
+                                        append(AllocationEngine.formatMinor(topExpense.totalMinor, topGroup.currency))
                                     }
-                                    append(AllocationEngine.formatMinor(topExpense.totalMinor, topGroup.currency))
+                                    Text(
+                                        text = metaLine,
+                                        fontSize = 12.5.sp,
+                                        color = CBColors.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = statusLine,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (needsMyReview) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (needsMyReview || topExpense.unassignedCount > 0) CBColors.AmberText else CBColors.TextSubtle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                Text(
-                                    text = metaLine,
-                                    fontSize = 12.5.sp,
-                                    color = CBColors.TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = statusLine,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (needsMyReview) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (needsMyReview || topExpense.unassignedCount > 0) CBColors.AmberText else CBColors.TextSubtle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                ActionChevronLink(
+                                    text = "Review",
+                                    fontSizeSp = 13f,
+                                    iconSize = 16.dp,
                                 )
                             }
-                            ActionChevronLink(
-                                text = "Review",
-                                fontSizeSp = 13f,
-                                iconSize = 16.dp,
-                            )
                         }
                     }
                 } else if (recentTransactions.isNotEmpty()) {
-                    SectionHeaderRow(
-                        title = "Recent Activity",
-                        actionText = "See all",
-                        onAction = { state.navigateTo(Screen.ActivityFeed) },
-                    )
-                    CreamCard(contentPadding = 14.dp) {
-                        recentTransactions.take(2).forEachIndexed { idx, (group, tx) ->
-                            if (idx > 0) DashedDivider(verticalPadding = 9.dp)
-                            TransactionSummaryRow(
-                                currentUserId = state.currentUserId,
-                                group = group,
-                                tx = tx,
-                                showGroupName = true,
-                                showStatusPills = false,
-                                onClick = {
-                                    state.navigateTo(Screen.TransactionDetail(group.groupId, tx.transactionId))
-                                },
-                            )
-                        }
-                    }
-                }
-
-                // Slot 3: Groups header + optional Archived switcher
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = if (state.showArchivedOnDashboard && archivedGroups.isNotEmpty()) "Archived Groups" else "Groups",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CBColors.Ink,
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeaderRow(
+                            title = "Recent Activity",
+                            actionText = "See all",
+                            onAction = { state.navigateTo(Screen.ActivityFeed) },
                         )
-                        if (archivedGroups.isNotEmpty()) {
-                            Surface(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { state.showArchivedOnDashboard = !state.showArchivedOnDashboard },
-                                shape = CircleShape,
-                                color = CBColors.MintTint,
-                                border = BorderStroke(1.dp, CBColors.MintBorder),
-                            ) {
-                                Text(
-                                    text = if (state.showArchivedOnDashboard) "Show active" else "Archived (${archivedGroups.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = CBColors.Action,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        CreamCard(contentPadding = 14.dp) {
+                            recentTransactions.take(2).forEachIndexed { idx, (group, tx) ->
+                                if (idx > 0) DashedDivider(verticalPadding = 9.dp)
+                                TransactionSummaryRow(
+                                    currentUserId = state.currentUserId,
+                                    group = group,
+                                    tx = tx,
+                                    showGroupName = true,
+                                    showStatusPills = false,
+                                    onClick = {
+                                        state.navigateTo(Screen.TransactionDetail(group.groupId, tx.transactionId))
+                                    },
                                 )
                             }
                         }
                     }
-                    Text(
-                        text = "+ New Group",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CBColors.Action,
-                        modifier = Modifier.clickable { state.showCreateGroupModal = true },
-                    )
                 }
 
-                // Groups Card with Pending Invitations pinned on top
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = CBColors.Canvas,
-                    border = BorderStroke(1.dp, CBColors.CardBorder),
-                    shadowElevation = 2.dp,
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        if (!state.showArchivedOnDashboard) {
-                            pendingInvites.forEach { invite ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(CBColors.MintTint)
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                    ) {
-                                        AvatarStack(invite.previewMembers, size = 28.dp, ringColor = CBColors.MintTint)
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = invite.groupName,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = CBColors.Ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = "Invite from ${invite.invitedBy.firstName}",
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = CBColors.Action,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable { state.rejectGroupInvitation(invite) },
-                                            shape = CircleShape,
-                                            color = CBColors.White,
-                                            border = BorderStroke(1.dp, CBColors.CardBorder),
-                                        ) {
-                                            Text(
-                                                text = "Ignore",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = CBColors.TextMuted,
-                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                                            )
-                                        }
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable { state.acceptGroupInvitation(invite) },
-                                            shape = CircleShape,
-                                            color = CBColors.Action,
-                                        ) {
-                                            Text(
-                                                text = "Join",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = CBColors.OnAction,
-                                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                if (displayedGroups.isNotEmpty()) {
-                                    DashedDivider(color = CBColors.MintBorder, verticalPadding = 0.dp)
-                                }
-                            }
-                        }
-
-                        if (displayedGroups.isEmpty()) {
+                // Slot 2: Groups header + optional Archived switcher + Groups Card
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Text(
-                                text = if (state.showArchivedOnDashboard) {
-                                    "No archived groups."
-                                } else if (archivedGroups.isNotEmpty()) {
-                                    "All your groups are archived. Tap Archived (${archivedGroups.size}) above to view them."
-                                } else {
-                                    "Join your invitation above or tap + New Group to get started."
-                                },
-                                fontSize = 13.sp,
-                                color = CBColors.TextMuted,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                text = if (state.showArchivedOnDashboard && archivedGroups.isNotEmpty()) "Archived Groups" else "Groups",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CBColors.Ink,
                             )
-                        } else {
-                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
-                                displayedGroups.forEachIndexed { idx, group ->
-                                    if (idx > 0) DashedDivider(verticalPadding = 0.dp)
-                                    DashboardGroupRow(
-                                        state = state,
-                                        group = group,
-                                        onClick = { state.navigateTo(Screen.GroupSummary(group.groupId)) },
+                            if (archivedGroups.isNotEmpty()) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { state.showArchivedOnDashboard = !state.showArchivedOnDashboard },
+                                    shape = CircleShape,
+                                    color = CBColors.MintTint,
+                                    border = BorderStroke(1.dp, CBColors.MintBorder),
+                                ) {
+                                    Text(
+                                        text = if (state.showArchivedOnDashboard) "Show active" else "Archived (${archivedGroups.size})",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = CBColors.Action,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                     )
                                 }
                             }
                         }
+                        Text(
+                            text = "+ New Group",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CBColors.Action,
+                            modifier = Modifier.clickable { state.showCreateGroupModal = true },
+                        )
+                    }
+
+                    // Groups Card with Pending Invitations pinned on top
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = CBColors.Canvas,
+                        border = BorderStroke(1.dp, CBColors.CardBorder),
+                        shadowElevation = 2.dp,
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (!state.showArchivedOnDashboard) {
+                                pendingInvites.forEach { invite ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(CBColors.MintTint)
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                        ) {
+                                            AvatarStack(invite.previewMembers, size = 28.dp, ringColor = CBColors.MintTint)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = invite.groupName,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = CBColors.Ink,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "Invite from ${invite.invitedBy.firstName}",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = CBColors.Action,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { state.rejectGroupInvitation(invite) },
+                                                shape = CircleShape,
+                                                color = CBColors.White,
+                                                border = BorderStroke(1.dp, CBColors.CardBorder),
+                                            ) {
+                                                Text(
+                                                    text = "Ignore",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = CBColors.TextMuted,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                            Surface(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { state.acceptGroupInvitation(invite) },
+                                                shape = CircleShape,
+                                                color = CBColors.Action,
+                                            ) {
+                                                Text(
+                                                    text = "Join",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = CBColors.OnAction,
+                                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (displayedGroups.isNotEmpty()) {
+                                        DashedDivider(color = CBColors.MintBorder, verticalPadding = 0.dp)
+                                    }
+                                }
+                            }
+
+                            if (displayedGroups.isEmpty()) {
+                                Text(
+                                    text = if (state.showArchivedOnDashboard) {
+                                        "No archived groups."
+                                    } else if (archivedGroups.isNotEmpty()) {
+                                        "All your groups are archived. Tap Archived (${archivedGroups.size}) above to view them."
+                                    } else {
+                                        "Join your invitation above or tap + New Group to get started."
+                                    },
+                                    fontSize = 13.sp,
+                                    color = CBColors.TextMuted,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                )
+                            } else {
+                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
+                                    displayedGroups.forEachIndexed { idx, group ->
+                                        if (idx > 0) DashedDivider(verticalPadding = 0.dp)
+                                        DashboardGroupRow(
+                                            state = state,
+                                            group = group,
+                                            onClick = { state.navigateTo(Screen.GroupSummary(group.groupId)) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(18.dp))
         }
 
         BottomDock {
@@ -519,12 +407,7 @@ fun DashboardScreen(state: AppStateHolder) {
 }
 
 @Composable
-private fun SectionHeaderRow(
-    title: String,
-    actionText: String,
-    onAction: () -> Unit,
-    badgeText: String? = null,
-) {
+private fun DashboardTopHeader(onSettings: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -532,18 +415,43 @@ private fun SectionHeaderRow(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
+            BalanceScaleLogo(size = 33.dp)
             Text(
-                text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
+                text = "Cash Balancer",
+                fontSize = 23.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.5).sp,
                 color = CBColors.Ink,
             )
-            if (badgeText != null) {
-                StatusPill(badgeText, PillTone.AMBER)
-            }
         }
+        CircleIconButton(
+            icon = Icons.Rounded.Settings,
+            contentDescription = "Settings",
+            onClick = onSettings,
+            size = 38.dp,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeaderRow(
+    title: String,
+    actionText: String,
+    onAction: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = CBColors.Ink,
+        )
         ActionChevronLink(
             text = actionText,
             onClick = onAction,
@@ -561,31 +469,19 @@ private fun DashboardGroupRow(
 ) {
     val others = group.activeMembers.filter { it.participantId != state.currentUserId }
     val memberCount = group.activeMembers.size
-    val uid = state.currentUserId
-    val openCount = state.transactionsForGroup(group.groupId)
-        .filterIsInstance<Transaction.Expense>()
-        .count { exp ->
-            !exp.resolved || (exp.isReceipt && uid in exp.participantIds && uid !in exp.reviewedBy)
-        }
     val bal = group.myBalanceMinor
 
-    val metaText = buildAnnotatedString {
-        append("$memberCount ${if (memberCount == 1) "person" else "people"}")
-        if (openCount > 0) {
-            append(" \u00b7 ")
-            withStyle(SpanStyle(color = CBColors.AmberText, fontWeight = FontWeight.Bold)) {
-                append("$openCount open")
-            }
-        } else if (group.archived) {
-            append(" \u00b7 archived")
-        }
+    val metaText = if (group.archived) {
+        "$memberCount ${if (memberCount == 1) "person" else "people"} \u00b7 archived"
+    } else {
+        "$memberCount ${if (memberCount == 1) "person" else "people"}"
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 11.dp),
+            .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
