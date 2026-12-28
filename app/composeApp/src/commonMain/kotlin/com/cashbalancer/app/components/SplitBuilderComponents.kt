@@ -412,6 +412,7 @@ fun ItemAssignmentCard(
     currentUserId: String,
     currency: String,
     onToggleAssignee: (participantId: String) -> Unit,
+    onToggleAll: ((selectAll: Boolean) -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     onEditItem: (() -> Unit)? = null,
     useYouLabelForCurrentUser: Boolean = false,
@@ -474,10 +475,32 @@ fun ItemAssignmentCard(
         }
 
         Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+        val allSelected = participants.size >= 2 && participants.all { it.participantId in item.assigneeIds }
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (onToggleAll != null && participants.size >= 2) {
+                Surface(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onToggleAll(!allSelected) },
+                    shape = CircleShape,
+                    color = if (allSelected) CBColors.Ink else CBColors.MintTint,
+                    border = BorderStroke(1.2.dp, if (allSelected) CBColors.Ink else CBColors.MintBorder),
+                ) {
+                    Text(
+                        text = "Everyone",
+                        fontSize = if (compact) 12.sp else 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (allSelected) CBColors.OnAction else CBColors.Action,
+                        modifier = Modifier.padding(
+                            horizontal = if (compact) 11.dp else 12.dp,
+                            vertical = if (compact) 5.dp else 6.dp,
+                        ),
+                    )
+                }
+            }
             participants.forEach { person ->
                 val active = person.participantId in item.assigneeIds
                 val chipLabel = if (useYouLabelForCurrentUser && person.participantId == currentUserId) {

@@ -107,17 +107,34 @@ fun SettleUpSheet(state: AppStateHolder) {
 
     val firstOtherId = group?.activeMembers?.firstOrNull { it.participantId != uid }?.participantId ?: uid
     var txCurrency by remember(groupId) { mutableStateOf(group?.currency ?: "USD") }
-    var amountText by remember(groupId, prefill) {
-        val initMinor = prefill?.amountMinor ?: 2500L
-        mutableStateOf(AllocationEngine.formatMinorPlainInput(initMinor, group?.currency ?: "USD"))
-    }
     var settleFromId by remember(groupId, prefill) {
         mutableStateOf(prefill?.fromParticipantId ?: uid)
     }
     var settleToId by remember(groupId, prefill) {
         mutableStateOf(prefill?.toParticipantId ?: firstOtherId)
     }
+    var amountText by remember(groupId, prefill) {
+        val initMinor = prefill?.amountMinor
+        mutableStateOf(
+            if (initMinor != null && initMinor > 0L) {
+                AllocationEngine.formatMinorPlainInput(initMinor, group?.currency ?: "USD")
+            } else {
+                ""
+            }
+        )
+    }
     var paymentMethod by remember(groupId) { mutableStateOf("Venmo") }
+
+    fun syncSuggestedAmount(fromId: String, toId: String) {
+        val g = group ?: return
+        val matched = g.paymentObligations.firstOrNull {
+            it.fromParticipantId == fromId && it.toParticipantId == toId
+        }
+        if (matched != null && matched.amountMinor > 0L) {
+            txCurrency = g.currency
+            amountText = AllocationEngine.formatMinorPlainInput(matched.amountMinor, g.currency)
+        }
+    }
 
     BottomSheetOverlay(
         visible = group != null,
@@ -182,12 +199,17 @@ fun SettleUpSheet(state: AppStateHolder) {
                             label = if (m.participantId == uid) "You" else m.firstName,
                             selected = settleFromId == m.participantId,
                             onClick = {
-                                settleFromId = m.participantId
-                                if (settleToId == m.participantId) {
-                                    settleToId = group.activeMembers
-                                        .firstOrNull { it.participantId != m.participantId }
+                                val nextFrom = m.participantId
+                                val nextTo = if (settleToId == nextFrom) {
+                                    group.activeMembers
+                                        .firstOrNull { it.participantId != nextFrom }
                                         ?.participantId ?: settleToId
+                                } else {
+                                    settleToId
                                 }
+                                settleFromId = nextFrom
+                                settleToId = nextTo
+                                syncSuggestedAmount(nextFrom, nextTo)
                             },
                         )
                     }
@@ -204,7 +226,10 @@ fun SettleUpSheet(state: AppStateHolder) {
                         MemberChoiceChip(
                             label = if (m.participantId == uid) "You" else m.firstName,
                             selected = settleToId == m.participantId,
-                            onClick = { settleToId = m.participantId },
+                            onClick = {
+                                settleToId = m.participantId
+                                syncSuggestedAmount(settleFromId, m.participantId)
+                            },
                         )
                     }
                 }
@@ -212,7 +237,10 @@ fun SettleUpSheet(state: AppStateHolder) {
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Payment method", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
                     listOf("Venmo", "Zelle", "Cash", "PayPal").forEach { method ->
                         MemberChoiceChip(
                             label = method,

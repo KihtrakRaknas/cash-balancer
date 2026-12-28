@@ -30,12 +30,14 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +67,7 @@ import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.DangerOutlineButton
 import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.GroupArtworkAvatar
+import com.cashbalancer.app.components.GroupArtworkPickerRow
 import com.cashbalancer.app.components.InfoBanner
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.PersonAvatar
@@ -101,30 +104,12 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Top bar matching 01 Group settings.png
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 36.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronLeft,
-                    contentDescription = "Back",
-                    tint = CBColors.Action,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .clickable { state.popBack() },
-                )
-                Text(
-                    text = "Group settings",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = CBColors.Ink,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
+            // Top bar using shared CenteredNavBar + PillBackButton for consistent back navigation
+            CenteredNavBar(
+                backLabel = "Group",
+                title = "Group settings",
+                onBack = { state.popBack() },
+            )
 
             // Artwork + Name
             Column(
@@ -357,25 +342,15 @@ fun EditGroupDetailsScreen(state: AppStateHolder, groupId: String) {
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 GroupArtworkAvatar(
                     preset = selectedArtwork,
-                    size = 96.dp,
-                    modifier = Modifier.clickable {
-                        val all = GroupArtworkPreset.entries
-                        selectedArtwork = all[(all.indexOf(selectedArtwork) + 1) % all.size]
-                    },
+                    size = 92.dp,
                 )
-                Text(
-                    text = "Change photo",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = CBColors.Action,
-                    modifier = Modifier.clickable {
-                        val all = GroupArtworkPreset.entries
-                        selectedArtwork = all[(all.indexOf(selectedArtwork) + 1) % all.size]
-                    },
+                GroupArtworkPickerRow(
+                    selectedPreset = selectedArtwork,
+                    onSelectPreset = { selectedArtwork = it },
                 )
             }
 
@@ -420,6 +395,8 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
     var newMemberTarget by remember { mutableStateOf("") }
     var renamingParticipantId by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var confirmLeaveGroup by remember { mutableStateOf(false) }
+    var pendingRemoveMember by remember { mutableStateOf<com.cashbalancer.app.model.Participant?>(null) }
 
     MintScreenContainer {
         Column(
@@ -532,7 +509,7 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
                                                     .clip(CircleShape)
                                                     .background(CBColors.CreamInset)
                                                     .border(1.dp, CBColors.CardBorder, CircleShape)
-                                                    .clickable { state.removePlaceholderMember(group.groupId, member.participantId) },
+                                                    .clickable { pendingRemoveMember = member },
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(Icons.Rounded.Close, contentDescription = "Remove", tint = CBColors.TextMuted, modifier = Modifier.size(12.dp))
@@ -622,7 +599,7 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
 
             DangerOutlineButton(
                 text = "Leave group",
-                onClick = { state.leaveGroup(group.groupId) },
+                onClick = { confirmLeaveGroup = true },
             )
             Text(
                 text = "Your balance must be ${AllocationEngine.formatMinor(0L, group.currency)} before leaving this group.",
@@ -632,6 +609,72 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+
+    if (confirmLeaveGroup) {
+        AlertDialog(
+            onDismissRequest = { confirmLeaveGroup = false },
+            containerColor = CBColors.Canvas,
+            title = {
+                Text("Leave ${group.name}?", fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
+            },
+            text = {
+                Text(
+                    text = "You\u2019ll lose access to this group unless someone invites you back. Past shared expenses will keep your history intact.",
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    color = CBColors.TextMuted,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLeaveGroup = false }) {
+                    Text("Cancel", color = CBColors.Ink, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmLeaveGroup = false
+                        state.leaveGroup(group.groupId)
+                    },
+                ) {
+                    Text("Leave Group", color = CBColors.Red, fontWeight = FontWeight.Bold)
+                }
+            },
+        )
+    }
+
+    pendingRemoveMember?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoveMember = null },
+            containerColor = CBColors.Canvas,
+            title = {
+                Text("Remove ${target.name}?", fontWeight = FontWeight.ExtraBold, color = CBColors.Ink)
+            },
+            text = {
+                Text(
+                    text = "${target.name} has a ${AllocationEngine.formatMinor(0L, group.currency)} balance and will be removed from ${group.name}.",
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    color = CBColors.TextMuted,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveMember = null }) {
+                    Text("Cancel", color = CBColors.Ink, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRemoveMember = null
+                        state.removePlaceholderMember(group.groupId, target.participantId)
+                    },
+                ) {
+                    Text("Remove", color = CBColors.Red, fontWeight = FontWeight.Bold)
+                }
+            },
+        )
     }
 }
 

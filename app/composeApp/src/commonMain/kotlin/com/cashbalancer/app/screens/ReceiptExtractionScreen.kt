@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.ActionChevronLink
+import com.cashbalancer.app.components.AmountSummaryRow
 import com.cashbalancer.app.components.AvatarStack
 import com.cashbalancer.app.components.BottomDock
 import com.cashbalancer.app.components.BottomSheetOverlay
@@ -225,12 +226,7 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                                     color = CBColors.Ink,
                                 )
                                 if (item.needsCheck) {
-                                    Text(
-                                        text = "\u00b7 check",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = CBColors.AmberText,
-                                    )
+                                    StatusPill("Verify", PillTone.AMBER)
                                 }
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
@@ -299,6 +295,12 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                         .padding(vertical = 3.dp),
                 )
                 DashedDivider(verticalPadding = 10.dp)
+
+                AmountSummaryRow(
+                    label = "Subtotal (${draft.items.size} ${if (draft.items.size == 1) "item" else "items"})",
+                    amountText = AllocationEngine.formatMinor(draft.itemsSubtotalMinor, billCurrency),
+                )
+                Spacer(Modifier.height(10.dp))
 
                 // Sales Tax row
                 Row(

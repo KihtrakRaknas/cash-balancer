@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.model.GroupArtworkPreset
 import com.cashbalancer.app.model.Participant
+import com.cashbalancer.app.model.avatarPaletteColor
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
 
@@ -491,6 +492,116 @@ fun AvatarStack(
                     color = CBColors.AvatarGreen,
                     textAlign = TextAlign.Center,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Shared avatar color swatch selector used in profile onboarding and Edit Profile.
+ */
+@Composable
+fun AvatarColorSwatchRow(
+    selectedColorIndex: Int,
+    hasCustomColor: Boolean,
+    onSelectColor: (Int) -> Unit,
+    onClearCustom: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (idx in 0 until 6) {
+            val active = hasCustomColor && selectedColorIndex == idx
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(avatarPaletteColor(idx))
+                    .border(
+                        width = if (active) 2.2.dp else 1.dp,
+                        color = if (active) CBColors.Ink else CBColors.Canvas,
+                        shape = CircleShape,
+                    )
+                    .clickable { onSelectColor(idx) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (active) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Selected color",
+                        tint = CBColors.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+        if (onClearCustom != null && hasCustomColor) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(CBColors.CreamInset)
+                    .border(1.dp, CBColors.CardBorder, CircleShape)
+                    .clickable(onClick = onClearCustom),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Clear avatar",
+                    tint = CBColors.TextMuted,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shared visual picker for [GroupArtworkPreset] scenes used in `EditGroupDetailsScreen` and `CreateGroupModal`.
+ */
+@Composable
+fun GroupArtworkPickerRow(
+    selectedPreset: GroupArtworkPreset,
+    onSelectPreset: (GroupArtworkPreset) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GroupArtworkPreset.entries.forEach { preset ->
+            val selected = preset == selectedPreset
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelectPreset(preset) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) CBColors.MintTint else CBColors.Field,
+                border = BorderStroke(
+                    width = if (selected) 1.6.dp else 1.dp,
+                    color = if (selected) CBColors.Action else CBColors.CardBorder,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    GroupArtworkAvatar(preset = preset, size = 38.dp)
+                    Text(
+                        text = preset.label.substringBefore(" "),
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) CBColors.Action else CBColors.TextMuted,
+                    )
+                }
             }
         }
     }

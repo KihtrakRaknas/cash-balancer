@@ -29,8 +29,17 @@ class LiveScreenSnapshotTest {
             scene.setContent {
                 App(state = state)
             }
-            // Step frames smoothly so coroutine animations (e.g. spring + checkmark stroke) complete cleanly
-            val frameTimes = listOf(0L, 50_000_000L, 120_000_000L, 250_000_000L, 450_000_000L, 700_000_000L)
+            // Step frames smoothly past the 1150ms thermal feed + 165ms settle pulse so animations rest cleanly
+            val frameTimes = listOf(
+                0L,
+                50_000_000L,
+                150_000_000L,
+                350_000_000L,
+                650_000_000L,
+                1_000_000_000L,
+                1_250_000_000L,
+                1_450_000_000L,
+            )
             var img = scene.render(nanoTime = frameTimes.first())
             for (t in frameTimes.drop(1)) {
                 img = scene.render(nanoTime = t)
@@ -269,7 +278,7 @@ class LiveScreenSnapshotTest {
         sDetailBob.navigateTo(Screen.TransactionDetail(bistroAsBob.groupId, bistroTxAsBob.transactionId))
         renderScreenToPng("18b_receipt_detail_needs_review", sDetailBob)
 
-        // 18c. Receipt Detail — Needs your review (Alice opening Taco Night)
+        // 18c. Receipt Detail — Needs your review (Alice opening Taco Night, created by Sammy)
         val sDetailTaco = signedInAliceState()
         val sammyGroup = sDetailTaco.activeGroups().first { it.name == "Sammy & Terry" }
         val tacoTx = sDetailTaco.transactionsForGroup(sammyGroup.groupId)
@@ -278,13 +287,38 @@ class LiveScreenSnapshotTest {
         sDetailTaco.navigateTo(Screen.TransactionDetail(sammyGroup.groupId, tacoTx.transactionId))
         renderScreenToPng("18c_alice_taco_night_needs_review", sDetailTaco)
 
+        // 18d. Assign Item Sheet opened by non-creator (Alice assigning Shared Nachos on Sammy's Taco Night)
+        val sAssignSheet = signedInAliceState()
+        sAssignSheet.navigateTo(Screen.TransactionDetail(sammyGroup.groupId, tacoTx.transactionId))
+        val nachosItem = tacoTx.items.first { it.title == "Shared Nachos" }
+        sAssignSheet.assignItemContext = Triple(sammyGroup.groupId, tacoTx.transactionId, nachosItem.itemId)
+        renderScreenToPng("18d_non_creator_assign_item_sheet", sAssignSheet)
+
         val sSettings = signedInAliceState()
         sSettings.navigateTo(Screen.AppSettings)
         renderScreenToPng("19_app_settings", sSettings)
 
-        // 20. Create Group Modal (showcases FIELD-style shared CurrencyPicker)
+        // 20. Create Group Modal (showcases FIELD-style shared CurrencyPicker + GroupArtworkPickerRow)
         val sCreateGroup = signedInAliceState()
         sCreateGroup.showCreateGroupModal = true
         renderScreenToPng("20_create_group_modal", sCreateGroup)
+
+        // 21. Edit Group Details (showcases CenteredNavBar + GroupArtworkPickerRow)
+        val sEditGroup = signedInAliceState()
+        sEditGroup.navigateTo(Screen.GroupSettings(lakeGroup.groupId))
+        sEditGroup.navigateTo(Screen.EditGroupDetails(lakeGroup.groupId))
+        renderScreenToPng("21_edit_group_details", sEditGroup)
+
+        // 22. Link Phone Sheet (plain-English phone field without E.164 jargon)
+        val sLinkPhone = signedInAliceState()
+        sLinkPhone.navigateTo(Screen.AppSettings)
+        sLinkPhone.showLinkPhoneSheet = true
+        renderScreenToPng("22_link_phone_sheet", sLinkPhone)
+
+        // 23. Receipt Photo Preview Sheet (renders real thermal line items & totals)
+        val sPhotoPreview = signedInAliceState()
+        sPhotoPreview.navigateTo(Screen.TransactionDetail(bistroGroup.groupId, bistroTx.transactionId))
+        sPhotoPreview.showReceiptImagePreviewForTitle = "Bistro Dinner"
+        renderScreenToPng("23_receipt_photo_preview", sPhotoPreview)
     }
 }

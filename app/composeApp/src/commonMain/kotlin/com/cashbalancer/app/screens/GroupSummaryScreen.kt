@@ -29,9 +29,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachMoney
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropFree
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,6 +78,7 @@ import com.cashbalancer.app.components.SegmentedControl
 import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.SerratedReceiptCard
 import com.cashbalancer.app.components.StatusPill
+import com.cashbalancer.app.components.TransactionSummaryRow
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.Adjustments
 import com.cashbalancer.app.model.ExpenseItem
@@ -125,28 +125,21 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PillBackButton("Dashboard", onClick = { state.popBack() })
+                    PillBackButton(state.backLabelFor("Dashboard"), onClick = { state.popBack() })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircleIconButton(
                             icon = Icons.Rounded.History,
                             contentDescription = "Group history",
                             onClick = { state.showGroupActivitySheetForId = group.groupId },
                             tint = CBColors.TextMuted,
-                            size = 35.dp,
+                            size = 36.dp,
                         )
                         CircleIconButton(
-                            icon = Icons.Rounded.Edit,
+                            icon = Icons.Rounded.Settings,
                             contentDescription = "Group settings",
                             onClick = { state.navigateTo(Screen.GroupSettings(group.groupId)) },
                             tint = CBColors.Ink,
-                            size = 35.dp,
-                        )
-                        CircleIconButton(
-                            icon = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Leave group",
-                            onClick = { state.leaveGroup(group.groupId) },
-                            tint = CBColors.TextMuted,
-                            size = 35.dp,
+                            size = 36.dp,
                         )
                     }
                 }
@@ -194,133 +187,147 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
 
                         DashedDivider(verticalPadding = 12.dp)
 
-                        when {
-                            obligationsToMe.size >= 2 -> {
-                                Text(
-                                    text = "Who owes you",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = CBColors.TextMuted,
-                                )
-                                Spacer(Modifier.height(9.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    obligationsToMe.take(3).forEach { ob ->
-                                        val person = group.participantById(ob.fromParticipantId)
-                                        if (person != null) {
-                                            Surface(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(13.dp))
-                                                    .clickable { state.openSettleUpFromObligation(group.groupId, ob) },
-                                                shape = RoundedCornerShape(13.dp),
-                                                color = CBColors.CreamInset,
-                                                border = BorderStroke(1.dp, CBColors.CardBorder),
+                        val hasPersonalObligations = obligationsToMe.isNotEmpty() || obligationsFromMe.isNotEmpty()
+                        if (hasPersonalObligations) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (obligationsFromMe.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        obligationsFromMe.forEach { ob ->
+                                            val person = group.participantById(ob.toParticipantId)
+                                            if (person != null) {
+                                                SingleObligationCard(
+                                                    personName = person.name,
+                                                    initials = person.initials,
+                                                    avatarColor = person.avatarColor,
+                                                    subtitle = "You owe ${person.firstName}",
+                                                    formattedAmount = AllocationEngine.formatMinor(-ob.amountMinor, group.currency),
+                                                    positive = false,
+                                                    actionLabel = "Settle up",
+                                                    onClick = { state.openSettleUpFromObligation(group.groupId, ob) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (obligationsToMe.size == 1) {
+                                    val ob = obligationsToMe.first()
+                                    val person = group.participantById(ob.fromParticipantId)
+                                    if (person != null) {
+                                        SingleObligationCard(
+                                            personName = person.name,
+                                            initials = person.initials,
+                                            avatarColor = person.avatarColor,
+                                            subtitle = "${person.firstName} owes you",
+                                            formattedAmount = AllocationEngine.formatMinor(ob.amountMinor, group.currency, showPlus = true),
+                                            positive = true,
+                                            actionLabel = "Record payment",
+                                            onClick = { state.openSettleUpFromObligation(group.groupId, ob) },
+                                        )
+                                    }
+                                } else if (obligationsToMe.size >= 2) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "Who owes you \u00b7 tap to settle",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = CBColors.TextMuted,
+                                        )
+                                        obligationsToMe.chunked(3).forEach { rowItems ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    PersonAvatar(person.initials, person.avatarColor, size = 36.dp)
-                                                    Text(
-                                                        text = person.firstName,
-                                                        fontSize = 12.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = CBColors.Ink,
-                                                        maxLines = 1,
-                                                    )
-                                                    Text(
-                                                        text = AllocationEngine.formatMinor(ob.amountMinor, group.currency, showPlus = true),
-                                                        fontFamily = MonoFamily,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = CBColors.Action,
-                                                    )
+                                                rowItems.forEach { ob ->
+                                                    val person = group.participantById(ob.fromParticipantId)
+                                                    if (person != null) {
+                                                        Surface(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .clip(RoundedCornerShape(13.dp))
+                                                                .clickable { state.openSettleUpFromObligation(group.groupId, ob) },
+                                                            shape = RoundedCornerShape(13.dp),
+                                                            color = CBColors.CreamInset,
+                                                            border = BorderStroke(1.dp, CBColors.CardBorder),
+                                                        ) {
+                                                            Column(
+                                                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                            ) {
+                                                                PersonAvatar(person.initials, person.avatarColor, size = 36.dp)
+                                                                Text(
+                                                                    text = person.firstName,
+                                                                    fontSize = 12.5.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = CBColors.Ink,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                                Text(
+                                                                    text = AllocationEngine.formatMinor(ob.amountMinor, group.currency, showPlus = true),
+                                                                    fontFamily = MonoFamily,
+                                                                    fontSize = 12.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = CBColors.Action,
+                                                                )
+                                                                Text(
+                                                                    text = "Settle \u203a",
+                                                                    fontSize = 10.5.sp,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = CBColors.TextSubtle,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-
-                            obligationsToMe.size == 1 && obligationsFromMe.isEmpty() -> {
-                                val ob = obligationsToMe.first()
-                                val person = group.participantById(ob.fromParticipantId)
-                                if (person != null) {
-                                    SingleObligationCard(
-                                        personName = person.name,
-                                        initials = person.initials,
-                                        avatarColor = person.avatarColor,
-                                        subtitle = "${person.firstName} owes you",
-                                        formattedAmount = AllocationEngine.formatMinor(ob.amountMinor, group.currency, showPlus = true),
-                                        positive = true,
-                                        actionLabel = "Record payment",
-                                        onClick = { state.openSettleUpFromObligation(group.groupId, ob) },
-                                    )
-                                }
-                            }
-
-                            obligationsFromMe.isNotEmpty() -> {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    obligationsFromMe.forEach { ob ->
-                                        val person = group.participantById(ob.toParticipantId)
-                                        if (person != null) {
-                                            SingleObligationCard(
-                                                personName = person.name,
-                                                initials = person.initials,
-                                                avatarColor = person.avatarColor,
-                                                subtitle = "You owe ${person.firstName}",
-                                                formattedAmount = AllocationEngine.formatMinor(-ob.amountMinor, group.currency),
-                                                positive = false,
-                                                actionLabel = "Settle up",
-                                                onClick = { state.openSettleUpFromObligation(group.groupId, ob) },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            thirdPartyObligations.isNotEmpty() -> {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Text(
-                                        text = "You\u2019re settled \u00b7 Remaining between members",
-                                        fontSize = 12.sp,
-                                        color = CBColors.TextMuted,
-                                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                                    )
-                                    thirdPartyObligations.forEach { ob ->
-                                        val fromP = group.participantById(ob.fromParticipantId)?.firstName ?: "Member"
-                                        val toP = group.participantById(ob.toParticipantId)?.firstName ?: "Member"
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text("$fromP owes $toP", fontSize = 12.5.sp, color = CBColors.TextSubtle)
-                                            Text(
-                                                AllocationEngine.formatMinor(ob.amountMinor, group.currency),
-                                                fontFamily = MonoFamily,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = CBColors.Ink,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            else -> {
+                        } else if (thirdPartyObligations.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
                                 Text(
-                                    text = if (others.isEmpty()) "Invite friends to start splitting bills" else "Everyone is settled up",
-                                    fontSize = 13.sp,
+                                    text = "You\u2019re settled \u00b7 Remaining between members",
+                                    fontSize = 12.sp,
                                     color = CBColors.TextMuted,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
                                 )
+                                thirdPartyObligations.forEach { ob ->
+                                    val fromP = group.participantById(ob.fromParticipantId)?.firstName ?: "Member"
+                                    val toP = group.participantById(ob.toParticipantId)?.firstName ?: "Member"
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("$fromP owes $toP", fontSize = 12.5.sp, color = CBColors.TextSubtle)
+                                        Text(
+                                            AllocationEngine.formatMinor(ob.amountMinor, group.currency),
+                                            fontFamily = MonoFamily,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = CBColors.Ink,
+                                        )
+                                    }
+                                }
                             }
+                        } else {
+                            Text(
+                                text = if (others.isEmpty()) "Invite friends to start splitting bills" else "Everyone is settled up",
+                                fontSize = 13.sp,
+                                color = CBColors.TextMuted,
+                            )
                         }
                     }
                 }
@@ -348,11 +355,12 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                     } else {
                         txs.forEachIndexed { idx, tx ->
                             if (idx > 0) DashedDivider(verticalPadding = 11.dp)
-                            GroupTransactionRow(
-                                state = state,
-                                groupCurrency = group.currency,
+                            TransactionSummaryRow(
+                                currentUserId = uid,
                                 group = group,
                                 tx = tx,
+                                showGroupName = false,
+                                showStatusPills = true,
                                 onClick = { state.navigateTo(Screen.TransactionDetail(group.groupId, tx.transactionId)) },
                             )
                         }
@@ -483,143 +491,6 @@ private fun SingleObligationCard(
                 text = formattedAmount,
                 tone = if (positive) PillTone.GREEN else PillTone.RED,
             )
-        }
-    }
-}
-
-@Composable
-private fun GroupTransactionRow(
-    state: AppStateHolder,
-    groupCurrency: String,
-    group: Group,
-    tx: Transaction,
-    onClick: () -> Unit,
-) {
-    val uid = state.currentUserId
-    when (tx) {
-        is Transaction.Expense -> {
-            val payerName = if (tx.primaryPayerId == uid) "You" else group.participantById(tx.primaryPayerId)?.firstName ?: "Member"
-            val isDirectOneOnOne = !tx.isReceipt && tx.participantIds.size == 1 && tx.participantIds.first() != tx.primaryPayerId
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onClick),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    if (isDirectOneOnOne) {
-                        val recipientId = tx.participantIds.first()
-                        val recipientName = if (recipientId == uid) "You" else group.participantById(recipientId)?.firstName ?: "Member"
-                        Text(
-                            text = "$payerName \u2192 $recipientName",
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CBColors.Ink,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = tx.title,
-                            fontSize = 12.5.sp,
-                            color = CBColors.TextSubtle,
-                        )
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Text(
-                                text = tx.title,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CBColors.Ink,
-                            )
-                            if (tx.isReceipt) {
-                                StatusPill(
-                                    text = if (tx.resolved) "Resolved" else "Unresolved",
-                                    tone = if (tx.resolved) PillTone.GREEN else PillTone.AMBER,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        val targets = tx.participantIds
-                            .filter { it != tx.primaryPayerId }
-                            .take(3)
-                            .joinToString(", ") {
-                                if (it == uid) "You" else group.participantById(it)?.firstName ?: "Member"
-                            }
-                        val sub = if (tx.isReceipt) {
-                            val who = if (targets.isNotEmpty()) "$payerName \u2192 $targets" else "$payerName paid"
-                            "Receipt \u00b7 $who"
-                        } else {
-                            "$payerName paid \u00b7 Split ${tx.participantIds.size} ways"
-                        }
-                        Text(text = sub, fontSize = 12.sp, color = CBColors.TextSubtle)
-                    }
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = AllocationEngine.formatMinor(tx.totalMinor, groupCurrency),
-                        fontFamily = MonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = CBColors.Ink,
-                    )
-                    if (tx.originalCurrency != null && tx.originalTotalMinor != null) {
-                        Text(
-                            text = AllocationEngine.formatMinor(tx.originalTotalMinor, tx.originalCurrency),
-                            fontFamily = MonoFamily,
-                            fontSize = 11.sp,
-                            color = CBColors.TextSubtle,
-                        )
-                    }
-                    Text(text = tx.occurredAt, fontSize = 11.sp, color = CBColors.TextSubtle)
-                }
-            }
-        }
-
-        is Transaction.Settlement -> {
-            val fromName = if (tx.fromParticipantId == uid) "You" else group.participantById(tx.fromParticipantId)?.firstName ?: "Member"
-            val toName = if (tx.toParticipantId == uid) "You" else group.participantById(tx.toParticipantId)?.firstName ?: "Member"
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onClick),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Text(
-                            text = "$fromName paid $toName",
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CBColors.Ink,
-                        )
-                        StatusPill("Payment", PillTone.GREEN)
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Via ${tx.paymentMethod}",
-                        fontSize = 12.sp,
-                        color = CBColors.TextSubtle,
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = AllocationEngine.formatMinor(tx.totalMinor, groupCurrency),
-                        fontFamily = MonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = CBColors.Action,
-                    )
-                    Text(text = tx.occurredAt, fontSize = 11.sp, color = CBColors.TextSubtle)
-                }
-            }
         }
     }
 }

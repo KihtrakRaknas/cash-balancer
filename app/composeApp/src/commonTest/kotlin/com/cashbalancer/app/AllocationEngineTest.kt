@@ -383,4 +383,48 @@ class AllocationEngineTest {
         assertEquals(com.cashbalancer.app.model.OnboardingStep.WELCOME, (state.currentScreen as com.cashbalancer.app.model.Screen.Onboarding).step)
         assertEquals(0, state.onboardingTearCounter)
     }
+
+    @Test
+    fun nonCreatorCanClaimAndAssignItemsToOthersBeforeAndAfterReview() {
+        // Alice signs in and opens Sammy's "Taco Night" receipt (Alice is NOT the creator/payer)
+        val aliceState = com.cashbalancer.app.state.AppStateHolder()
+        aliceState.requestOnboardingCode("+1", "(555) 123-4567")
+        aliceState.submitOnboardingCode("482190")
+
+        val sammyGroup = aliceState.activeGroups().first { it.name == "Sammy & Terry" }
+        val terryId = sammyGroup.activeMembers.first { it.firstName == "Terry" }.participantId
+        val sammyId = sammyGroup.activeMembers.first { it.firstName == "Sammy" }.participantId
+        val tacoBefore = aliceState.transactionsForGroup(sammyGroup.groupId)
+            .filterIsInstance<Transaction.Expense>()
+            .first { it.title == "Taco Night" }
+        assertEquals(sammyId, tacoBefore.primaryPayerId)
+        assertFalse(aliceState.currentUserId in tacoBefore.reviewedBy)
+
+        // 1. Before reviewing, non-creator Alice assigns "Shared Nachos" ($40.00) to Terry & Sammy
+        val nachosId = tacoBefore.items.first { it.title == "Shared Nachos" }.itemId
+        aliceState.updateItemAssigneesOnSavedExpense(
+            groupId = sammyGroup.groupId,
+            expense = tacoBefore,
+            itemId = nachosId,
+            assigneeIds = setOf(terryId, sammyId),
+        )
+
+        val tacoAfterAssign = aliceState.transactionById(sammyGroup.groupId, tacoBefore.transactionId) as Transaction.Expense
+        assertEquals(setOf(terryId, sammyId), tacoAfterAssign.items.first { it.itemId == nachosId }.assigneeIds)
+        assertTrue(tacoAfterAssign.resolved) // All items now assigned!
+
+        // 2. Non-creator Alice also claims/splits "Carnitas Tacos" ($20.00) with Sammy
+        val tacosId = tacoAfterAssign.items.first { it.title == "Carnitas Tacos" }.itemId
+        aliceState.toggleClaimItemOnSavedExpense(
+            groupId = sammyGroup.groupId,
+            expense = tacoAfterAssign,
+            itemId = tacosId,
+            participantId = aliceState.currentUserId,
+        )
+
+        val tacoAfterSplit = aliceState.transactionById(sammyGroup.groupId, tacoBefore.transactionId) as Transaction.Expense
+        assertEquals(setOf(sammyId, aliceState.currentUserId), tacoAfterSplit.items.first { it.itemId == tacosId }.assigneeIds)
+        // Sammy's existing review is preserved across assignment changes
+        assertTrue(sammyId in tacoAfterSplit.reviewedBy)
+    }
 }

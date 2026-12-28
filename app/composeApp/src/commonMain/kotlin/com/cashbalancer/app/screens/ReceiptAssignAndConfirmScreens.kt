@@ -191,12 +191,55 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                         participants = participants,
                         currentUserId = uid,
                         currency = billCurrency,
+                        useYouLabelForCurrentUser = true,
                         onToggleAssignee = { pid -> state.toggleDraftItemAssignee(item.itemId, pid) },
-                        onDelete = { state.deleteDraftItem(item.itemId) },
+                        onToggleAll = { selectAll -> state.setAllDraftItemAssignees(item.itemId, selectAll) },
+                        onEditItem = if (isEditingSaved) {
+                            { state.editingDraftItem = item }
+                        } else null,
                     )
                 }
 
-                InfoBanner("Tap multiple names to split an item equally, or leave items unclaimed for friends to claim later.")
+                // Receipt totals & personal share summary strip so tax/tip and total stay visible on Step 3
+                val extraChargesMinor = draft.taxMinor + draft.tipMinor - draft.discountMinor
+                val myPreviewShare = preview.totalShareMinor[uid] ?: 0L
+                CreamCard(contentPadding = 13.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = buildString {
+                                    append("Items ${AllocationEngine.formatMinor(draft.itemsSubtotalMinor, billCurrency)}")
+                                    if (extraChargesMinor != 0L) {
+                                        append(" \u00b7 Tax/Tip ${AllocationEngine.formatMinor(extraChargesMinor, billCurrency)}")
+                                    }
+                                },
+                                fontSize = 12.sp,
+                                color = CBColors.TextMuted,
+                            )
+                            if (uid in draft.participantIds) {
+                                Text(
+                                    text = "Your current share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CBColors.Action,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Total ${AllocationEngine.formatMinor(draft.totalInGroupCurrencyMinor, groupCurrency)}",
+                            fontFamily = MonoFamily,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = CBColors.Ink,
+                        )
+                    }
+                }
+
+                InfoBanner("Tap multiple names (or Everyone) to split an item equally, or leave items unclaimed for friends to claim later.")
             } else {
                 // Full Bill (Even / Ratio / Amount) reusing shared FullBillModeSelector & FullBillParticipantSharesList
                 SerratedReceiptCard(contentPadding = 16.dp) {
@@ -254,6 +297,7 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                         calculatedSharesMinor = preview.totalShareMinor,
                         ratioWeights = draft.ratioWeights,
                         customAmountsMinor = draft.customAmountsMinor,
+                        useYouLabelForCurrentUser = true,
                         onAdjustRatio = { pid, delta -> state.adjustDraftRatio(pid, delta) },
                         onUpdateCustomAmount = { pid, minor -> state.updateDraftCustomAmount(pid, minor) },
                     )
@@ -417,6 +461,7 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                         else -> "Claimed items"
                     }
 
+                    val isMe = pid == uid
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -437,7 +482,7 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = person?.firstName ?: "Member",
+                                        text = if (isMe) "You" else person?.firstName ?: "Member",
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = CBColors.Ink,
@@ -447,7 +492,7 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                                             InlineReviewedLabel(fontSizeSp = 12f)
                                         } else {
                                             Text(
-                                                text = if (person?.placeholder == true) "\u00b7 Invite pending" else "\u00b7 Unreviewed",
+                                                text = if (person?.placeholder == true) "\u00b7 Invite pending" else "\u00b7 Pending",
                                                 fontSize = 12.sp,
                                                 lineHeight = 13.sp,
                                                 color = CBColors.TextSubtle,
@@ -471,10 +516,25 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                                 fontSize = 14.5.sp,
                                 color = CBColors.Ink,
                             )
-                            if (pid != expense.primaryPayerId && totalShare > 0L) {
-                                val payerLabel = if (expense.primaryPayerId == uid) "owes you"
-                                else "owes ${group.participantById(expense.primaryPayerId)?.firstName ?: "payer"}"
-                                Text(payerLabel, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = CBColors.Action)
+                            val rightTag = when {
+                                pid == expense.primaryPayerId && isMe -> "your share"
+                                pid == expense.primaryPayerId -> "paid bill"
+                                totalShare > 0L && expense.primaryPayerId == uid -> "owes you"
+                                totalShare > 0L && isMe -> "you owe"
+                                totalShare > 0L -> "owes ${group.participantById(expense.primaryPayerId)?.firstName ?: "payer"}"
+                                else -> ""
+                            }
+                            if (rightTag.isNotEmpty()) {
+                                Text(
+                                    text = rightTag,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = when (rightTag) {
+                                        "owes you" -> CBColors.Action
+                                        "you owe" -> CBColors.Red
+                                        else -> CBColors.TextSubtle
+                                    },
+                                )
                             }
                         }
                     }

@@ -74,6 +74,14 @@ class AppStateHolder(
     var pendingVerifiedPhoneForRegistration by mutableStateOf<String?>(null)
     var onboardingTearCounter by mutableStateOf(0)
 
+    // Preserved onboarding form inputs across forward/back receipt transitions
+    var onboardingDialIndex by mutableStateOf(0)
+    var onboardingPhoneInput by mutableStateOf("")
+    var onboardingFullName by mutableStateOf("")
+    var onboardingUsername by mutableStateOf("")
+    var onboardingHasPhoto by mutableStateOf(false)
+    var onboardingAvatarColorIdx by mutableStateOf(0)
+
     // Dashboard archive filter
     var showArchivedOnDashboard by mutableStateOf(false)
 
@@ -197,22 +205,65 @@ class AppStateHolder(
 
     /**
      * Unresolved allocated receipts across all active groups (`Needs Attention`).
+     * Prioritizes receipts where the signed-in user's own review is still needed.
      */
     fun needsAttentionExpenses(): List<Pair<Group, Transaction.Expense>> {
         revision
+        val uid = currentUserId
         return activeGroups().flatMap { g ->
             api.listTransactions(g.groupId, resolved = false)
                 .filterIsInstance<Transaction.Expense>()
                 .map { g to it }
-        }.sortedByDescending { it.second.sortOrder }
+        }.sortedWith(
+            compareByDescending<Pair<Group, Transaction.Expense>> { (_, exp) ->
+                uid in exp.participantIds && uid !in exp.reviewedBy
+            }.thenByDescending { (_, exp) ->
+                exp.sortOrder
+            }
+        )
     }
 
     /**
-     * Chronological feed of transactions across all active groups (`Recent Activity`).
+     * Chronological feed of transactions across all active groups (`Recent Activity`),
+     * ordering `Just now` / `Today` items ahead of calendar dates (`Dec 24`, `Dec 20`, etc.).
      */
     fun recentActivityTransactions(): List<Pair<Group, Transaction>> {
         revision
-        return api.listAllVisibleTransactions()
+        return api.listAllVisibleTransactions().sortedWith(
+            compareByDescending<Pair<Group, Transaction>> { (_, tx) ->
+                occurredAtRank(tx.occurredAt)
+            }.thenByDescending { (_, tx) ->
+                tx.sortOrder
+            }
+        )
+    }
+
+    private fun occurredAtRank(raw: String): Int {
+        val clean = raw.trim()
+        if (clean.equals("Just now", ignoreCase = true)) return 100_000
+        if (clean.equals("Today", ignoreCase = true)) return 90_000
+        if (clean.equals("Yesterday", ignoreCase = true)) return 80_000
+        val parts = clean.split(" ")
+        if (parts.size == 2) {
+            val month = when (parts[0].take(3).lowercase()) {
+                "jan" -> 1
+                "feb" -> 2
+                "mar" -> 3
+                "apr" -> 4
+                "may" -> 5
+                "jun" -> 6
+                "jul" -> 7
+                "aug" -> 8
+                "sep" -> 9
+                "oct" -> 10
+                "nov" -> 11
+                "dec" -> 12
+                else -> 0
+            }
+            val day = parts[1].filter { it.isDigit() }.toIntOrNull() ?: 0
+            if (month > 0 && day > 0) return month * 100 + day
+        }
+        return 0
     }
 
     // --- Navigation ---
@@ -389,11 +440,21 @@ class AppStateHolder(
         ).getOrElse { return it.message }
         pendingVerifiedPhoneForRegistration = null
         activeChallenge = null
+        resetOnboardingDraftInputs()
         bump()
         if (navigateImmediately) {
             resetTo(Screen.Dashboard)
         }
         return null
+    }
+
+    private fun resetOnboardingDraftInputs() {
+        onboardingDialIndex = 0
+        onboardingPhoneInput = ""
+        onboardingFullName = ""
+        onboardingUsername = ""
+        onboardingHasPhoto = false
+        onboardingAvatarColorIdx = 0
     }
 
     fun finishOnboardingToDashboard() {
@@ -850,6 +911,16 @@ class AppStateHolder(
         )
     }
 
+    fun setAllDraftItemAssignees(itemId: String, selectAll: Boolean) {
+        val d = receiptDraft ?: return
+        val nextRatios = if (selectAll) d.participantIds.associateWith { 1L } else emptyMap()
+        receiptDraft = d.copy(
+            items = d.items.map { item ->
+                if (item.itemId == itemId) item.copy(ratios = nextRatios) else item
+            }
+        )
+    }
+
     fun setDraftSplitTab(tab: SplitTab) {
         val d = receiptDraft ?: return
         val defaultWeights = d.participantIds.associateWith { d.ratioWeights[it] ?: 1L }
@@ -1065,6 +1136,7 @@ class AppStateHolder(
                 item.copy(ratios = next)
             }
         }
+        val nextParticipants = (expense.participantIds + updatedItems.flatMap { it.assigneeIds }).distinct()
         api.updateExpense(
             groupId = groupId,
             transactionId = expense.transactionId,
@@ -1074,7 +1146,7 @@ class AppStateHolder(
             originalCurrency = expense.originalCurrency,
             originalTotalMinor = expense.originalTotalMinor,
             payers = expense.payers,
-            participantIds = expense.participantIds,
+            participantIds = nextParticipants,
             itemizationMode = expense.itemizationMode,
             split = expense.split,
             items = updatedItems,
@@ -1097,6 +1169,7 @@ class AppStateHolder(
             if (item.itemId != itemId) item
             else item.copy(ratios = assigneeIds.associateWith { 1L })
         }
+        val nextParticipants = (expense.participantIds + assigneeIds).distinct()
         api.updateExpense(
             groupId = groupId,
             transactionId = expense.transactionId,
@@ -1106,7 +1179,7 @@ class AppStateHolder(
             originalCurrency = expense.originalCurrency,
             originalTotalMinor = expense.originalTotalMinor,
             payers = expense.payers,
-            participantIds = expense.participantIds,
+            participantIds = nextParticipants,
             itemizationMode = expense.itemizationMode,
             split = expense.split,
             items = updatedItems,
@@ -1180,6 +1253,7 @@ class AppStateHolder(
 
     fun signOut() {
         api.signOut()
+        resetOnboardingDraftInputs()
         bump()
         resetTo(Screen.Onboarding(OnboardingStep.WELCOME))
     }

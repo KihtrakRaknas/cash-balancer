@@ -36,11 +36,12 @@ Before building new UI, check `composeApp/src/commonMain/kotlin/com/cashbalancer
 | File | Key Components | When to use |
 | --- | --- | --- |
 | `ReceiptSurfaceComponents.kt` | `MintScreenContainer`, `CreamCard`, `SerratedReceiptCard`, `SerratedReceiptShape`, `DashedDivider`, `ZigzagPerforationDivider` | Screen backdrops, receipt cards, dashed/zigzag separators |
-| `AvatarAndArtworkComponents.kt` | `BalanceScaleLogo`, `GroupArtworkAvatar`, `StatusPill` (`PillTone`), `PersonAvatar`, `AvatarStack` | Brand mark, group scenes, status badges, member avatars |
+| `AvatarAndArtworkComponents.kt` | `BalanceScaleLogo`, `GroupArtworkAvatar`, `GroupArtworkPickerRow`, `StatusPill` (`PillTone`), `PersonAvatar`, `AvatarStack`, `AvatarColorSwatchRow` | Brand mark, group scenes & theme picker, status badges, member avatars & color swatches |
 | `FormAndActionComponents.kt` | `CBTextField`, `CBCurrencyField`, `ActionChevronLink`, `InlineReviewedLabel`, `PrimaryButton`, `SecondaryOutlineButton`, `DangerOutlineButton`, `BottomDock`, `InfoBanner`, `SegmentedControl`, `LiquidGlassPill`, `AmountSummaryRow` | Form fields, CTAs, bottom bars, pill links, summary rows |
 | `NavigationAndSheetComponents.kt` | `PillBackButton`, `CircleIconButton`, `BottomSheetOverlay`, `SheetHeader`, `StepHeaderBar`, `CenteredNavBar`, `ScreenTitleHeader` | Navigation chrome, headers, modal bottom sheets |
 | `CurrencyPicker.kt` | `CurrencyPicker` (`CurrencyPickerStyle.PILL` / `FIELD`) | **Everywhere** a user picks a currency |
-| `SplitBuilderComponents.kt` | `PaidBySelectorRow`, `FullBillModeSelector`, `FullBillModeChip`, `FullBillParticipantSharesList`, `ItemAssignmentCard` | Shared `Expense` and `Receipt` split builders |
+| `SplitBuilderComponents.kt` | `PaidBySelectorRow`, `FullBillModeSelector`, `FullBillModeChip`, `FullBillParticipantSharesList`, `ItemAssignmentCard` | Shared `Expense` and `Receipt` split builders (including 1-tap `Everyone` item split) |
+| `TransactionRowComponents.kt` | `TransactionSummaryRow` | Shared expense & settlement rows across Dashboard, Activity Feed, and Group Summary |
 | `ReceiptPrinterMotion.kt` | `ReceiptPrinterController`, `rememberReceiptPrinterController`, `commitAndRipReceipt`, `ReceiptPrinterSlotBar`, `ReceiptPrinterSlotMouthOverlay` | Thermal printer feed & tear-off animations |
 
 ### Specific Reuse Rules

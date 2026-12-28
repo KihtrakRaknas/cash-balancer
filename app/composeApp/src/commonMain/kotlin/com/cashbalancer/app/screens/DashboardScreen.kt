@@ -53,6 +53,7 @@ import com.cashbalancer.app.components.PrimaryButton
 import com.cashbalancer.app.components.SecondaryOutlineButton
 import com.cashbalancer.app.components.SerratedReceiptCard
 import com.cashbalancer.app.components.StatusPill
+import com.cashbalancer.app.components.TransactionSummaryRow
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.Group
 import com.cashbalancer.app.model.Screen
@@ -255,14 +256,21 @@ fun DashboardScreen(state: AppStateHolder) {
                         .filter { it !in topExpense.reviewedBy && it != currentUserId }
                         .map { topGroup.participantById(it)?.firstName ?: "Member" }
                     val needsMyReview = currentUserId in topExpense.participantIds && currentUserId !in topExpense.reviewedBy
-                    val footerLeft = when {
+                    val extraOpenCount = (needsAttention.size - 1).coerceAtLeast(0)
+                    val baseStatus = when {
                         needsMyReview -> "Your review is needed"
                         waitingOthers.isNotEmpty() -> "Waiting on ${waitingOthers.joinToString(" & ")}"
                         else -> "${topExpense.reviewedCount}/${topExpense.participantIds.size} reviewed"
                     }
+                    val footerLeft = if (extraOpenCount > 0) {
+                        "$baseStatus \u00b7 +$extraOpenCount more open"
+                    } else {
+                        baseStatus
+                    }
 
                     SectionHeaderRow(
                         title = "Needs Attention",
+                        badgeText = "${needsAttention.size} open",
                         actionText = "See all",
                         onAction = { state.navigateTo(Screen.ActivityFeed) },
                     )
@@ -324,16 +332,14 @@ fun DashboardScreen(state: AppStateHolder) {
                     CreamCard(contentPadding = 14.dp) {
                         recentTransactions.take(2).forEachIndexed { idx, (group, tx) ->
                             if (idx > 0) DashedDivider(verticalPadding = 9.dp)
-                            RecentTransactionRow(
-                                state = state,
+                            TransactionSummaryRow(
+                                currentUserId = state.currentUserId,
                                 group = group,
                                 tx = tx,
+                                showGroupName = true,
+                                showStatusPills = false,
                                 onClick = {
-                                    if (tx is Transaction.Expense && tx.isReceipt) {
-                                        state.navigateTo(Screen.TransactionDetail(group.groupId, tx.transactionId))
-                                    } else {
-                                        state.navigateTo(Screen.GroupSummary(group.groupId))
-                                    }
+                                    state.navigateTo(Screen.TransactionDetail(group.groupId, tx.transactionId))
                                 },
                             )
                         }
@@ -501,7 +507,7 @@ fun DashboardScreen(state: AppStateHolder) {
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(18.dp))
         }
 
         BottomDock {
@@ -519,18 +525,27 @@ private fun SectionHeaderRow(
     title: String,
     actionText: String,
     onAction: () -> Unit,
+    badgeText: String? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = CBColors.Ink,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = CBColors.Ink,
+            )
+            if (badgeText != null) {
+                StatusPill(badgeText, PillTone.AMBER)
+            }
+        }
         ActionChevronLink(
             text = actionText,
             onClick = onAction,
@@ -609,79 +624,5 @@ private fun DashboardGroupRow(
                 else -> CBColors.TextSubtle
             },
         )
-    }
-}
-
-@Composable
-fun RecentTransactionRow(
-    state: AppStateHolder,
-    group: Group,
-    tx: Transaction,
-    onClick: () -> Unit,
-) {
-    val uid = state.currentUserId
-    when (tx) {
-        is Transaction.Expense -> {
-            val delta = tx.balanceChangeFor(uid)
-            val payerName = if (tx.primaryPayerId == uid) "You" else group.participantById(tx.primaryPayerId)?.firstName ?: "Member"
-            val headline = if (!tx.isReceipt && tx.participantIds.size == 1) {
-                val targetId = tx.participantIds.first()
-                val targetName = if (targetId == uid) "You" else group.participantById(targetId)?.firstName ?: "Member"
-                "$payerName \u2192 $targetName"
-            } else {
-                tx.title
-            }
-            val sub = if (!tx.isReceipt && tx.participantIds.size == 1) {
-                "${tx.title} \u00b7 ${tx.occurredAt}"
-            } else {
-                "${group.name} \u00b7 ${tx.occurredAt}"
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(headline, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                    Text(sub, fontSize = 12.sp, color = CBColors.TextSubtle)
-                }
-                Text(
-                    text = if (delta != 0L) {
-                        AllocationEngine.formatMinor(delta, group.currency, showPlus = delta > 0L)
-                    } else {
-                        AllocationEngine.formatMinor(tx.totalMinor, group.currency)
-                    },
-                    fontFamily = MonoFamily,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = when {
-                        delta > 0L -> CBColors.Action
-                        delta < 0L -> CBColors.Red
-                        else -> CBColors.Ink
-                    },
-                )
-            }
-        }
-        is Transaction.Settlement -> {
-            val fromName = if (tx.fromParticipantId == uid) "You" else group.participantById(tx.fromParticipantId)?.firstName ?: "Member"
-            val toName = if (tx.toParticipantId == uid) "You" else group.participantById(tx.toParticipantId)?.firstName ?: "Member"
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("$fromName paid $toName", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                    Text("${tx.paymentMethod} \u00b7 ${tx.occurredAt}", fontSize = 12.sp, color = CBColors.TextSubtle)
-                }
-                Text(
-                    text = AllocationEngine.formatMinor(tx.totalMinor, group.currency),
-                    fontFamily = MonoFamily,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = CBColors.Action,
-                )
-            }
-        }
     }
 }

@@ -72,11 +72,12 @@ These just mount the shared `App()` composable on each platform:
 | File | Lines | What's inside |
 | --- | ---: | --- |
 | `ReceiptSurfaceComponents.kt` | ~273 | `MintScreenContainer`, `CreamCard`, `SerratedReceiptCard`, `SerratedReceiptShape`, `DashedDivider`, `ZigzagPerforationDivider` |
-| `AvatarAndArtworkComponents.kt` | ~498 | `BalanceScaleLogo`, `GroupArtworkAvatar`, `StatusPill`, `PersonAvatar`, `AvatarStack` |
+| `AvatarAndArtworkComponents.kt` | ~610 | `BalanceScaleLogo`, `GroupArtworkAvatar`, `GroupArtworkPickerRow`, `StatusPill`, `PersonAvatar`, `AvatarStack`, `AvatarColorSwatchRow` |
 | `FormAndActionComponents.kt` | ~582 | Text/currency inputs, buttons, `BottomDock`, `InfoBanner`, `SegmentedControl`, `LiquidGlassPill`, `AmountSummaryRow` |
 | `NavigationAndSheetComponents.kt` | ~322 | `PillBackButton`, `CircleIconButton`, `BottomSheetOverlay`, `SheetHeader`, `StepHeaderBar`, `CenteredNavBar`, `ScreenTitleHeader` |
 | `CurrencyPicker.kt` | ~246 | Unified ISO 4217 currency dropdown (`PILL` and `FIELD` styles, defaults to `USD`) |
-| `SplitBuilderComponents.kt` | ~532 | Shared payer selector, `Even`/`Ratio`/`Amount` tabs, participant share rows, and item assignment cards |
+| `SplitBuilderComponents.kt` | ~555 | Shared payer selector, `Even`/`Ratio`/`Amount` tabs, participant share rows, and item assignment cards |
+| `TransactionRowComponents.kt` | ~185 | `TransactionSummaryRow` shared across Dashboard, Activity Feed, and Group Summary |
 | `ReceiptPrinterMotion.kt` | ~380 | Shared thermal printer feed & 4-beat rip-off controller and slot visuals |
 
 ### Screens & Bottom Sheets (`composeApp/src/commonMain/kotlin/com/cashbalancer/app/screens/`)

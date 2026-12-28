@@ -113,10 +113,8 @@ fun AddExpenseSheet(state: AppStateHolder) {
     var title by remember(groupId) { mutableStateOf("") }
     var payerId by remember(groupId) { mutableStateOf(uid) }
 
-    // Full Bill tab state
-    var amountText by remember(groupId) {
-        mutableStateOf(AllocationEngine.formatMinorPlainInput(6000L, group?.currency ?: "USD"))
-    }
+    // Full Bill tab state — starts clean (empty with 0.00 placeholder) instead of fake prefilled $60.00
+    var amountText by remember(groupId) { mutableStateOf("") }
     var fullBillMode by remember(groupId) { mutableStateOf(FullBillMode.EVEN) }
     var evenIncludedIds by remember(groupId) {
         mutableStateOf(group?.activeMemberIds.orEmpty().toSet())
@@ -126,29 +124,24 @@ fun AddExpenseSheet(state: AppStateHolder) {
     }
     var customAmountsMinor by remember(groupId) {
         val ids = group?.activeMemberIds.orEmpty()
-        mutableStateOf(AllocationEngine.splitEqually(6000L, ids))
+        mutableStateOf(ids.associateWith { 0L })
     }
 
-    // By Item tab state
+    // By Item tab state — starts with 1 clean blank item ready to type instead of fake restaurant dishes
+    val initialItemId = remember(groupId) { state.newClientId() }
     var manualItems by remember(groupId) {
         mutableStateOf(
             listOf(
                 ExpenseItem(
-                    itemId = state.newClientId(),
-                    title = "Entree",
-                    amountMinor = 3000L,
-                    ratios = mapOf(uid to 1L),
-                ),
-                ExpenseItem(
-                    itemId = state.newClientId(),
-                    title = "Shared Platter",
-                    amountMinor = 6000L,
+                    itemId = initialItemId,
+                    title = "",
+                    amountMinor = 0L,
                     ratios = emptyMap(),
                 ),
             )
         )
     }
-    var editingInlineItemId by remember(groupId) { mutableStateOf<String?>(null) }
+    var editingInlineItemId by remember(groupId) { mutableStateOf<String?>(initialItemId) }
     var taxMinor by remember(groupId) { mutableStateOf(0L) }
     var tipMinor by remember(groupId) { mutableStateOf(0L) }
     var editingChargesInline by remember(groupId) { mutableStateOf(false) }
@@ -393,24 +386,31 @@ fun AddExpenseSheet(state: AppStateHolder) {
                         },
                     )
 
-                    manualItems.forEach { item ->
+                    manualItems.forEachIndexed { itemIdx, item ->
                         if (editingInlineItemId == item.itemId) {
                             InlineManualItemEditor(
                                 item = item,
+                                fallbackTitle = "Item ${itemIdx + 1}",
                                 currency = txCurrency,
+                                canRemove = manualItems.size > 1,
                                 onSave = { newName, newAmount ->
                                     manualItems = manualItems.map {
                                         if (it.itemId == item.itemId) {
-                                            it.copy(title = newName.ifBlank { it.title }, amountMinor = newAmount)
+                                            it.copy(title = newName, amountMinor = newAmount)
                                         } else it
                                     }
                                     editingInlineItemId = null
                                 },
-                                onCancel = { editingInlineItemId = null },
+                                onCancel = {
+                                    if (item.title.isBlank() && item.amountMinor == 0L && manualItems.size > 1) {
+                                        manualItems = manualItems.filterNot { it.itemId == item.itemId }
+                                    }
+                                    editingInlineItemId = null
+                                },
                             )
                         } else {
                             ItemAssignmentCard(
-                                item = item,
+                                item = item.copy(title = item.title.ifBlank { "Item ${itemIdx + 1}" }),
                                 participants = members,
                                 currentUserId = uid,
                                 currency = txCurrency,
@@ -425,6 +425,16 @@ fun AddExpenseSheet(state: AppStateHolder) {
                                         }
                                     }
                                 },
+                                onToggleAll = { selectAll ->
+                                    val nextRatios = if (selectAll) {
+                                        members.associate { it.participantId to 1L }
+                                    } else {
+                                        emptyMap()
+                                    }
+                                    manualItems = manualItems.map { cur ->
+                                        if (cur.itemId == item.itemId) cur.copy(ratios = nextRatios) else cur
+                                    }
+                                },
                                 onEditItem = { editingInlineItemId = item.itemId },
                                 onDelete = if (manualItems.size > 1) {
                                     { manualItems = manualItems.filterNot { it.itemId == item.itemId } }
@@ -433,35 +443,37 @@ fun AddExpenseSheet(state: AppStateHolder) {
                         }
                     }
 
-                    // Dashed "+ Add item" button matching `05 Add expense by item sheet.png`
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(CBColors.MintTint)
-                            .clickable {
-                                val added = ExpenseItem(
-                                    itemId = state.newClientId(),
-                                    title = "Item ${manualItems.size + 1}",
-                                    amountMinor = 1500L,
+                    // Dashed "+ Add item" button shown once current inline item is saved
+                    if (editingInlineItemId == null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(CBColors.MintTint)
+                                .clickable {
+                                    val added = ExpenseItem(
+                                        itemId = state.newClientId(),
+                                        title = "",
+                                        amountMinor = 0L,
+                                    )
+                                    manualItems = manualItems + added
+                                    editingInlineItemId = added.itemId
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val sw = 1.4.dp.toPx()
+                                drawRoundRect(
+                                    color = CBColors.Action,
+                                    topLeft = Offset(sw / 2f, sw / 2f),
+                                    size = Size(size.width - sw, size.height - sw),
+                                    cornerRadius = CornerRadius(11.dp.toPx(), 11.dp.toPx()),
+                                    style = Stroke(width = sw, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)),
                                 )
-                                manualItems = manualItems + added
-                                editingInlineItemId = added.itemId
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val sw = 1.4.dp.toPx()
-                            drawRoundRect(
-                                color = CBColors.Action,
-                                topLeft = Offset(sw / 2f, sw / 2f),
-                                size = Size(size.width - sw, size.height - sw),
-                                cornerRadius = CornerRadius(11.dp.toPx(), 11.dp.toPx()),
-                                style = Stroke(width = sw, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)),
-                            )
+                            }
+                            Text("+ Add item", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = CBColors.Action)
                         }
-                        Text("+ Add item", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = CBColors.Action)
                     }
 
                     // Tax & Tip · Total summary bar
@@ -542,9 +554,14 @@ fun AddExpenseSheet(state: AppStateHolder) {
                     onSelectPayer = { payerId = it },
                 )
 
+                val nonZeroItems = manualItems.mapIndexedNotNull { idx, item ->
+                    if (item.amountMinor > 0L) item.copy(title = item.title.trim().ifBlank { "Item ${idx + 1}" })
+                    else null
+                }
+
                 PrimaryButton(
                     text = "Save Expense",
-                    enabled = manualItems.isNotEmpty() && groupTotalMinor > 0L,
+                    enabled = nonZeroItems.isNotEmpty() && groupTotalMinor > 0L,
                     onClick = {
                         val cleanTitle = title.trim().ifEmpty { "Itemized expense" }
                         state.submitManualAllocatedExpense(
@@ -553,7 +570,7 @@ fun AddExpenseSheet(state: AppStateHolder) {
                             totalMinor = groupTotalMinor,
                             payerId = payerId,
                             participantIds = members.map { it.participantId },
-                            items = manualItems,
+                            items = nonZeroItems,
                             adjustments = Adjustments(taxMinor = taxMinor, tipMinor = tipMinor),
                             originalCurrency = txCurrency.takeIf { it != group.currency },
                             originalTotalMinor = billTotalInTxCurrency.takeIf { txCurrency != group.currency },
@@ -568,15 +585,20 @@ fun AddExpenseSheet(state: AppStateHolder) {
 @Composable
 private fun InlineManualItemEditor(
     item: ExpenseItem,
+    fallbackTitle: String,
     currency: String,
+    canRemove: Boolean,
     onSave: (String, Long) -> Unit,
     onCancel: () -> Unit,
 ) {
     var name by remember(item.itemId) { mutableStateOf(item.title) }
     var priceStr by remember(item.itemId) {
-        mutableStateOf(AllocationEngine.formatMinorPlainInput(item.amountMinor, currency))
+        mutableStateOf(
+            if (item.amountMinor > 0L) AllocationEngine.formatMinorPlainInput(item.amountMinor, currency) else ""
+        )
     }
     val sym = SupportedCurrency.fromCode(currency).symbol
+    val parsedMinor = AllocationEngine.parseMajorToMinor(priceStr, currency) ?: 0L
 
     CreamCard(contentPadding = 12.dp, borderColor = CBColors.Action) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -588,6 +610,7 @@ private fun InlineManualItemEditor(
                     value = name,
                     onValueChange = { name = it },
                     label = "Item",
+                    placeholder = "Coffee, appetizer\u2026",
                     modifier = Modifier.weight(1.3f),
                 )
                 CBCurrencyField(
@@ -603,27 +626,32 @@ private fun InlineManualItemEditor(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Cancel",
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CBColors.TextMuted,
-                    modifier = Modifier
-                        .clickable(onClick = onCancel)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                )
+                if (canRemove || item.amountMinor > 0L) {
+                    Text(
+                        text = if (item.amountMinor == 0L && canRemove) "Remove" else "Cancel",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CBColors.TextMuted,
+                        modifier = Modifier
+                            .clickable(onClick = onCancel)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
                 Surface(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable {
-                            val minor = AllocationEngine.parseMajorToMinor(priceStr, currency) ?: item.amountMinor
-                            onSave(name.trim(), minor)
-                        },
+                        .then(
+                            if (parsedMinor > 0L) {
+                                Modifier.clickable {
+                                    onSave(name.trim().ifBlank { fallbackTitle }, parsedMinor)
+                                }
+                            } else Modifier
+                        ),
                     shape = CircleShape,
-                    color = CBColors.Action,
+                    color = if (parsedMinor > 0L) CBColors.Action else CBColors.InputBorder,
                 ) {
                     Text(
-                        text = "Done",
+                        text = if (item.amountMinor > 0L) "Save" else "Add item",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = CBColors.OnAction,

@@ -66,6 +66,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cashbalancer.app.components.AvatarColorSwatchRow
 import com.cashbalancer.app.components.BalanceScaleLogo
 import com.cashbalancer.app.components.CBTextField
 import com.cashbalancer.app.components.DashedDivider
@@ -430,15 +431,15 @@ private fun WelcomeStripSection(
     upperBodyAlpha: Float,
     tailFadeProgress: Float,
 ) {
-    var selectedDial by remember { mutableStateOf(DialOptions.first()) }
+    val selectedDial = DialOptions[state.onboardingDialIndex.coerceIn(0, DialOptions.lastIndex)]
     var dialMenuExpanded by remember { mutableStateOf(false) }
-    var phoneInput by remember { mutableStateOf("(555) 123-4567") }
+    val phoneInput = state.onboardingPhoneInput
     var errorText by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 36.dp, bottom = 22.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 34.dp, bottom = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Branding header + form group
@@ -448,34 +449,34 @@ private fun WelcomeStripSection(
                 .alpha(upperBodyAlpha),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BalanceScaleLogo(size = 88.dp)
-            Spacer(Modifier.height(14.dp))
+            BalanceScaleLogo(size = 84.dp)
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = "Cash Balancer",
-                fontSize = 33.sp,
+                fontSize = 32.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.8).sp,
                 color = CBColors.Ink,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = "Scan receipts, split every item,\nand settle up with friends.",
-                fontSize = 15.sp,
-                lineHeight = 21.sp,
+                fontSize = 14.5.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium,
                 color = CBColors.Secondary,
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(Modifier.height(16.dp))
-            DashedDivider(verticalPadding = 10.dp)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
+            DashedDivider(verticalPadding = 8.dp)
+            Spacer(Modifier.height(8.dp))
 
             CBTextField(
                 value = phoneInput,
                 onValueChange = {
                     if (canAct) {
-                        phoneInput = it
+                        state.onboardingPhoneInput = it
                         errorText = null
                     }
                 },
@@ -523,11 +524,11 @@ private fun WelcomeStripSection(
                             expanded = dialMenuExpanded && canAct,
                             onDismissRequest = { dialMenuExpanded = false },
                         ) {
-                            DialOptions.forEach { opt ->
+                            DialOptions.forEachIndexed { idx, opt ->
                                 DropdownMenuItem(
                                     text = { Text("${opt.flag}  ${opt.label}") },
                                     onClick = {
-                                        selectedDial = opt
+                                        state.onboardingDialIndex = idx
                                         dialMenuExpanded = false
                                     },
                                 )
@@ -537,7 +538,37 @@ private fun WelcomeStripSection(
                 },
             )
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .then(
+                            if (canAct) {
+                                Modifier.clickable {
+                                    state.onboardingDialIndex = 0
+                                    state.onboardingPhoneInput = "(555) 123-4567"
+                                    errorText = null
+                                }
+                            } else Modifier
+                        ),
+                    shape = CircleShape,
+                    color = CBColors.MintTint,
+                    border = BorderStroke(1.dp, CBColors.MintBorder),
+                ) {
+                    Text(
+                        text = "Demo: fill Alice\u2019s number",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CBColors.Action,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
             PrimaryButton(
                 text = "Send verification code",
                 enabled = isCurrentSection,
@@ -734,7 +765,30 @@ private fun VerifyPhoneStripSection(
                 )
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                modifier = Modifier.then(
+                    if (canAct) {
+                        Modifier.clickable {
+                            code = "482190"
+                            errorText = null
+                        }
+                    } else Modifier
+                ),
+                shape = CircleShape,
+                color = CBColors.MintTint,
+                border = BorderStroke(1.dp, CBColors.MintBorder),
+            ) {
+                Text(
+                    text = "Demo: enter any 6 digits \u00b7 Tap to fill 482190",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CBColors.Action,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
             Row(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
@@ -814,17 +868,17 @@ private fun RegistrationStripSection(
     onBackTear: () -> Unit,
     onRegisteredTearExit: () -> Unit,
 ) {
-    var fullName by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var hasPhoto by remember { mutableStateOf(false) }
-    var avatarColorIdx by remember { mutableStateOf(0) }
+    val fullName = state.onboardingFullName
+    val username = state.onboardingUsername
+    val hasPhoto = state.onboardingHasPhoto
+    val avatarColorIdx = state.onboardingAvatarColorIdx
     var errorText by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = minSectionHeight)
-            .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 22.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -835,39 +889,33 @@ private fun RegistrationStripSection(
                 .alpha(upperBodyAlpha),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BalanceScaleLogo(size = 64.dp)
-            Spacer(Modifier.height(8.dp))
+            BalanceScaleLogo(size = 60.dp)
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = "Set up your profile",
-                fontSize = 27.sp,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.6).sp,
                 color = CBColors.Ink,
             )
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
 
             Box(
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(76.dp)
                     .then(
                         if (canAct) {
                             Modifier.clickable {
-                                if (!hasPhoto) {
-                                    hasPhoto = true
-                                    avatarColorIdx = 0
-                                } else if (avatarColorIdx < 3) {
-                                    avatarColorIdx++
-                                } else {
-                                    hasPhoto = false
-                                }
+                                state.onboardingHasPhoto = true
+                                state.onboardingAvatarColorIdx = (avatarColorIdx + 1) % 6
                             }
                         } else Modifier
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
-                    modifier = Modifier.size(78.dp),
+                    modifier = Modifier.size(72.dp),
                     shape = CircleShape,
                     color = if (hasPhoto) avatarPaletteColor(avatarColorIdx) else Color(0xFFDDF7E6),
                 ) {
@@ -875,7 +923,7 @@ private fun RegistrationStripSection(
                         if (hasPhoto) {
                             Text(
                                 text = computeInitials(fullName.ifBlank { "You" }),
-                                fontSize = 24.sp,
+                                fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = CBColors.White,
                             )
@@ -884,7 +932,7 @@ private fun RegistrationStripSection(
                                 imageVector = Icons.Rounded.PersonOutline,
                                 contentDescription = "Profile photo",
                                 tint = CBColors.Ink,
-                                modifier = Modifier.size(42.dp),
+                                modifier = Modifier.size(38.dp),
                             )
                         }
                     }
@@ -892,7 +940,7 @@ private fun RegistrationStripSection(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(29.dp),
+                        .size(27.dp),
                     shape = CircleShape,
                     color = CBColors.Action,
                     border = BorderStroke(2.dp, CBColors.Canvas),
@@ -900,29 +948,29 @@ private fun RegistrationStripSection(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.CameraAlt,
-                            contentDescription = "Choose photo",
+                            contentDescription = "Choose avatar color",
                             tint = CBColors.White,
-                            modifier = Modifier.size(14.5.dp),
+                            modifier = Modifier.size(13.5.dp),
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = CBColors.Action, fontWeight = FontWeight.Bold)) {
-                        append(if (hasPhoto) "Change photo" else "Add photo")
-                    }
-                    withStyle(SpanStyle(color = CBColors.Placeholder, fontWeight = FontWeight.Medium)) {
-                        append(" (optional)")
+            Spacer(Modifier.height(8.dp))
+            AvatarColorSwatchRow(
+                selectedColorIndex = avatarColorIdx,
+                hasCustomColor = hasPhoto,
+                onSelectColor = { idx ->
+                    if (canAct) {
+                        state.onboardingHasPhoto = true
+                        state.onboardingAvatarColorIdx = idx
                     }
                 },
-                fontSize = 13.5.sp,
-                modifier = Modifier.then(
-                    if (canAct) Modifier.clickable { hasPhoto = !hasPhoto }
-                    else Modifier
-                ),
+                onClearCustom = {
+                    if (canAct) {
+                        state.onboardingHasPhoto = false
+                    }
+                },
             )
         }
 
@@ -936,7 +984,7 @@ private fun RegistrationStripSection(
                 value = fullName,
                 onValueChange = {
                     if (canAct) {
-                        fullName = it
+                        state.onboardingFullName = it
                         errorText = null
                     }
                 },
@@ -946,12 +994,12 @@ private fun RegistrationStripSection(
                 minHeight = 48.dp,
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             CBTextField(
                 value = username,
                 onValueChange = {
                     if (canAct) {
-                        username = it.removePrefix("@").lowercase()
+                        state.onboardingUsername = it.removePrefix("@").lowercase()
                         errorText = null
                     }
                 },

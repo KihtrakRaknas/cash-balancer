@@ -110,7 +110,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                     border = BorderStroke(1.dp, Color(0xFF8BE8B5).copy(alpha = 0.45f)),
                 ) {
                     Text(
-                        text = "Auto-Scan \u00b7 Page 1",
+                        text = "Sample: ${sample.merchantTitle} \u21bb",
                         color = Color(0xFFDDFCE9),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
