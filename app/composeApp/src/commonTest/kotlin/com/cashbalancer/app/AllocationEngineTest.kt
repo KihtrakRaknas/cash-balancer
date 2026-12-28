@@ -748,4 +748,29 @@ class AllocationEngineTest {
         val acceptErr = api.acceptInvitation(inv1.invitationId)
         assertTrue(acceptErr.isSuccess)
     }
+
+    @Test
+    fun markReviewedShowsSuccessOverlayThenReturnsToRefreshedDashboard() {
+        val state = com.cashbalancer.app.state.AppStateHolder()
+        state.requestOnboardingCode("+1", "(555) 123-4567")
+        state.submitOnboardingCode("482190")
+
+        val sammyGroup = state.activeGroups().first { it.name == "Sammy & Terry" }
+        val taco = state.transactionsForGroup(sammyGroup.groupId)
+            .filterIsInstance<Transaction.Expense>()
+            .first { it.title == "Taco Night" }
+        state.navigateTo(com.cashbalancer.app.model.Screen.TransactionDetail(sammyGroup.groupId, taco.transactionId))
+
+        val revisionBefore = state.revision
+        state.markExpenseReviewedByMe(sammyGroup.groupId, taco)
+        assertTrue(state.reviewSuccessOverlayActive)
+        assertTrue(state.revision > revisionBefore)
+
+        val updatedTaco = state.transactionById(sammyGroup.groupId, taco.transactionId) as Transaction.Expense
+        assertTrue(state.currentUserId in updatedTaco.reviewedBy)
+
+        state.finishReviewSuccessOverlay()
+        assertFalse(state.reviewSuccessOverlayActive)
+        assertEquals(com.cashbalancer.app.model.Screen.Dashboard, state.currentScreen)
+    }
 }

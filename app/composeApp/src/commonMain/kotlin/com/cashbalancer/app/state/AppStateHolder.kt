@@ -131,6 +131,7 @@ class AppStateHolder(
     var alertTitle by mutableStateOf("Unable to complete")
     var alertMessage by mutableStateOf<String?>(null)
     var toastMessage by mutableStateOf<String?>(null)
+    var reviewSuccessOverlayActive by mutableStateOf(false)
 
     val profile: Profile?
         get() {
@@ -1484,15 +1485,22 @@ class AppStateHolder(
     }
 
     fun markExpenseReviewedByMe(groupId: String, expense: Transaction.Expense) {
+        if (reviewSuccessOverlayActive) return
         api.markReviewed(groupId, expense.transactionId, expense.etag)
             .onSuccess {
                 bump()
-                showToast("Marked as reviewed")
+                reviewSuccessOverlayActive = true
             }
             .onFailure {
                 handlePossibleStaleVersion(groupId, expense.transactionId, it)
                 showAlert("Could not mark reviewed", it.message ?: "Error")
             }
+    }
+
+    fun finishReviewSuccessOverlay() {
+        reviewSuccessOverlayActive = false
+        bump()
+        resetTo(Screen.Dashboard)
     }
 
     fun deleteSavedTransaction(groupId: String, tx: Transaction) {

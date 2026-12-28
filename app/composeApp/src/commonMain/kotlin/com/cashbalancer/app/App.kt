@@ -2,15 +2,30 @@ package com.cashbalancer.app
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,9 +35,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.cashbalancer.app.model.Screen
 import com.cashbalancer.app.screens.ActivityFeedScreen
 import com.cashbalancer.app.screens.AddExpenseSheet
@@ -132,6 +157,12 @@ fun App(
                 )
             }
 
+            // Centered checkmark animation overlay shown after tapping Mark Reviewed
+            ReviewSuccessOverlay(
+                visible = state.reviewSuccessOverlayActive,
+                onFinished = { state.finishReviewSuccessOverlay() },
+            )
+
             // Auto-dismissing toast pill
             AnimatedVisibility(
                 visible = state.toastMessage != null,
@@ -152,6 +183,111 @@ fun App(
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewSuccessOverlay(
+    visible: Boolean,
+    onFinished: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val circleScale = remember { Animatable(0.55f) }
+    val checkProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            circleScale.snapTo(0.55f)
+            checkProgress.snapTo(0f)
+            runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+            launch {
+                circleScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
+            launch {
+                checkProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 320, delayMillis = 70),
+                )
+            }
+            delay(850)
+            onFinished()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(180)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(CBColors.Ink.copy(alpha = 0.22f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                modifier = Modifier.animateEnterExit(
+                    enter = scaleIn(initialScale = 0.88f, animationSpec = tween(180)),
+                    exit = scaleOut(targetScale = 0.94f, animationSpec = tween(160)),
+                ),
+                shape = RoundedCornerShape(24.dp),
+                color = CBColors.Canvas,
+                border = BorderStroke(1.dp, CBColors.CardBorder),
+                shadowElevation = 10.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 36.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .scale(circleScale.value)
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .background(CBColors.Action),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.size(32.dp)) {
+                            val path = Path().apply {
+                                moveTo(size.width * 0.14f, size.height * 0.52f)
+                                lineTo(size.width * 0.40f, size.height * 0.78f)
+                                lineTo(size.width * 0.86f, size.height * 0.24f)
+                            }
+                            val pm = PathMeasure().apply { setPath(path, false) }
+                            val drawn = Path()
+                            pm.getSegment(0f, pm.length * checkProgress.value, drawn, true)
+                            drawPath(
+                                path = drawn,
+                                color = CBColors.OnAction,
+                                style = Stroke(
+                                    width = 3.4.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Reviewed!",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = CBColors.Ink,
                     )
                 }
             }
