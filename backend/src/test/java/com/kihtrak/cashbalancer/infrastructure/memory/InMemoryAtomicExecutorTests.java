@@ -64,12 +64,25 @@ class InMemoryAtomicExecutorTests {
 			assertThat(activities.entries).isEmpty();
 		}
 
-		/** A nested operation cannot commit separately. */
+		/** A nested result is available to the outer callback. */
 		@Test
-		void rejectsNestedOperations() {
-			assertThatThrownBy(() -> inMemoryAtomicExecutor.executeAtomically(() ->
-					inMemoryAtomicExecutor.executeAtomically(groups.entries::clear)))
-					.isInstanceOf(IllegalStateException.class);
+		void returnsNestedResult() {
+			String result = inMemoryAtomicExecutor.executeAtomically(() ->
+					inMemoryAtomicExecutor.executeAtomically(() -> GROUP_ID));
+
+			assertThat(result).isEqualTo(GROUP_ID);
+		}
+
+		/** A nested write cannot commit independently of its caller. */
+		@Test
+		void rollsBackNestedWrite() throws Exception {
+			IllegalArgumentException failure = new IllegalArgumentException("Cancelled");
+			assertThatThrownBy(() -> inMemoryAtomicExecutor.executeAtomically(() -> {
+				inMemoryAtomicExecutor.executeAtomically(() -> groups.entries.put(GROUP_ID, "Trip"));
+				throw failure;
+			})).isSameAs(failure);
+
+			assertThat(groups.entries).isEmpty();
 		}
 	}
 }

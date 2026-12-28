@@ -13,8 +13,10 @@ import com.google.cloud.firestore.Query;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
 import com.google.cloud.firestore.QuerySnapshot;
 import com.google.cloud.firestore.Transaction;
+import com.google.cloud.firestore.WriteBatch;
 import com.google.cloud.firestore.WriteResult;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -33,6 +35,7 @@ public final class MockFirestore {
 	private final Firestore db;
 
 	private final Transaction transaction = mock(Transaction.class);
+	private boolean missingUpdateTarget;
 	private final Map<String, CollectionReference> collections = new HashMap<>();
 	private final Map<DocumentReference, Map<String, Object>> documents = new HashMap<>();
 	private final Map<Query, List<QueryDocumentSnapshot>> results = new HashMap<>();
@@ -41,6 +44,7 @@ public final class MockFirestore {
 		this.db = db;
 		lenient().when(db.collection(anyString())).thenAnswer(call ->
 				collections.computeIfAbsent(call.getArgument(0), ignored -> collection()));
+		lenient().when(db.batch()).thenAnswer(call -> batch());
 		lenient().when(db.runTransaction(any())).thenAnswer(call -> run(call.getArgument(0)));
 		lenient().when(transaction.get(any(DocumentReference.class))).thenAnswer(call ->
 				ApiFutures.immediateFuture(snapshot(call.getArgument(0))));
@@ -65,6 +69,11 @@ public final class MockFirestore {
 		});
 		lenient().when(transaction.update(any(DocumentReference.class), anyMap())).thenAnswer(call -> {
 			DocumentReference reference = call.getArgument(0);
+			if (!documents.containsKey(reference)) {
+				// Firestore checks update preconditions at commit time.
+				missingUpdateTarget = true;
+				return transaction;
+			}
 			Map<String, Object> fields = new HashMap<>(documents.get(reference));
 			Map<String, Object> changes = call.getArgument(1);
 			changes.forEach((key, value) -> {
@@ -83,11 +92,43 @@ public final class MockFirestore {
 		});
 	}
 
+	// Replay queued mutations together using the same rollback logic as transactions.
+	private WriteBatch batch() {
+		WriteBatch batch = mock(WriteBatch.class);
+		List<Runnable> writes = new ArrayList<>();
+		lenient().when(batch.create(any(), anyMap())).thenAnswer(call -> {
+			writes.add(() -> transaction.create(call.getArgument(0), call.getArgument(1)));
+			return batch;
+		});
+		lenient().when(batch.set(any(), anyMap())).thenAnswer(call -> {
+			writes.add(() -> transaction.set(call.getArgument(0), call.getArgument(1)));
+			return batch;
+		});
+		lenient().when(batch.update(any(DocumentReference.class), anyMap())).thenAnswer(call -> {
+			writes.add(() -> transaction.update(call.getArgument(0), call.<Map<String, Object>>getArgument(1)));
+			return batch;
+		});
+		lenient().when(batch.delete(any())).thenAnswer(call -> {
+			writes.add(() -> transaction.delete(call.getArgument(0)));
+			return batch;
+		});
+		lenient().when(batch.commit()).thenAnswer(call -> run(ignored -> {
+			writes.forEach(Runnable::run);
+			return List.of();
+		}));
+		return batch;
+	}
+
 	// Serialize commits and discard partial writes on failure.
 	private synchronized <T> ApiFuture<T> run(Transaction.Function<T> operation) {
 		Map<DocumentReference, Map<String, Object>> before = new HashMap<>(documents);
 		try {
-			return ApiFutures.immediateFuture(operation.updateCallback(transaction));
+			missingUpdateTarget = false;
+			T result = operation.updateCallback(transaction);
+			if (missingUpdateTarget) {
+				throw mock(NotFoundException.class);
+			}
+			return ApiFutures.immediateFuture(result);
 		} catch (Exception failure) {
 			documents.clear();
 			documents.putAll(before);
@@ -140,17 +181,7 @@ public final class MockFirestore {
 			documents.put(reference, new HashMap<>(fields));
 			return ApiFutures.immediateFuture(mock(WriteResult.class));
 		});
-		lenient().when(reference.update(anyString(), any())).thenAnswer(call ->
-				updateField(reference, call.getArgument(0), call.getArgument(1)));
 		return reference;
-	}
-
-	private synchronized ApiFuture<WriteResult> updateField(DocumentReference reference, String field, Object value) {
-		if (!documents.containsKey(reference)) {
-			return ApiFutures.immediateFailedFuture(mock(NotFoundException.class));
-		}
-		documents.get(reference).put(field, value);
-		return ApiFutures.immediateFuture(mock(WriteResult.class));
 	}
 
 	private synchronized DocumentSnapshot snapshot(DocumentReference reference) {

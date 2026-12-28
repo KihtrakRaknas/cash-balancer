@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /** Acquires local repository locks in the same order for every operation. */
 @Component
@@ -18,20 +19,19 @@ final class InMemoryAtomicExecutor implements AtomicExecutor {
 	}
 
 	@Override
-	public void executeAtomically(Runnable operation) {
+	public <T> T executeAtomically(Supplier<T> operation) {
 		if (Thread.holdsLock(this)) {
-			throw new IllegalStateException("Nested atomic operations are not supported");
+			return operation.get();
 		}
 		synchronized (this) {
-			executeWithLocks(0, operation);
+			return executeWithLocks(0, operation);
 		}
 	}
 
-	private void executeWithLocks(int index, Runnable operation) {
+	private <T> T executeWithLocks(int index, Supplier<T> operation) {
 		if (index == repositories.size()) {
-			operation.run();
-			return;
+			return operation.get();
 		}
-		repositories.get(index).executeWithRollback(() -> executeWithLocks(index + 1, operation));
+		return repositories.get(index).executeWithRollback(() -> executeWithLocks(index + 1, operation));
 	}
 }

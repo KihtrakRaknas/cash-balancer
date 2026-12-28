@@ -3,12 +3,19 @@ package com.kihtrak.cashbalancer.infrastructure.firebase;
 import com.google.api.core.ApiFuture;
 import com.google.api.core.ApiFutures;
 import com.google.api.gax.rpc.AlreadyExistsException;
+import com.google.cloud.firestore.DocumentReference;
+import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
-import com.google.cloud.firestore.Transaction;
+import com.google.cloud.firestore.Query;
+import com.google.cloud.firestore.QuerySnapshot;
+import com.google.cloud.firestore.UpdateBuilder;
+import com.google.cloud.firestore.WriteBatch;
+import com.google.cloud.firestore.WriteResult;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,8 +23,13 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
+import java.util.function.Consumer;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -26,13 +38,28 @@ class FirestoreRepositoryTests {
 	private static final String EXPECTED_RESULT = "result";
 
 	@Mock
+	private DocumentReference document;
+
+	@Mock
+	private DocumentSnapshot documentSnapshot;
+
+	@Mock
+	private Query query;
+
+	@Mock
+	private QuerySnapshot querySnapshot;
+
+	@Mock
 	private Firestore firestore;
 
 	@Mock
-	private Transaction.Function<String> operation;
+	private Consumer<UpdateBuilder<?>> operation;
 
 	@Mock
-	private ApiFuture<String> pendingCommit;
+	private WriteBatch batch;
+
+	@Mock
+	private ApiFuture<List<WriteResult>> pendingCommit;
 
 	@Mock
 	private AlreadyExistsException alreadyExistsException;
@@ -42,17 +69,63 @@ class FirestoreRepositoryTests {
 
 	private static final class TestFirestoreRepository extends FirestoreRepository {
 		private TestFirestoreRepository(Firestore firestore) {
-			super(firestore);
+			super(new FirestoreAtomicExecutor(firestore));
 		}
 	}
 
 	@Nested
-	class Read {
+	class ReadDocument {
+
+		/** Standalone document reads do not open a transaction. */
+		@Test
+		void readsDirectly() {
+			when(document.get()).thenReturn(ApiFutures.immediateFuture(documentSnapshot));
+
+			assertThat(testFirestoreRepository.readDocument(document)).isSameAs(documentSnapshot);
+			verifyNoInteractions(firestore);
+		}
+
+		/** Preserves the cause of an asynchronous document failure. */
+		@Test
+		void translatesDocumentFailure() {
+			IllegalStateException failure = new IllegalStateException("Document read failed");
+			when(document.get()).thenReturn(ApiFutures.immediateFailedFuture(failure));
+
+			assertThatThrownBy(() -> testFirestoreRepository.readDocument(document))
+					.isInstanceOf(ReadFailureException.class).hasRootCause(failure);
+		}
+	}
+
+	@Nested
+	class ReadQuery {
+
+		/** Standalone queries do not open a transaction. */
+		@Test
+		void readsDirectly() {
+			when(query.get()).thenReturn(ApiFutures.immediateFuture(querySnapshot));
+
+			assertThat(testFirestoreRepository.readQuery(query)).isSameAs(querySnapshot);
+			verifyNoInteractions(firestore);
+		}
+
+		/** Preserves the cause of an asynchronous query failure. */
+		@Test
+		void translatesQueryFailure() {
+			IllegalStateException failure = new IllegalStateException("Query failed");
+			when(query.get()).thenReturn(ApiFutures.immediateFailedFuture(failure));
+
+			assertThatThrownBy(() -> testFirestoreRepository.readQuery(query))
+					.isInstanceOf(ReadFailureException.class).hasRootCause(failure);
+		}
+	}
+
+	@Nested
+	class ExecuteWithReadErrorHandling {
 
 		/** Verifies that a successful lookup returns its value. */
 		@Test
 		void returnsLookupResult() {
-			assertThat(testFirestoreRepository.read(() -> EXPECTED_RESULT)).isEqualTo(EXPECTED_RESULT);
+			assertThat(testFirestoreRepository.executeWithReadErrorHandling(() -> EXPECTED_RESULT)).isEqualTo(EXPECTED_RESULT);
 		}
 
 		/** Verifies that the translated read error retains the provider failure. */
@@ -60,7 +133,8 @@ class FirestoreRepositoryTests {
 		void preservesProviderFailure() {
 			IllegalStateException failure = new IllegalStateException("Read failed");
 
-			assertThatThrownBy(() -> testFirestoreRepository.read(() -> ApiFutures.immediateFailedFuture(failure).get()))
+			assertThatThrownBy(() -> testFirestoreRepository.executeWithReadErrorHandling(
+					() -> ApiFutures.immediateFailedFuture(failure).get()))
 					.isInstanceOf(ReadFailureException.class).hasRootCause(failure);
 		}
 
@@ -69,7 +143,7 @@ class FirestoreRepositoryTests {
 		void restoresInterruptFlag() {
 			InterruptedException interrupted = new InterruptedException();
 			try {
-				assertThatThrownBy(() -> testFirestoreRepository.read(() -> {
+				assertThatThrownBy(() -> testFirestoreRepository.executeWithReadErrorHandling(() -> {
 					throw interrupted;
 				})).isInstanceOf(ReadFailureException.class).hasCause(interrupted);
 				assertThat(Thread.currentThread().isInterrupted()).isTrue();
@@ -82,19 +156,28 @@ class FirestoreRepositoryTests {
 	@Nested
 	class Write {
 
-		/** Verifies that the caller receives the committed transaction result. */
-		@Test
-		void returnsCommittedResult() {
-			when(firestore.runTransaction(operation)).thenReturn(ApiFutures.immediateFuture(EXPECTED_RESULT));
+		/** Provides a fresh batch for each standalone write. */
+		@BeforeEach
+		void prepareBatch() {
+			when(firestore.batch()).thenReturn(batch);
+		}
 
-			assertThat(testFirestoreRepository.write(operation)).isEqualTo(EXPECTED_RESULT);
+		/** Commits the batch populated by the repository. */
+		@Test
+		void commitsStandaloneBatch() {
+			when(batch.commit()).thenReturn(ApiFutures.immediateFuture(List.of()));
+
+			testFirestoreRepository.write(operation);
+
+			verify(operation).accept(batch);
+			verify(batch).commit();
 		}
 
 		/** Verifies that a failed commit retains its provider failure. */
 		@Test
 		void preservesProviderFailure() {
 			IllegalStateException failure = new IllegalStateException("Commit failed");
-			when(firestore.runTransaction(operation)).thenReturn(ApiFutures.immediateFailedFuture(failure));
+			when(batch.commit()).thenReturn(ApiFutures.immediateFailedFuture(failure));
 
 			assertThatThrownBy(() -> testFirestoreRepository.write(operation))
 					.isInstanceOf(WriteFailureException.class).hasRootCause(failure);
@@ -103,17 +186,17 @@ class FirestoreRepositoryTests {
 		/** Verifies that a create conflict becomes a duplicate record error. */
 		@Test
 		void translatesExistingDocument() {
-			when(firestore.runTransaction(operation)).thenReturn(ApiFutures.immediateFailedFuture(alreadyExistsException));
+			when(batch.commit()).thenReturn(ApiFutures.immediateFailedFuture(alreadyExistsException));
 
 			assertThatThrownBy(() -> testFirestoreRepository.write(operation))
 					.isInstanceOf(DuplicateRecordException.class).hasRootCause(alreadyExistsException);
 		}
 
-		/** Verifies that the transaction preserves a revision conflict raised by the repository. */
+		/** Verifies that the batch preserves a revision conflict raised by the repository. */
 		@Test
 		void preservesRevisionConflict() {
 			StaleRevisionException conflict = new StaleRevisionException("Stale revision");
-			when(firestore.runTransaction(operation)).thenReturn(ApiFutures.immediateFailedFuture(conflict));
+			when(batch.commit()).thenReturn(ApiFutures.immediateFailedFuture(conflict));
 
 			assertThatThrownBy(() -> testFirestoreRepository.write(operation)).isSameAs(conflict);
 		}
@@ -126,7 +209,7 @@ class FirestoreRepositoryTests {
 		@Test
 		void restoresInterruptFlag() throws Exception {
 			InterruptedException interrupted = new InterruptedException();
-			when(firestore.runTransaction(operation)).thenReturn(pendingCommit);
+			when(batch.commit()).thenReturn(pendingCommit);
 			when(pendingCommit.get()).thenThrow(interrupted);
 
 			try {

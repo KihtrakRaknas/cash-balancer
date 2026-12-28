@@ -12,7 +12,7 @@ import java.util.function.Supplier;
  * the group repository must undo the insertion.
  *
  * <p>Spring supplies all repository beans extending this class to {@link InMemoryAtomicExecutor}.
- * The executor nests calls to {@link #executeWithRollback(Runnable)} so it holds every
+ * The executor nests calls to {@link #executeWithRollback(Supplier)} so it holds every
  * repository's lock before the service callback runs. If the callback fails, each
  * repository restores its own state as the exception propagates.
  *
@@ -66,13 +66,15 @@ public abstract class InMemoryRepository {
 	 *
 	 * @param operation callback that acquires the remaining repository locks or,
 	 *                  once all locks are held, performs the service's work
+	 * @param <T> result type
+	 * @return the operation result
 	 * @throws RuntimeException if the operation throws one, rethrown after rollback
 	 * @throws Error if the operation throws one, rethrown after rollback
 	 */
-	public synchronized void executeWithRollback(Runnable operation) {
+	public synchronized <T> T executeWithRollback(Supplier<T> operation) {
 		List<Runnable> rollbacks = snapshots.stream().map(Supplier::get).toList();
 		try {
-			operation.run();
+			return operation.get();
 		} catch (RuntimeException | Error failure) {
 			rollbacks.forEach(Runnable::run);
 			throw failure;

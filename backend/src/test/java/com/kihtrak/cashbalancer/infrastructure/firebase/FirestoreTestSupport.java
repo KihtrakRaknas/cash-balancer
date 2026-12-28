@@ -7,6 +7,7 @@ import com.google.cloud.firestore.FirestoreOptions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -26,7 +27,14 @@ public abstract class FirestoreTestSupport {
 	@Mock
 	protected Firestore mockDatabase;
 
-	/** Client to inject into the repository for this test, either an isolated emulator client or {@link #mockDatabase}. */
+	/** Executor for tests that simulate provider failures even when the emulator is running. */
+	@InjectMocks
+	protected FirestoreAtomicExecutor mockBackedExecutor;
+
+	/** Shared executor for all repositories in the current test. */
+	protected FirestoreAtomicExecutor firestoreAtomicExecutor;
+
+	/** Client for direct fixture setup and inspection of the selected database. */
 	protected Firestore firestoreForInjection;
 
 	/** Fixture that supplies document and transaction behavior for {@link #mockDatabase}. Empty in emulator mode. */
@@ -69,9 +77,11 @@ public abstract class FirestoreTestSupport {
 		if (EMULATOR_HOST.isPresent()) {
 			String project = "demo-cb-" + UUID.randomUUID().toString().substring(0, 21);
 			firestoreForInjection = connect(EMULATOR_HOST.orElseThrow(), project);
+			firestoreAtomicExecutor = new FirestoreAtomicExecutor(firestoreForInjection);
 		} else {
 			mockStore = Optional.of(new MockFirestore(mockDatabase));
 			firestoreForInjection = mockDatabase;
+			firestoreAtomicExecutor = mockBackedExecutor;
 		}
 	}
 
