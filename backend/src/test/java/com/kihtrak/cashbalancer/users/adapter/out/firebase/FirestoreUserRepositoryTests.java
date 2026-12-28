@@ -8,6 +8,9 @@ import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreTestSupport;
 import com.kihtrak.cashbalancer.infrastructure.firebase.MockFirestore;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.users.application.port.out.DeviceRepository;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +39,11 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 	private final UserDocumentToMapConverter userDocumentToMapConverter =
 			new UserDocumentToMapConverter();
 	private FirestoreUserRepository firestoreUserRepository;
+	private FirestoreDeviceRepository firestoreDeviceRepository;
+
+	private static final UUID DEVICE_ID = UUID.fromString("2be8a631-fdae-4afd-ae38-e40b890c1f81");
+	private static final DeviceRepository.Registration DEVICE =
+			new DeviceRepository.Registration(DEVICE_ID, "ios", "token");
 
 	private static final UUID ID = UUID.fromString("60ca118b-552b-478c-8102-ccf643e6c84e");
 	private static final UUID OTHER_ID = UUID.fromString("be4094b8-1a49-44cf-9441-df0370d7344c");
@@ -54,8 +62,9 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 	/** Constructs the user repository with the database selected for this test. */
 	@BeforeEach
 	void setUpRepository() {
+		firestoreDeviceRepository = new FirestoreDeviceRepository(firestoreAtomicExecutor);
 		firestoreUserRepository = new FirestoreUserRepository(
-				firestoreForInjection, documentSnapshotToUserProfileConverter, userDocumentToMapConverter);
+				firestoreAtomicExecutor, documentSnapshotToUserProfileConverter, userDocumentToMapConverter);
 	}
 
 	@Nested
@@ -75,6 +84,15 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 
 	@Nested
 	class FindByUsername {
+
+		@Test
+		void rejectsMalformedOwnerId() throws Exception {
+			firestoreForInjection.collection("users").document("invalid")
+					.set(Map.of("username", ORIGINAL.username())).get();
+
+			assertThatThrownBy(() -> firestoreUserRepository.findByUsername(USERNAME))
+					.isInstanceOf(ReadFailureException.class).hasCauseInstanceOf(IllegalArgumentException.class);
+		}
 
 		@Test
 		void ignoresCase() {
@@ -226,6 +244,23 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 	@Nested
 	class UpdateDisplayName {
 
+		/** Neither standalone write path may bypass a service-level rollback. */
+		@Test
+		void rollsBackNameAndDeviceTogether() throws Exception {
+			firestoreUserRepository.createUser(IDENTITY, ORIGINAL);
+			IllegalStateException failure = new IllegalStateException("Cancelled");
+
+			assertThatThrownBy(() -> firestoreAtomicExecutor.executeAtomically(() -> {
+				firestoreUserRepository.updateDisplayName(ID, "Alicia");
+				firestoreDeviceRepository.register(ID, DEVICE);
+				throw failure;
+			})).isSameAs(failure);
+
+			assertThat(firestoreUserRepository.findById(ID)).contains(ORIGINAL);
+			DocumentReference device = firestoreForInjection.collection("devices").document(DEVICE_ID.toString());
+			assertThat(device.get().get().exists()).isFalse();
+		}
+
 		/** Verifies a display name update writes one field without reading back the document. */
 		@Test
 		void updatesDisplayNameDirectly() {
@@ -235,7 +270,7 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 
 			if (mockStore.isPresent()) {
 				DocumentReference user = firestoreForInjection.collection("users").document(ID.toString());
-				verify(user).update("name", "Alicia");
+				verify(firestoreForInjection).batch();
 				verify(user, never()).get();
 			}
 			assertThat(firestoreUserRepository.findById(ID)).contains(EXPECTED_NAME_CHANGE);
@@ -280,6 +315,14 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 			}
 			assertThat(firestoreUserRepository.findById(ID)).contains(
 					new UserProfile(ID, "Alicia", USERNAME, Optional.of(PHONE), Optional.empty()));
+		}
+
+		/** A missing profile fails the outer commit. */
+		@Test
+		void reportsCommitFailureForMissingAccount() {
+			assertThatThrownBy(() -> firestoreAtomicExecutor.executeAtomically(() ->
+					firestoreUserRepository.updateDisplayName(ID, "Alicia")))
+					.isInstanceOf(WriteFailureException.class);
 		}
 
 		/** Verifies that a direct update cannot recreate a deleted profile. */

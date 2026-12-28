@@ -65,15 +65,15 @@ public abstract class FirestoreRepository {
 	}
 
 	/**
-	 * Translates failures from Firestore reads and conversion of stored data.
+	 * Translates failures from Firestore reads.
 	 * Restores the interrupt flag if the calling thread is interrupted.
 	 *
-	 * @param operation lookup and conversion to execute
+	 * @param operation Firestore read to execute
 	 * @param <T> type of the lookup result
 	 * @return the result supplied by the operation
 	 * @throws ReadFailureException if the read fails or is interrupted
 	 */
-	protected final <T> T executeWithReadErrorHandling(Callable<T> operation) {
+	private <T> T executeWithReadErrorHandling(Callable<T> operation) {
 		try {
 			return operation.call();
 		} catch (InterruptedException interrupted) {

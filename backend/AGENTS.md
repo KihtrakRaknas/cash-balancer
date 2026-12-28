@@ -8,6 +8,8 @@ Obtain explicit human approval before editing the OpenAPI spec. After an approve
 
 Declare local variables with explicit types. Avoid `var`.
 
+When calling `Map.of()` with multiple entries, put each key-value pair on its own line and the closing parenthesis on a separate line.
+
 Use descriptive method names that state the action and what the method returns or changes. Distinguish related operations, such as `updateProfileText` and `updateProfileImage`. Make important failure behavior clear when it affects the caller, as in `getUserDocumentOrThrow`.
 
 Name injected bean fields and constructor parameters after their declared type in lower camel case, for example `FirestoreUserRepository firestoreUserRepository`.

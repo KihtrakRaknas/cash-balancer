@@ -4,6 +4,15 @@ package com.kihtrak.cashbalancer.shared.application.exception;
 public final class ReadFailureException extends PersistenceException {
 
 	/**
+	 * Describes invalid stored data detected without a provider exception.
+	 *
+	 * @param message description of the invalid data
+	 */
+	public ReadFailureException(String message) {
+		super(message);
+	}
+
+	/**
 	 * Preserves the underlying failure when translating a provider error.
 	 *
 	 * @param message description of the failed operation

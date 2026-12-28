@@ -35,8 +35,6 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class FirestoreRepositoryTests {
 
-	private static final String EXPECTED_RESULT = "result";
-
 	@Mock
 	private DocumentReference document;
 
@@ -48,6 +46,9 @@ class FirestoreRepositoryTests {
 
 	@Mock
 	private QuerySnapshot querySnapshot;
+
+	@Mock
+	private ApiFuture<QuerySnapshot> pendingQuery;
 
 	@Mock
 	private Firestore firestore;
@@ -117,35 +118,15 @@ class FirestoreRepositoryTests {
 			assertThatThrownBy(() -> testFirestoreRepository.readQuery(query))
 					.isInstanceOf(ReadFailureException.class).hasRootCause(failure);
 		}
-	}
-
-	@Nested
-	class ExecuteWithReadErrorHandling {
-
-		/** Verifies that a successful lookup returns its value. */
+		/** Verifies that an interrupted query restores the calling thread's interrupt flag. */
 		@Test
-		void returnsLookupResult() {
-			assertThat(testFirestoreRepository.executeWithReadErrorHandling(() -> EXPECTED_RESULT)).isEqualTo(EXPECTED_RESULT);
-		}
-
-		/** Verifies that the translated read error retains the provider failure. */
-		@Test
-		void preservesProviderFailure() {
-			IllegalStateException failure = new IllegalStateException("Read failed");
-
-			assertThatThrownBy(() -> testFirestoreRepository.executeWithReadErrorHandling(
-					() -> ApiFutures.immediateFailedFuture(failure).get()))
-					.isInstanceOf(ReadFailureException.class).hasRootCause(failure);
-		}
-
-		/** Verifies that an interrupted lookup restores the calling thread's interrupt flag. */
-		@Test
-		void restoresInterruptFlag() {
+		void restoresInterruptFlag() throws Exception {
 			InterruptedException interrupted = new InterruptedException();
+			when(query.get()).thenReturn(pendingQuery);
+			when(pendingQuery.get()).thenThrow(interrupted);
 			try {
-				assertThatThrownBy(() -> testFirestoreRepository.executeWithReadErrorHandling(() -> {
-					throw interrupted;
-				})).isInstanceOf(ReadFailureException.class).hasCause(interrupted);
+				assertThatThrownBy(() -> testFirestoreRepository.readQuery(query))
+						.isInstanceOf(ReadFailureException.class).hasCause(interrupted);
 				assertThat(Thread.currentThread().isInterrupted()).isTrue();
 			} finally {
 				Thread.interrupted();

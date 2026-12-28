@@ -4,13 +4,13 @@ import com.google.api.core.ApiFutures;
 import com.google.cloud.firestore.CollectionReference;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
+import com.google.cloud.firestore.WriteBatch;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreTestSupport;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.application.port.out.DeviceRepository.Registration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
 import java.io.IOException;
@@ -37,7 +37,9 @@ class FirestoreDeviceRepositoryTests extends FirestoreTestSupport {
 	@Mock
 	private DocumentReference device;
 
-	@InjectMocks
+	@Mock
+	private WriteBatch batch;
+
 	private FirestoreDeviceRepository mockBackedRepository;
 
 	private FirestoreDeviceRepository firestoreDeviceRepository;
@@ -45,9 +47,8 @@ class FirestoreDeviceRepositoryTests extends FirestoreTestSupport {
 	/** Uses the isolated emulator project when available. */
 	@BeforeEach
 	void selectDatabase() {
-		firestoreDeviceRepository = mockStore.isPresent()
-				? mockBackedRepository
-				: new FirestoreDeviceRepository(firestoreForInjection);
+		mockBackedRepository = new FirestoreDeviceRepository(mockBackedExecutor);
+		firestoreDeviceRepository = new FirestoreDeviceRepository(firestoreAtomicExecutor);
 	}
 
 	private DocumentSnapshot readDevice() throws InterruptedException, ExecutionException {
@@ -63,7 +64,8 @@ class FirestoreDeviceRepositoryTests extends FirestoreTestSupport {
 			IOException failure = new IOException("Registration failed");
 			doReturn(devices).when(mockDatabase).collection("devices");
 			doReturn(device).when(devices).document(DEVICE_ID.toString());
-			doReturn(ApiFutures.immediateFailedFuture(failure)).when(device).set(any());
+			doReturn(batch).when(mockDatabase).batch();
+			doReturn(ApiFutures.immediateFailedFuture(failure)).when(batch).commit();
 
 			assertThatThrownBy(() -> mockBackedRepository.register(USER_ID, ORIGINAL))
 					.isInstanceOf(WriteFailureException.class).hasRootCause(failure);
