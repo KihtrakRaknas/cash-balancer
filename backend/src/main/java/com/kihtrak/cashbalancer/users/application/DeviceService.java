@@ -1,6 +1,6 @@
 package com.kihtrak.cashbalancer.users.application;
 
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.application.port.out.DeviceRepository;
 import org.springframework.stereotype.Service;
@@ -23,11 +23,12 @@ public class DeviceService {
 	 * @param deviceId installation UUID
 	 * @param platform client platform
 	 * @param token current push notification token
-	 * @throws MissingAccountException if the identity has no registered account
+	 * @throws RecordNotFoundException if the identity has no registered account
 	 * @throws WriteFailureException if the registration cannot be saved
 	 */
 	public void registerDevice(AccountPrincipal accountPrincipal, UUID deviceId, String platform, String token) {
-		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		UUID userId = accountPrincipal.userId()
+				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 		deviceRepository.register(userId, new DeviceRepository.Registration(deviceId, platform, token));
 	}
 
@@ -37,11 +38,12 @@ public class DeviceService {
 	 *
 	 * @param accountPrincipal authenticated identity and account mapping
 	 * @param deviceId installation UUID
-	 * @throws MissingAccountException if the identity has no registered account
+	 * @throws RecordNotFoundException if the identity has no registered account
 	 * @throws WriteFailureException if the removal cannot be confirmed
 	 */
 	public void unregisterDevice(AccountPrincipal accountPrincipal, UUID deviceId) {
-		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		UUID userId = accountPrincipal.userId()
+				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 		deviceRepository.unregister(userId, deviceId);
 	}
 }

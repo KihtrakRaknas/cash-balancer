@@ -1,6 +1,7 @@
 package com.kihtrak.cashbalancer.infrastructure.firebase;
 
 import com.google.api.gax.rpc.AlreadyExistsException;
+import com.google.api.gax.rpc.NotFoundException;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
@@ -12,6 +13,7 @@ import com.google.cloud.firestore.WriteBatch;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 
 import java.util.Optional;
@@ -91,6 +93,7 @@ public abstract class FirestoreRepository {
 	 * Use the atomic executor around both reads and writes when the writes depend on reads.
 	 *
 	 * @param operation writes to queue together
+	 * @throws RecordNotFoundException if a write requires a missing document
 	 * @throws DuplicateRecordException if a standalone create conflicts with an existing document
 	 * @throws WriteFailureException if queuing or committing the writes fails
 	 */
@@ -117,6 +120,7 @@ public abstract class FirestoreRepository {
 	 * @param operation Firestore operation to execute
 	 * @param <T> result type
 	 * @return the result of the operation
+	 * @throws RecordNotFoundException if a write requires a missing document
 	 * @throws DuplicateRecordException if a document to create already exists
 	 * @throws WriteFailureException if the operation fails or is interrupted
 	 */
@@ -130,6 +134,9 @@ public abstract class FirestoreRepository {
 			for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
 				if (cause instanceof PersistenceException persistenceFailure) {
 					throw persistenceFailure;
+				}
+				if (cause instanceof NotFoundException) {
+					throw new RecordNotFoundException("Firestore document not found", failure);
 				}
 				if (cause instanceof AlreadyExistsException) {
 					throw new DuplicateRecordException("Firestore document already exists", failure);

@@ -2,7 +2,7 @@ package com.kihtrak.cashbalancer.users.application.port.out;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
@@ -64,23 +64,23 @@ public interface UserRepository {
 	 *
 	 * @param userId account to update
 	 * @param name new display name
-	 * @throws MissingAccountException if the account no longer exists
+	 * @throws RecordNotFoundException if the account no longer exists
 	 * @throws WriteFailureException if the repository cannot commit the update
 	 */
 	void updateDisplayName(UUID userId, String name)
-			throws MissingAccountException, WriteFailureException;
+			throws RecordNotFoundException, WriteFailureException;
 
 	/**
 	 * Stores the username in lowercase and enforces uniqueness atomically.
 	 *
 	 * @param userId account to update
 	 * @param username new username
-	 * @throws MissingAccountException if the account no longer exists
+	 * @throws RecordNotFoundException if the account no longer exists
 	 * @throws DuplicateRecordException if another account owns the username
 	 * @throws WriteFailureException if the repository cannot commit the update
 	 */
 	void updateUsername(UUID userId, String username)
-			throws MissingAccountException, DuplicateRecordException, WriteFailureException;
+			throws RecordNotFoundException, DuplicateRecordException, WriteFailureException;
 
 	/**
 	 * Atomically replaces or clears the profile image reference.
@@ -88,11 +88,11 @@ public interface UserRepository {
 	 * @param userId account to update
 	 * @param imageKey new storage key, or empty to remove the image
 	 * @return the previous storage key, or empty if the account had no image
-	 * @throws MissingAccountException if the account no longer exists
+	 * @throws RecordNotFoundException if the account no longer exists
 	 * @throws WriteFailureException if the repository cannot commit the update
 	 */
 	Optional<String> updateProfileImage(UUID userId, Optional<String> imageKey)
-			throws MissingAccountException, WriteFailureException;
+			throws RecordNotFoundException, WriteFailureException;
 
 	/**
 	 * Removes the identity link, personal data and devices while preserving obligations under Deleted User placeholders.

@@ -1,7 +1,7 @@
 package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.junit.jupiter.api.Nested;
@@ -131,7 +131,7 @@ class InMemoryUserRepositoryTests {
 		@Test
 		void rejectsMissingAccount() {
 			assertThatThrownBy(() -> users.updateUsername(USER_ID, "Alex"))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 		}
 	}
 
@@ -155,7 +155,7 @@ class InMemoryUserRepositoryTests {
 			users.deleteUser(USER_ID);
 
 			assertThatThrownBy(() -> users.updateDisplayName(USER_ID, "Alicia"))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 		}
 	}
 
@@ -186,7 +186,7 @@ class InMemoryUserRepositoryTests {
 		@Test
 		void rejectsMissingAccount() {
 			assertThatThrownBy(() -> users.updateProfileImage(USER_ID, Optional.of("new")))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 		}
 	}
 }

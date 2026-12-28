@@ -2,6 +2,7 @@ package com.kihtrak.cashbalancer.users.adapter.in.http;
 
 import com.kihtrak.cashbalancer.generated.model.Profile;
 import com.kihtrak.cashbalancer.generated.model.ProfileUpdate;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.ProfileDetails;
 import com.kihtrak.cashbalancer.users.application.ProfileService;
@@ -9,6 +10,7 @@ import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -19,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockPart;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
@@ -29,6 +32,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
 class ProfileControllerTests {
@@ -73,17 +79,35 @@ class ProfileControllerTests {
 		assertThat(response.getBody()).isSameAs(profile);
 	}
 
-	/** Verifies an omitted username stays absent and the saved profile is returned. */
-	@Test
-	void updateProfileReturnsSavedProfile() {
-		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
-		when(profileService.updateProfile(ACCOUNT_PRINCIPAL, Optional.of(USER.name()), Optional.empty())).thenReturn(PROFILE_DETAILS);
-		Profile expected = new Profile(USER_ID, USER.name(), USER.username());
-		when(profileDetailsToProfileConverter.convert(PROFILE_DETAILS)).thenReturn(expected);
+	@Nested
+	class UpdateProfile {
 
-		ResponseEntity<Profile> response = profileController.updateProfile(new ProfileUpdate().name(USER.name()));
+		/** Verifies an omitted username stays absent and the saved profile is returned. */
+		@Test
+		void updateProfileReturnsSavedProfile() {
+			SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
+			when(profileService.updateProfile(ACCOUNT_PRINCIPAL, Optional.of(USER.name()), Optional.empty())).thenReturn(PROFILE_DETAILS);
+			Profile expected = new Profile(USER_ID, USER.name(), USER.username());
+			when(profileDetailsToProfileConverter.convert(PROFILE_DETAILS)).thenReturn(expected);
 
-		assertThat(response.getBody()).isSameAs(expected);
+			ResponseEntity<Profile> response = profileController.updateProfile(new ProfileUpdate().name(USER.name()));
+
+			assertThat(response.getBody()).isSameAs(expected);
+		}
+
+		/** Verifies the HTTP response when the profile disappears after authentication. */
+		@Test
+		void returnsNotFoundForMissingRecord() throws Exception {
+			SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(ACCOUNT_PRINCIPAL, "test"));
+			when(profileService.updateProfile(ACCOUNT_PRINCIPAL, Optional.of(USER.name()), Optional.empty()))
+					.thenThrow(new RecordNotFoundException("User not found"));
+
+			MockMvcBuilders.standaloneSetup(profileController).build()
+					.perform(patch("/api/v1/users/me").contentType("application/merge-patch+json")
+							.content("{\"name\":\"Alice\"}"))
+					.andExpect(status().isNotFound())
+					.andExpect(jsonPath("$.code").value("NOT_FOUND"));
+		}
 	}
 
 	/** Verifies the authenticated upload returns an empty success response. */

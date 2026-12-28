@@ -1,6 +1,5 @@
 package com.kihtrak.cashbalancer.users.adapter.out.firebase;
 
-import com.google.api.gax.rpc.NotFoundException;
 import com.google.cloud.firestore.CollectionReference;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.Query;
@@ -12,8 +11,7 @@ import com.google.cloud.firestore.FieldValue;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreAtomicExecutor;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreRepository;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
-import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
@@ -105,16 +103,7 @@ class FirestoreUserRepository extends FirestoreRepository implements UserReposit
 	@Override
 	public void updateDisplayName(UUID userId, String name) {
 		DocumentReference user = users.document(userId.toString());
-		try {
-			write(writer -> writer.update(user, Map.of("name", name)));
-		} catch (WriteFailureException failure) {
-			for (Throwable cause = failure.getCause(); cause != null; cause = cause.getCause()) {
-				if (cause instanceof NotFoundException) {
-					throw new MissingAccountException();
-				}
-			}
-			throw failure;
-		}
+		write(writer -> writer.update(user, Map.of("name", name)));
 	}
 
 	@Override
@@ -145,7 +134,7 @@ class FirestoreUserRepository extends FirestoreRepository implements UserReposit
 	private DocumentSnapshot getUserDocumentOrThrow(UUID userId) {
 		DocumentSnapshot document = readDocument(users.document(userId.toString()));
 		if (!document.exists()) {
-			throw new MissingAccountException();
+			throw new RecordNotFoundException("User not found");
 		}
 		return document;
 	}

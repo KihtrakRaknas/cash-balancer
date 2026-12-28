@@ -1,6 +1,6 @@
 package com.kihtrak.cashbalancer.users.application;
 
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.users.application.port.out.DeviceRepository;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import org.junit.jupiter.api.Nested;
@@ -51,7 +51,7 @@ class DeviceServiceTests {
 		@Test
 		void rejectsUnregisteredIdentity() {
 			assertThatThrownBy(() -> deviceService.registerDevice(UNREGISTERED, DEVICE_ID, PLATFORM, TOKEN))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 
 			verifyNoInteractions(deviceRepository);
 		}
@@ -72,7 +72,7 @@ class DeviceServiceTests {
 		@Test
 		void rejectsUnregisteredIdentity() {
 			assertThatThrownBy(() -> deviceService.unregisterDevice(UNREGISTERED, DEVICE_ID))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 
 			verifyNoInteractions(deviceRepository);
 		}

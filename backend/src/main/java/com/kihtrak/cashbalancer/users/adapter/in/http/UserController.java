@@ -3,7 +3,7 @@ package com.kihtrak.cashbalancer.users.adapter.in.http;
 import com.kihtrak.cashbalancer.generated.api.UsersApi;
 import com.kihtrak.cashbalancer.generated.model.DeviceRegistration;
 import com.kihtrak.cashbalancer.generated.model.Error;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.DeviceService;
@@ -65,7 +65,7 @@ class UserController implements UsersApi {
 		return ResponseEntity.badRequest().body(new Error("INVALID_REQUEST", "Invalid device registration"));
 	}
 
-	@ExceptionHandler(MissingAccountException.class)
+	@ExceptionHandler(RecordNotFoundException.class)
 	private ResponseEntity<Error> missingAccount(HttpServletRequest request) {
 		if ("DELETE".equals(request.getMethod())) {
 			return ResponseEntity.status(404).body(new Error("NOT_FOUND", "No profile for this identity"));

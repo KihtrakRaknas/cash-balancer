@@ -2,7 +2,7 @@ package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
 import com.kihtrak.cashbalancer.infrastructure.memory.InMemoryRepository;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
@@ -56,21 +56,25 @@ public class InMemoryUserRepository extends InMemoryRepository implements UserRe
 
 	@Override
 	public synchronized void updateDisplayName(UUID userId, String name) {
-		UserProfile current = findById(userId).orElseThrow(MissingAccountException::new);
+		UserProfile current = getUserProfileOrThrow(userId);
 		profiles.put(userId, new UserProfile(userId, name, current.username(), current.verifiedPhone(), current.imageKey()));
 	}
 
 	@Override
 	public synchronized void updateUsername(UUID userId, String username) {
-		UserProfile current = findById(userId).orElseThrow(MissingAccountException::new);
+		UserProfile current = getUserProfileOrThrow(userId);
 		save(new UserProfile(userId, current.name(), username, current.verifiedPhone(), current.imageKey()));
 	}
 
 	@Override
 	public synchronized Optional<String> updateProfileImage(UUID userId, Optional<String> imageKey) {
-		UserProfile current = findById(userId).orElseThrow(MissingAccountException::new);
+		UserProfile current = getUserProfileOrThrow(userId);
 		profiles.put(userId, new UserProfile(userId, current.name(), current.username(), current.verifiedPhone(), imageKey));
 		return current.imageKey();
+	}
+
+	private UserProfile getUserProfileOrThrow(UUID userId) {
+		return findById(userId).orElseThrow(() -> new RecordNotFoundException("User not found"));
 	}
 
 	private void save(UserProfile profile) {

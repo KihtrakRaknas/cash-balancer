@@ -6,8 +6,8 @@ import com.kihtrak.cashbalancer.generated.model.Profile;
 import com.kihtrak.cashbalancer.generated.model.ProfileUpdate;
 import com.kihtrak.cashbalancer.shared.application.ImageService;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.ProfileDetails;
 import com.kihtrak.cashbalancer.users.application.ProfileService;
@@ -47,7 +47,7 @@ class ProfileController implements ProfilesApi {
 	@Override
 	public ResponseEntity<Profile> getProfile() {
 		ProfileDetails details = profileService.findProfile(getAuthenticatedAccountPrincipal())
-				.orElseThrow(MissingAccountException::new);
+				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 		return ResponseEntity.ok(profileDetailsToProfileConverter.convert(details));
 	}
 
@@ -102,7 +102,7 @@ class ProfileController implements ProfilesApi {
 		return ResponseEntity.badRequest().body(new Error("INVALID_REQUEST", "Invalid profile update"));
 	}
 
-	@ExceptionHandler(MissingAccountException.class)
+	@ExceptionHandler(RecordNotFoundException.class)
 	private ResponseEntity<Error> missingAccount(HttpServletRequest request) {
 		if ("PUT".equals(request.getMethod())) {
 			return ResponseEntity.status(401).header("WWW-Authenticate", "Bearer")

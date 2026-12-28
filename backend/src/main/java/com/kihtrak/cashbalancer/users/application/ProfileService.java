@@ -4,8 +4,8 @@ import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import com.kihtrak.cashbalancer.shared.application.ImageService;
 import com.kihtrak.cashbalancer.shared.application.ImageType;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
@@ -58,13 +58,14 @@ public class ProfileService {
 	 * @param username new username when editing the username
 	 * @return the profile after the update
 	 * @throws IllegalArgumentException if both or neither field is supplied
-	 * @throws MissingAccountException if the authenticated user has no registered account
+	 * @throws RecordNotFoundException if the authenticated user has no registered account
 	 * @throws DuplicateRecordException if the username is taken
 	 * @throws WriteFailureException if the update cannot be confirmed
 	 * @throws ReadFailureException if retrieving the saved profile or generating its image URL fails
 	 */
 	public ProfileDetails updateProfile(AccountPrincipal accountPrincipal, Optional<String> name, Optional<String> username) {
-		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		UUID userId = accountPrincipal.userId()
+				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 		if (name.isPresent() == username.isPresent()) {
 			throw new IllegalArgumentException("Provide exactly one of name or username");
 		}
@@ -73,7 +74,8 @@ public class ProfileService {
 		} else {
 			userRepository.updateUsername(userId, username.orElseThrow());
 		}
-		return findProfile(accountPrincipal).orElseThrow(MissingAccountException::new);
+		return findProfile(accountPrincipal)
+				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 	}
 
 	/**
@@ -81,20 +83,21 @@ public class ProfileService {
 	 *
 	 * @param accountPrincipal signed-in account
 	 * @param input original JPEG stream owned by the caller
-	 * @throws MissingAccountException if the account is missing
+	 * @throws RecordNotFoundException if the account is missing
 	 * @throws ImageService.InvalidImageException if the JPEG is invalid
 	 * @throws ImageService.ImageTooLargeException if the upload exceeds the byte limit
 	 * @throws IOException if the upload cannot be read
 	 * @throws WriteFailureException if storage or the profile update cannot be confirmed
 	 */
 	public void updateProfileImage(AccountPrincipal accountPrincipal, InputStream input) throws IOException {
-		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		UUID userId = accountPrincipal.userId()
+				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 		byte[] jpeg = imageService.sanitizeJpeg(input);
 		String key = imageStorage.uploadJpegImage(ImageType.PROFILE, jpeg);
 		Optional<String> previous;
 		try {
 			previous = userRepository.updateProfileImage(userId, Optional.of(key));
-		} catch (MissingAccountException missing) {
+		} catch (RecordNotFoundException missing) {
 			// A failed write with an unknown outcome could still reference the new key.
 			deleteUnusedImage(key);
 			throw missing;
@@ -106,11 +109,12 @@ public class ProfileService {
 	 * Clears the profile image if present. Storage cleanup is best effort after the update succeeds.
 	 *
 	 * @param accountPrincipal signed-in account
-	 * @throws MissingAccountException if the account is missing
+	 * @throws RecordNotFoundException if the account is missing
 	 * @throws WriteFailureException if the profile update cannot be confirmed
 	 */
 	public void deleteProfileImage(AccountPrincipal accountPrincipal) {
-		UUID userId = accountPrincipal.userId().orElseThrow(MissingAccountException::new);
+		UUID userId = accountPrincipal.userId()
+				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 		Optional<String> previous = userRepository.updateProfileImage(userId, Optional.empty());
 		previous.ifPresent(this::deleteUnusedImage);
 	}

@@ -7,9 +7,8 @@ import com.google.cloud.firestore.FieldValue;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreTestSupport;
 import com.kihtrak.cashbalancer.infrastructure.firebase.MockFirestore;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
-import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.users.application.port.out.DeviceRepository;
 import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
@@ -237,7 +236,7 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 		@Test
 		void rejectsMissingAccount() {
 			assertThatThrownBy(() -> firestoreUserRepository.updateUsername(ID, "Alex"))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 		}
 	}
 
@@ -319,10 +318,10 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 
 		/** A missing profile fails the outer commit. */
 		@Test
-		void reportsCommitFailureForMissingAccount() {
+		void reportsMissingRecordAtCommit() {
 			assertThatThrownBy(() -> firestoreAtomicExecutor.executeAtomically(() ->
 					firestoreUserRepository.updateDisplayName(ID, "Alicia")))
-					.isInstanceOf(WriteFailureException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 		}
 
 		/** Verifies that a direct update cannot recreate a deleted profile. */
@@ -331,7 +330,7 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 			firestoreUserRepository.createUser(IDENTITY, ORIGINAL);
 			firestoreUserRepository.deleteUser(ID);
 			assertThatThrownBy(() -> firestoreUserRepository.updateDisplayName(ID, "Alicia"))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 		}
 	}
 
@@ -362,7 +361,7 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 		@Test
 		void rejectsMissingAccount() {
 			assertThatThrownBy(() -> firestoreUserRepository.updateProfileImage(ID, Optional.of("new")))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 		}
 	}
 

@@ -4,7 +4,7 @@ import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import com.kihtrak.cashbalancer.shared.application.ImageService;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.ImageType;
-import com.kihtrak.cashbalancer.shared.application.exception.MissingAccountException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
@@ -162,7 +162,7 @@ class ProfileServiceTests {
 		@Test
 		void requiresAccount() {
 			assertThatThrownBy(() -> profileService.updateProfile(UNREGISTERED_PRINCIPAL, Optional.of(USER.name()), Optional.empty()))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 			verifyNoInteractions(userRepository);
 		}
 	}
@@ -229,10 +229,11 @@ class ProfileServiceTests {
 		@Test
 		void removesUnusedUpload() throws IOException {
 			prepareUpload();
-			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenThrow(new MissingAccountException());
+			RecordNotFoundException missing = new RecordNotFoundException("User not found");
+			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenThrow(missing);
 
 			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
-					.isInstanceOf(MissingAccountException.class);
+					.isSameAs(missing);
 
 			verify(imageStorage).deleteImage(NEW_KEY);
 		}
@@ -289,7 +290,7 @@ class ProfileServiceTests {
 		@Test
 		void rejectsUnregisteredIdentity() {
 			assertThatThrownBy(() -> profileService.deleteProfileImage(UNREGISTERED_PRINCIPAL))
-					.isInstanceOf(MissingAccountException.class);
+					.isInstanceOf(RecordNotFoundException.class);
 
 			verifyNoInteractions(userRepository, imageStorage);
 		}
