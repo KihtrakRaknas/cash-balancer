@@ -6,7 +6,7 @@ Firestore stores application data in QA and production. Firebase Authentication 
 |---|---|
 | `users/{userId}` | Name, lowercase `username`, `identityIssuer` and `identitySubject` (Firebase UID), optional `verifiedPhone` and optional image reference. |
 | `devices/{deviceId}` | Owner user UUID, platform and push token for one app installation. |
-| `groups/{groupId}` | Group details, currency, settings, image reference, revision and last activity time. Holds participant records, balances and per-user archive status. Account deletion uses `members`, `accountIds` and `archivedBy`. |
+| `groups/{groupId}` | Group details, currency, settings, image reference, revision and last activity time. Holds participant records, balances and per-user archive status. |
 | `groups/{groupId}/transactions/{transactionId}` | An expense or settlement, its revision, dates, amounts, participant IDs, and split or item assignments where applicable. Also holds review markers and an optional receipt image reference. |
 | `groups/{groupId}/activity/{activityId}` | A typed activity entry with a timestamp, actor and the details of the change. |
 | `invitations/{invitationId}` | Group, participant, inviter, redemption policy, status, expiry and optional transaction to open. |
@@ -17,7 +17,7 @@ Firestore stores application data in QA and production. Firebase Authentication 
 - Retain participant records when membership ends so transaction history can still show their names. Account deletion preserves the participant ID and balances and changes the participant to a **Deleted User** placeholder. Accepting an invitation transfers the placeholder’s references and balance to the accepting account. Declining keeps the placeholder.
 - Check uniqueness of `username`, `verifiedPhone` and the pair (`identityIssuer`, `identitySubject`) with indexed queries inside the profile write transaction. Check only new or changed values.
 - Commit transaction changes, group balance updates and activity records together. Clear a member’s archive flag in the same write that makes their balance nonzero.
-- Use `accountIds` to find candidate groups, then apply active membership and archive status for group lists. Index invitation lookups by recipient and status. Paginate transactions by occurrence time and ID, and activity by creation time and ID. Define composite indexes to match the repository queries.
+- Keep the nested membership flags indexed for group lists and account deletion. Index invitation lookups by recipient and status. Paginate transactions by occurrence time and ID, and activity by creation time and ID. Define composite indexes to match the repository queries.
 - Delete group subcollections when removing a group. Firestore does not cascade deletes to subcollections.
 
 ## Document JSON schemas
@@ -61,7 +61,9 @@ Each block uses JSON Schema Draft 2020-12. Paths supply the document ID and pare
 
 Trim surrounding whitespace before storage. Group names require 1 to 50 characters. Descriptions allow up to 500 characters. Omit blank descriptions. Both fields support Unicode, including emoji.
 
-Participant UUIDs key both `members` and `balances`. For linked accounts, the key is the user UUID. Store only `active` and `placeholder: false` in the group. Load the current name and image from `users/{userId}`, fetching each distinct profile once per request across groups.
+Group lists query `members.{userId}` for `active: true`, `placeholder: false` and the requested `archived` value. Leaving sets `active: false` and retains the participant for history. Archiving sets `members.{userId}.archived` to true without changing membership. It defaults to false and is cleared when the balance becomes nonzero or the account is deleted. Account deletion queries `members.{userId}.placeholder == false` to find both current and former memberships.
+
+Participant UUIDs key both `members` and `balances`. For linked accounts, the key is the user UUID. Store only `active`, `archived` and `placeholder: false` in the group. Load the current name and image from `users/{userId}`, fetching each distinct profile once per request across groups.
 
 Placeholders store their name and optional image key in the group. When a participant accepts an invitation, replace the placeholder entry with the linked account’s membership flags under the user UUID.
 
@@ -71,7 +73,7 @@ A positive balance means the participant is owed money. Each obligation identifi
 {
   "type": "object",
   "required": ["name", "currency", "simplifyPayments", "revision", "lastActivityAt",
-               "members", "accountIds", "archivedBy", "balances", "obligations"],
+               "members", "balances", "obligations"],
   "properties": {
     "name": {"type": "string", "minLength": 1, "maxLength": 50, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
     "description": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
@@ -80,17 +82,16 @@ A positive balance means the participant is owed money. Each obligation identifi
     "imageKey": {"type": "string"},
     "revision": {"type": "integer", "minimum": 1},
     "lastActivityAt": {"type": "string", "format": "date-time"},
-    "accountIds": {"$ref": "#/$defs/ids"},
-    "archivedBy": {"$ref": "#/$defs/ids"},
     "members": {
       "type": "object",
       "propertyNames": {"format": "uuid"},
       "additionalProperties": {
         "type": "object",
-        "required": ["placeholder", "active"],
+        "required": ["placeholder", "active", "archived"],
         "properties": {
           "placeholder": {"type": "boolean"},
-          "active": {"type": "boolean"}
+          "active": {"type": "boolean"},
+          "archived": {"type": "boolean", "default": false}
         },
         "if": {"properties": {"placeholder": {"const": true}}},
         "then": {
@@ -120,9 +121,6 @@ A positive balance means the participant is owed money. Each obligation identifi
         }
       }
     }
-  },
-  "$defs": {
-    "ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
   }
 }
 ```
