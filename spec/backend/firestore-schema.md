@@ -129,6 +129,10 @@ A positive balance means the participant is owed money. Each obligation identifi
 
 Expenses use participant UUIDs for amounts and weights, and item UUIDs for `items`. Allocated expenses split each item separately. An empty item ratio map means the item is unassigned.
 
+Only allocated expenses store `pendingReviewBy`. On creation or review reset, copy `participantIds` into it. Remove each participant's UUID when they review. For allocated expenses, derive the API's `reviewedBy` by subtracting `pendingReviewBy` from `participantIds`. Other expense modes return an empty `reviewedBy` array.
+
+Count pending reviews with Firestore's `count()` and `array-contains` on `pendingReviewBy`, regardless of resolution.
+
 ```json
 {
   "type": "object",
@@ -160,7 +164,7 @@ Expenses use participant UUIDs for amounts and weights, and item UUIDs for `item
       }
     },
     {
-      "required": ["title", "payers", "participantIds", "sharesMinor", "itemizationMode", "reviewedBy", "resolved"],
+      "required": ["title", "payers", "participantIds", "sharesMinor", "itemizationMode", "resolved"],
       "properties": {
         "type": {"const": "expense"},
         "title": {"type": "string"},
@@ -168,7 +172,6 @@ Expenses use participant UUIDs for amounts and weights, and item UUIDs for `item
         "participantIds": {"$ref": "#/$defs/ids"},
         "sharesMinor": {"$ref": "#/$defs/values"},
         "imageKey": {"type": "string"},
-        "reviewedBy": {"$ref": "#/$defs/ids"},
         "resolved": {"type": "boolean"}
       },
       "oneOf": [
@@ -188,13 +191,14 @@ Expenses use participant UUIDs for amounts and weights, and item UUIDs for `item
         {
           "properties": {
             "itemizationMode": {"const": "allocated"},
+            "pendingReviewBy": {"$ref": "#/$defs/ids"},
             "items": {
               "$ref": "#/$defs/items",
               "additionalProperties": {"$ref": "#/$defs/itemSplit"}
             },
             "adjustments": {"$ref": "#/$defs/adjustments"}
           },
-          "required": ["items"]
+          "required": ["items", "pendingReviewBy"]
         }
       ]
     }
