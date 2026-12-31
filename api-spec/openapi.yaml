@@ -96,9 +96,8 @@ paths:
                 $ref: '#/components/schemas/Profile'
         '401':
           $ref: '#/components/responses/Error401'
-        '404':
-          $ref: '#/components/responses/Error404'
-          description: The authenticated Firebase identity has no Cash Balancer profile.
+        '403':
+          $ref: '#/components/responses/Error403'
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -125,9 +124,8 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
-        '404':
-          $ref: '#/components/responses/Error404'
-          description: The authenticated Firebase identity has no Cash Balancer profile.
+        '403':
+          $ref: '#/components/responses/Error403'
         '409':
           $ref: '#/components/responses/Error409'
           description: The username is already taken, ignoring case.
@@ -146,6 +144,8 @@ paths:
           description: Success without a response body
         '401':
           $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -165,6 +165,8 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
         '413':
           $ref: '#/components/responses/Error413'
         '422':
@@ -184,8 +186,8 @@ paths:
           description: Success without a response body
         '401':
           $ref: '#/components/responses/Error401'
-        '404':
-          $ref: '#/components/responses/Error404'
+        '403':
+          $ref: '#/components/responses/Error403'
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -211,6 +213,8 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -227,8 +231,8 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
-        '404':
-          $ref: '#/components/responses/Error404'
+        '403':
+          $ref: '#/components/responses/Error403'
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -256,6 +260,8 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
         '422':
           $ref: '#/components/responses/Error422'
           description: The group currency is not a supported ISO 4217 code.
@@ -288,6 +294,8 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -587,6 +595,8 @@ paths:
                   $ref: '#/components/schemas/GroupInvitation'
         '401':
           $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
         '429':
           $ref: '#/components/responses/Error429'
         '500':
@@ -1169,6 +1179,8 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
         '404':
           $ref: '#/components/responses/Error404'
           description: No rate is available for the currency pair on or before the requested date.
@@ -1269,7 +1281,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     Error401:
-      description: Missing or invalid credentials (UNAUTHENTICATED)
+      description: Missing, expired or invalid bearer token (UNAUTHENTICATED)
       headers:
         WWW-Authenticate:
           required: true
@@ -1279,13 +1291,28 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                code:
+                  type: string
+                  enum: [UNAUTHENTICATED]
     Error403:
-      description: Access denied (FORBIDDEN)
+      description: >-
+        The bearer token is valid. REGISTRATION_REQUIRED means the identity has no Cash Balancer
+        account. Register with POST /users. FORBIDDEN means the registered user lacks permission
+        for this operation.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            allOf:
+            - $ref: '#/components/schemas/Error'
+            - type: object
+              properties:
+                code:
+                  type: string
+                  enum: [REGISTRATION_REQUIRED, FORBIDDEN]
     Error404:
       description: Resource not found in the requested scope (NOT_FOUND)
       content:
