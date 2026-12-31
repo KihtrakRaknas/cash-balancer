@@ -3,6 +3,8 @@ package com.kihtrak.cashbalancer.infrastructure.firebase;
 import com.google.api.core.ApiFuture;
 import com.google.api.core.ApiFutures;
 import com.google.api.gax.rpc.AlreadyExistsException;
+import com.google.cloud.firestore.AggregateQuery;
+import com.google.cloud.firestore.AggregateQuerySnapshot;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
@@ -40,6 +42,12 @@ class FirestoreRepositoryTests {
 
 	@Mock
 	private DocumentSnapshot documentSnapshot;
+
+	@Mock
+	private AggregateQuery aggregateQuery;
+
+	@Mock
+	private AggregateQuerySnapshot aggregateQuerySnapshot;
 
 	@Mock
 	private Query query;
@@ -131,6 +139,25 @@ class FirestoreRepositoryTests {
 			} finally {
 				Thread.interrupted();
 			}
+		}
+
+		/** Standalone aggregations return the full snapshot without opening a transaction. */
+		@Test
+		void readsAggregateDirectly() {
+			when(aggregateQuery.get()).thenReturn(ApiFutures.immediateFuture(aggregateQuerySnapshot));
+
+			assertThat(testFirestoreRepository.readQuery(aggregateQuery)).isSameAs(aggregateQuerySnapshot);
+			verifyNoInteractions(firestore);
+		}
+
+		/** A failed aggregation preserves the Firestore failure as the root cause. */
+		@Test
+		void translatesAggregateQueryFailure() {
+			IllegalStateException failure = new IllegalStateException("Aggregation failed");
+			when(aggregateQuery.get()).thenReturn(ApiFutures.immediateFailedFuture(failure));
+
+			assertThatThrownBy(() -> testFirestoreRepository.readQuery(aggregateQuery))
+					.isInstanceOf(ReadFailureException.class).hasRootCause(failure);
 		}
 	}
 

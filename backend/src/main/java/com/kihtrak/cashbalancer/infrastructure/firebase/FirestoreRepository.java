@@ -2,6 +2,8 @@ package com.kihtrak.cashbalancer.infrastructure.firebase;
 
 import com.google.api.gax.rpc.AlreadyExistsException;
 import com.google.api.gax.rpc.NotFoundException;
+import com.google.cloud.firestore.AggregateQuery;
+import com.google.cloud.firestore.AggregateQuerySnapshot;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.Firestore;
@@ -58,6 +60,22 @@ public abstract class FirestoreRepository {
 	 * @throws ReadFailureException if the query fails or is interrupted
 	 */
 	protected final QuerySnapshot readQuery(Query query) {
+		Optional<Transaction> transaction = firestoreAtomicExecutor.currentTransaction();
+		if (transaction.isPresent()) {
+			return executeWithReadErrorHandling(() -> transaction.get().get(query).get());
+		}
+
+		return executeWithReadErrorHandling(() -> query.get().get());
+	}
+
+	/**
+	 * Runs an aggregation using the current transaction's snapshot when available.
+	 *
+	 * @param query aggregation to execute
+	 * @return the snapshot containing the requested aggregate values
+	 * @throws ReadFailureException if the query fails or the read is interrupted
+	 */
+	protected final AggregateQuerySnapshot readQuery(AggregateQuery query) {
 		Optional<Transaction> transaction = firestoreAtomicExecutor.currentTransaction();
 		if (transaction.isPresent()) {
 			return executeWithReadErrorHandling(() -> transaction.get().get(query).get());

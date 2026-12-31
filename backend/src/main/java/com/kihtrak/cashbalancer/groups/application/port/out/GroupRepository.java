@@ -5,10 +5,8 @@ import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordExce
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
-import org.eclipse.collections.api.map.ImmutableMap;
 
 import java.time.Instant;
-import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,50 +23,30 @@ import java.util.UUID;
 public interface GroupRepository {
 
 	/**
-	 * Group details and review status read at a single revision.
+	 * Group details read at a single revision.
 	 *
 	 * @param group group state, including member balances and payment obligations
 	 * @param revision version to supply when updating or deleting this group
-	 * @param pendingReviewCount allocated expenses involving this user that they have
-	 *                           yet to review, regardless of whether the split is resolved
 	 * @param lastActivityAt time of the most recent group activity
 	 */
-	record GroupDetails(Group group, long revision, long pendingReviewCount, Instant lastActivityAt) {}
-
-	/**
-	 * One entry in a user's group list.
-	 *
-	 * @param groupId unique group identifier
-	 * @param name group display name
-	 * @param archived whether the requesting account has archived this group
-	 * @param currency ISO 4217 currency fixed at group creation
-	 * @param imageKey storage key for the optional group image
-	 * @param members participants keyed by ID, including placeholders
-	 * @param myBalanceMinor net balance in minor units of the group currency.
-	 *                       Positive means the user is owed money, negative means they owe money
-	 * @param pendingReviewCount number of allocated expenses awaiting this user's review
-	 * @param lastActivityAt time of the most recent group activity
-	 */
-	record GroupSummary(UUID groupId, String name, boolean archived, Currency currency, Optional<String> imageKey,
-			ImmutableMap<UUID, Group.Member> members, long myBalanceMinor, long pendingReviewCount,
-			Instant lastActivityAt) {}
+	record GroupDetails(Group group, long revision, Instant lastActivityAt) {}
 
 	/**
 	 * Lists groups where the user has an active account membership.
 	 * Archiving affects only that user's list and preserves membership.
 	 *
-	 * @param userId account whose memberships, balances and reviews to query
+	 * @param userId account whose memberships and balances to query
 	 * @param archived {@code true} for archived groups only, {@code false} for unarchived groups only
-	 * @return a list of matching {@link GroupSummary} entries, or an empty list if none match
-	 * @throws ReadFailureException if the repository cannot load the group summaries
+	 * @return a list of matching {@link GroupDetails} entries, or an empty list if none match
+	 * @throws ReadFailureException if the repository cannot load the groups
 	 */
-	List<GroupSummary> listGroupsForUser(UUID userId, boolean archived) throws ReadFailureException;
+	List<GroupDetails> listGroupsForUser(UUID userId, boolean archived) throws ReadFailureException;
 
 	/**
 	 * Loads one group for an active account member, even if they archived it.
 	 *
 	 * @param groupId group to retrieve
-	 * @param userId account whose membership and pending reviews to query
+	 * @param userId account whose membership to query
 	 * @return an optional {@link GroupDetails}, empty for missing groups or inactive membership
 	 * @throws ReadFailureException if the repository cannot load the group details
 	 */

@@ -4,7 +4,15 @@
 
 Obtain explicit human approval before editing the OpenAPI spec. After an approved change, regenerate the HTTP interfaces and DTOs and align the implementation and tests.
 
+## Domain folder
+
+Put business concepts, value objects, and the rules that govern them in each feature’s `domain/` folder. For example, `Group` owns membership and balances. Keep domain code independent of application services, adapters, Spring, and generated API types.
+
+Adapters can use application types directly. Keep results assembled for a specific use case in `application/`, such as `GroupSummaryItem`, which combines group data with the requesting user’s pending review count and signed image URLs. Keep HTTP and storage mappings in their respective adapters.
+
 ## Code style
+
+Build features incrementally in their intended services and classes. Do not create temporary services or classes to isolate an endpoint or work around unfinished dependencies.
 
 Declare local variables with explicit types. Avoid `var`.
 
@@ -37,6 +45,8 @@ Test each converter independently and mock it in the consumer’s unit tests.
 Every implementation must have unit tests for each public method. Mirror the source package under `src/test/java` and name the test file after the implementation with `Tests` appended, for example `FirestoreUserRepositoryTests.java`.
 
 Group multiple tests for a method in a JUnit `@Nested` class named after the method in PascalCase, for example `FindById`. If a method has only one test, put it directly in the outer test class.
+
+Add a one-line JavaDoc comment above each test method’s annotations explaining what the test verifies.
 
 Call the method under test directly in each test. Helpers may prepare fixtures and inputs, but must not wrap the call being tested.
 

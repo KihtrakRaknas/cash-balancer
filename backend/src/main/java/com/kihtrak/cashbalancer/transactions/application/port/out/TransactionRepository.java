@@ -63,6 +63,17 @@ public interface TransactionRepository {
 	record GroupUpdate(long expectedGroupRevision, Group.Balances balances, Activity activity) {}
 
 	/**
+	 * Counts allocated expenses that include the member and lack their review marker.
+	 * Both resolved and unresolved allocations count. The group list supplies active memberships.
+	 *
+	 * @param groupId group containing the expenses
+	 * @param userId participant whose pending reviews to count
+	 * @return number of expenses awaiting this participant's review
+	 * @throws ReadFailureException if the expenses or review markers cannot be read
+	 */
+	long countPendingReviews(UUID groupId, UUID userId) throws ReadFailureException;
+
+	/**
 	 * Lists a page of group transactions, filtered and ordered by occurrence time and ID, both descending.
 	 *
 	 * @param groupId group containing the transactions

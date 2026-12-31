@@ -3,25 +3,96 @@ package com.kihtrak.cashbalancer.groups.application;
 import com.kihtrak.cashbalancer.activity.application.port.out.ActivityRepository;
 import com.kihtrak.cashbalancer.activity.domain.Activity;
 import com.kihtrak.cashbalancer.activity.domain.ActivityMetadata;
+import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem.MemberSummary;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
+import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
 import com.kihtrak.cashbalancer.groups.domain.Group;
+import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.shared.application.port.out.AtomicExecutor;
+import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
+import com.kihtrak.cashbalancer.transactions.application.port.out.TransactionRepository;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Service;
 
-/** Commits group changes and their corresponding activity entries together. */
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Lists groups for a member and commits group changes with their activity entries. */
+@Service
 public class GroupService {
 
 	private final AtomicExecutor atomicExecutor;
 	private final GroupRepository groupRepository;
 	private final ActivityRepository activityRepository;
+	private final TransactionRepository transactionRepository;
+	private final ImageStorage imageStorage;
 
 	public GroupService(AtomicExecutor atomicExecutor, GroupRepository groupRepository,
-			ActivityRepository activityRepository) {
+			@Lazy ActivityRepository activityRepository, TransactionRepository transactionRepository,
+			ImageStorage imageStorage) {
 		this.atomicExecutor = atomicExecutor;
 		this.groupRepository = groupRepository;
 		this.activityRepository = activityRepository;
+		this.transactionRepository = transactionRepository;
+		this.imageStorage = imageStorage;
+	}
+
+	/**
+	 * Lists the user's groups and signs each distinct image key once per request.
+	 *
+	 * @param userId registered account requesting the list
+	 * @param archived whether to return archived groups
+	 * @return group list entries with personal balances, review counts and signed images
+	 * @throws ReadFailureException if groups, reviews or image links cannot be loaded
+	 */
+	public List<GroupSummaryItem> listGroups(UUID userId, boolean archived) {
+		List<GroupDetails> groups = groupRepository.listGroupsForUser(userId, archived);
+		Map<String, ImageDownload> downloads = new HashMap<>();
+		List<GroupSummaryItem> result = new ArrayList<>();
+		for (GroupDetails details : groups) {
+			Group group = details.group();
+			List<MemberSummary> members = new ArrayList<>();
+			group.members().forEachKeyValue((id, member) -> {
+				Optional<ImageDownload> image = getImageDownload(member.imageKey(), downloads);
+				MemberSummary member = MemberSummary.builder()
+						.participantId(id)
+						.name(member.name())
+						.placeholder(member.placeholder())
+						.active(member.active())
+						.image(image)
+						.build()
+				members.add(member);
+			});
+
+			long myBalanceMinor = group.balances().netMinor().getOrDefault(userId, 0L);
+			long pendingReviewCount = transactionRepository.countPendingReviews(group.groupId(), userId);
+			GroupSummaryItem summary = GroupSummaryItem.builder()
+					.groupId(group.groupId())
+					.name(group.name())
+					.archived(group.archivedBy().contains(userId))
+					.currency(group.currency())
+					.members(members)
+					.myBalanceMinor(myBalanceMinor)
+					.pendingReviewCount(pendingReviewCount)
+					.lastActivityAt(details.lastActivityAt())
+					.image(getImageDownload(group.imageKey(), downloads))
+					.build();
+			result.add(summary);
+		}
+		return List.copyOf(result);
+	}
+
+	/** Reuses the signed link when an image appears in more than one group. */
+	private Optional<ImageDownload> getImageDownload(Optional<String> imageKey, Map<String, ImageDownload> downloads) {
+		return imageKey.map(key -> downloads.computeIfAbsent(key, imageStorage::generateDownloadUrl));
 	}
 
 	/**
