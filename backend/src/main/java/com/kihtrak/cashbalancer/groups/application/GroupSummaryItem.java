@@ -2,14 +2,13 @@ package com.kihtrak.cashbalancer.groups.application;
 
 import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import lombok.Builder;
+import lombok.NonNull;
+import org.eclipse.collections.api.list.ImmutableList;
 
 import java.time.Instant;
 import java.util.Currency;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
-import static java.util.Objects.requireNonNull;
 
 /**
  * A group list entry for the requesting account.
@@ -25,21 +24,16 @@ import static java.util.Objects.requireNonNull;
  * @param image temporary download for the group image, if present
  */
 @Builder
-public record GroupSummaryItem(UUID groupId, String name, boolean archived, Currency currency,
-		List<MemberSummary> members, long myBalanceMinor, long pendingReviewCount,
-		Instant lastActivityAt, Optional<ImageDownload> image) {
-
-	/** Validates required fields and snapshots the members when building a summary. */
-	public GroupSummaryItem {
-		requireNonNull(groupId);
-		requireNonNull(name);
-		requireNonNull(currency);
-		members = List.copyOf(members);
-		requireNonNull(lastActivityAt);
-		if (image == null) {
-			image = Optional.empty();
-		}
-	}
+public record GroupSummaryItem(
+		@NonNull UUID groupId,
+		@NonNull String name,
+		boolean archived,
+		@NonNull Currency currency,
+		@NonNull ImmutableList<MemberSummary> members,
+		long myBalanceMinor,
+		long pendingReviewCount,
+		@NonNull Instant lastActivityAt,
+		@NonNull Optional<ImageDownload> image) {
 
 	/**
 	 * A participant as displayed in the group list.
@@ -51,16 +45,10 @@ public record GroupSummaryItem(UUID groupId, String name, boolean archived, Curr
 	 * @param image temporary download for the participant image, if present
 	 */
 	@Builder
-	public record MemberSummary(UUID participantId, String name, boolean placeholder, boolean active,
-			Optional<ImageDownload> image) {
-
-		/** Validates the participant and defaults an omitted image to empty. */
-		public MemberSummary {
-			requireNonNull(participantId);
-			requireNonNull(name);
-			if (image == null) {
-				image = Optional.empty();
-			}
-		}
-	}
+	public record MemberSummary(
+			@NonNull UUID participantId,
+			@NonNull String name,
+			boolean placeholder,
+			boolean active,
+			@NonNull Optional<ImageDownload> image) {}
 }

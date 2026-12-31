@@ -15,6 +15,8 @@ import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureExcepti
 import com.kihtrak.cashbalancer.shared.application.port.out.AtomicExecutor;
 import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.transactions.application.port.out.TransactionRepository;
+import org.eclipse.collections.api.list.MutableList;
+import org.eclipse.collections.impl.factory.Lists;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
@@ -59,17 +61,17 @@ public class GroupService {
 		List<GroupSummaryItem> result = new ArrayList<>();
 		for (GroupDetails details : groups) {
 			Group group = details.group();
-			List<MemberSummary> members = new ArrayList<>();
+			MutableList<MemberSummary> members = Lists.mutable.empty();
 			group.members().forEachKeyValue((id, member) -> {
 				Optional<ImageDownload> image = getImageDownload(member.imageKey(), downloads);
-				MemberSummary member = MemberSummary.builder()
+				MemberSummary memberSummary = MemberSummary.builder()
 						.participantId(id)
 						.name(member.name())
 						.placeholder(member.placeholder())
 						.active(member.active())
 						.image(image)
-						.build()
-				members.add(member);
+						.build();
+				members.add(memberSummary);
 			});
 
 			long myBalanceMinor = group.balances().netMinor().getOrDefault(userId, 0L);
@@ -79,7 +81,7 @@ public class GroupService {
 					.name(group.name())
 					.archived(group.archivedBy().contains(userId))
 					.currency(group.currency())
-					.members(members)
+					.members(members.toImmutable())
 					.myBalanceMinor(myBalanceMinor)
 					.pendingReviewCount(pendingReviewCount)
 					.lastActivityAt(details.lastActivityAt())

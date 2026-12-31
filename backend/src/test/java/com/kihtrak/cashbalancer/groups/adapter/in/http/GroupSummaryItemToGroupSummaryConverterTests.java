@@ -5,6 +5,7 @@ import com.kihtrak.cashbalancer.generated.model.Participant;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem.MemberSummary;
 import com.kihtrak.cashbalancer.shared.application.ImageDownload;
+import org.eclipse.collections.impl.factory.Lists;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -41,7 +42,7 @@ class GroupSummaryItemToGroupSummaryConverterTests {
 			.name("Trip")
 			.archived(false)
 			.currency(Currency.getInstance("USD"))
-			.members(List.of(MEMBER))
+			.members(Lists.immutable.of(MEMBER))
 			.myBalanceMinor(-42)
 			.pendingReviewCount(2)
 			.lastActivityAt(Instant.EPOCH)
