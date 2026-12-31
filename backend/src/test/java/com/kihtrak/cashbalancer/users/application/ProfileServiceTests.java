@@ -8,7 +8,6 @@ import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundExcep
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
-import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -36,13 +35,8 @@ import static org.mockito.Mockito.when;
 class ProfileServiceTests {
 
 	private static final UUID USER_ID = UUID.fromString("60ca118b-552b-478c-8102-ccf643e6c84e");
-	private static final ExternalIdentity IDENTITY = new ExternalIdentity("issuer", "subject");
 	private static final UserProfile USER = new UserProfile(
 			USER_ID, "Alice", "alice", Optional.empty(), Optional.empty());
-	private static final AccountPrincipal REGISTERED_PRINCIPAL =
-			new AccountPrincipal(IDENTITY, Optional.of(USER_ID), Optional.empty());
-	private static final AccountPrincipal UNREGISTERED_PRINCIPAL =
-			new AccountPrincipal(IDENTITY, Optional.empty(), Optional.empty());
 
 	private static final String PREVIOUS_KEY = "profiles/old.jpg";
 	private static final UserProfile USER_WITH_IMAGE = new UserProfile(
@@ -69,17 +63,19 @@ class ProfileServiceTests {
 	@Nested
 	class FindProfile {
 
+		/** A profile may disappear after the user ID was resolved. */
 		@Test
-		void unregisteredPrincipalNeedsNoProfileLookup() {
-			assertThat(profileService.findProfile(UNREGISTERED_PRINCIPAL)).isEmpty();
-			verifyNoInteractions(userRepository);
+		void returnsEmptyAfterAccountDeletion() {
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
+
+			assertThat(profileService.findProfile(USER_ID)).isEmpty();
 		}
 
 		@Test
 		void returnsTheAuthenticatedUsersProfile() {
 			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
 
-			assertThat(profileService.findProfile(REGISTERED_PRINCIPAL)).contains(EXPECTED_DETAILS);
+			assertThat(profileService.findProfile(USER_ID)).contains(EXPECTED_DETAILS);
 			verifyNoInteractions(imageStorage);
 		}
 
@@ -89,7 +85,7 @@ class ProfileServiceTests {
 			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER_WITH_IMAGE));
 			when(imageStorage.generateDownloadUrl(PREVIOUS_KEY)).thenReturn(IMAGE_DOWNLOAD);
 
-			assertThat(profileService.findProfile(REGISTERED_PRINCIPAL)).contains(EXPECTED_DETAILS_WITH_IMAGE);
+			assertThat(profileService.findProfile(USER_ID)).contains(EXPECTED_DETAILS_WITH_IMAGE);
 		}
 
 		/** Reports signing failures instead of returning an incomplete profile. */
@@ -99,7 +95,7 @@ class ProfileServiceTests {
 			when(imageStorage.generateDownloadUrl(PREVIOUS_KEY))
 					.thenThrow(new ReadFailureException("Signing failed", new IOException()));
 
-			assertThatThrownBy(() -> profileService.findProfile(REGISTERED_PRINCIPAL))
+			assertThatThrownBy(() -> profileService.findProfile(USER_ID))
 					.isInstanceOf(ReadFailureException.class);
 		}
 	}
@@ -114,7 +110,7 @@ class ProfileServiceTests {
 			when(imageStorage.generateDownloadUrl(PREVIOUS_KEY)).thenReturn(IMAGE_DOWNLOAD);
 
 			ProfileDetails saved = profileService.updateProfile(
-					REGISTERED_PRINCIPAL, Optional.of(USER.name()), Optional.empty());
+					USER_ID, Optional.of(USER.name()), Optional.empty());
 
 			assertThat(saved).isEqualTo(EXPECTED_DETAILS_WITH_IMAGE);
 		}
@@ -124,7 +120,7 @@ class ProfileServiceTests {
 		void updatesDisplayName() {
 			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
 
-			ProfileDetails saved = profileService.updateProfile(REGISTERED_PRINCIPAL, Optional.of(USER.name()), Optional.empty());
+			ProfileDetails saved = profileService.updateProfile(USER_ID, Optional.of(USER.name()), Optional.empty());
 
 			verify(userRepository).updateDisplayName(USER_ID, USER.name());
 			assertThat(saved).isEqualTo(EXPECTED_DETAILS);
@@ -135,7 +131,7 @@ class ProfileServiceTests {
 		void updatesUsername() {
 			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
 
-			ProfileDetails saved = profileService.updateProfile(REGISTERED_PRINCIPAL, Optional.empty(), Optional.of("Alice"));
+			ProfileDetails saved = profileService.updateProfile(USER_ID, Optional.empty(), Optional.of("Alice"));
 
 			verify(userRepository).updateUsername(USER_ID, "Alice");
 			assertThat(saved).isEqualTo(EXPECTED_DETAILS);
@@ -144,7 +140,7 @@ class ProfileServiceTests {
 		/** Verifies that a two-field patch cannot partially update a profile. */
 		@Test
 		void rejectsBothFieldsBeforeWriting() {
-			assertThatThrownBy(() -> profileService.updateProfile(REGISTERED_PRINCIPAL,
+			assertThatThrownBy(() -> profileService.updateProfile(USER_ID,
 					Optional.of(USER.name()), Optional.of(USER.username())))
 					.isInstanceOf(IllegalArgumentException.class);
 			verifyNoInteractions(userRepository);
@@ -153,16 +149,8 @@ class ProfileServiceTests {
 		/** Verifies an empty patch is rejected before accessing storage. */
 		@Test
 		void rejectsEmptyPatch() {
-			assertThatThrownBy(() -> profileService.updateProfile(REGISTERED_PRINCIPAL, Optional.empty(), Optional.empty()))
+			assertThatThrownBy(() -> profileService.updateProfile(USER_ID, Optional.empty(), Optional.empty()))
 					.isInstanceOf(IllegalArgumentException.class);
-			verifyNoInteractions(userRepository);
-		}
-
-		/** Verifies that an identity without an account cannot edit a profile. */
-		@Test
-		void requiresAccount() {
-			assertThatThrownBy(() -> profileService.updateProfile(UNREGISTERED_PRINCIPAL, Optional.of(USER.name()), Optional.empty()))
-					.isInstanceOf(RecordNotFoundException.class);
 			verifyNoInteractions(userRepository);
 		}
 	}
@@ -183,7 +171,7 @@ class ProfileServiceTests {
 		void savesNewKey() throws IOException {
 			prepareUpload();
 
-			profileService.updateProfileImage(REGISTERED_PRINCIPAL, input);
+			profileService.updateProfileImage(USER_ID, input);
 
 			verify(userRepository).updateProfileImage(USER_ID, Optional.of(NEW_KEY));
 			verify(imageStorage, never()).deleteImage(org.mockito.ArgumentMatchers.anyString());
@@ -195,7 +183,7 @@ class ProfileServiceTests {
 			prepareUpload();
 			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenReturn(Optional.of(PREVIOUS_KEY));
 
-			profileService.updateProfileImage(REGISTERED_PRINCIPAL, input);
+			profileService.updateProfileImage(USER_ID, input);
 
 			verify(imageStorage).deleteImage(PREVIOUS_KEY);
 		}
@@ -205,7 +193,7 @@ class ProfileServiceTests {
 		void rejectsInvalidJpeg() throws IOException {
 			when(imageService.sanitizeJpeg(input)).thenThrow(new ImageService.InvalidImageException());
 
-			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+			assertThatThrownBy(() -> profileService.updateProfileImage(USER_ID, input))
 					.isInstanceOf(ImageService.InvalidImageException.class);
 
 			verifyNoInteractions(imageStorage, userRepository);
@@ -219,7 +207,7 @@ class ProfileServiceTests {
 			when(imageStorage.uploadJpegImage(ImageType.PROFILE, sanitized))
 					.thenThrow(new WriteFailureException("upload failed", new IOException()));
 
-			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+			assertThatThrownBy(() -> profileService.updateProfileImage(USER_ID, input))
 					.isInstanceOf(WriteFailureException.class);
 
 			verifyNoInteractions(userRepository);
@@ -232,7 +220,7 @@ class ProfileServiceTests {
 			RecordNotFoundException missing = new RecordNotFoundException("User not found");
 			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenThrow(missing);
 
-			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+			assertThatThrownBy(() -> profileService.updateProfileImage(USER_ID, input))
 					.isSameAs(missing);
 
 			verify(imageStorage).deleteImage(NEW_KEY);
@@ -245,7 +233,7 @@ class ProfileServiceTests {
 			ReadFailureException failure = new ReadFailureException("Profile lookup failed");
 			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenThrow(failure);
 
-			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+			assertThatThrownBy(() -> profileService.updateProfileImage(USER_ID, input))
 					.isSameAs(failure);
 
 			verify(imageStorage).deleteImage(NEW_KEY);
@@ -258,7 +246,7 @@ class ProfileServiceTests {
 			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY)))
 					.thenThrow(new WriteFailureException("timeout", new IOException()));
 
-			assertThatThrownBy(() -> profileService.updateProfileImage(REGISTERED_PRINCIPAL, input))
+			assertThatThrownBy(() -> profileService.updateProfileImage(USER_ID, input))
 					.isInstanceOf(WriteFailureException.class);
 
 			verify(imageStorage, never()).deleteImage(NEW_KEY);
@@ -271,7 +259,7 @@ class ProfileServiceTests {
 			when(userRepository.updateProfileImage(USER_ID, Optional.of(NEW_KEY))).thenReturn(Optional.of(PREVIOUS_KEY));
 			doThrow(new WriteFailureException("delete failed", new IOException())).when(imageStorage).deleteImage(PREVIOUS_KEY);
 
-			profileService.updateProfileImage(REGISTERED_PRINCIPAL, input);
+			profileService.updateProfileImage(USER_ID, input);
 
 			verify(imageStorage, never()).deleteImage(NEW_KEY);
 		}
@@ -284,7 +272,7 @@ class ProfileServiceTests {
 		void deletesPreviousImage() {
 			when(userRepository.updateProfileImage(USER_ID, Optional.empty())).thenReturn(Optional.of(PREVIOUS_KEY));
 
-			profileService.deleteProfileImage(REGISTERED_PRINCIPAL);
+			profileService.deleteProfileImage(USER_ID);
 
 			verify(imageStorage).deleteImage(PREVIOUS_KEY);
 		}
@@ -294,18 +282,9 @@ class ProfileServiceTests {
 		void skipsStorageWhenImageIsAbsent() {
 			when(userRepository.updateProfileImage(USER_ID, Optional.empty())).thenReturn(Optional.empty());
 
-			profileService.deleteProfileImage(REGISTERED_PRINCIPAL);
+			profileService.deleteProfileImage(USER_ID);
 
 			verifyNoInteractions(imageStorage);
-		}
-
-		/** Rejects an identity without a registered account. */
-		@Test
-		void rejectsUnregisteredIdentity() {
-			assertThatThrownBy(() -> profileService.deleteProfileImage(UNREGISTERED_PRINCIPAL))
-					.isInstanceOf(RecordNotFoundException.class);
-
-			verifyNoInteractions(userRepository, imageStorage);
 		}
 
 		/** Preserves the object when the profile might still reference it. */
@@ -314,7 +293,7 @@ class ProfileServiceTests {
 			when(userRepository.updateProfileImage(USER_ID, Optional.empty()))
 					.thenThrow(new WriteFailureException("timeout", new IOException()));
 
-			assertThatThrownBy(() -> profileService.deleteProfileImage(REGISTERED_PRINCIPAL))
+			assertThatThrownBy(() -> profileService.deleteProfileImage(USER_ID))
 					.isInstanceOf(WriteFailureException.class);
 
 			verifyNoInteractions(imageStorage);
@@ -327,7 +306,7 @@ class ProfileServiceTests {
 			doThrow(new WriteFailureException("delete failed", new IOException()))
 					.when(imageStorage).deleteImage(PREVIOUS_KEY);
 
-			profileService.deleteProfileImage(REGISTERED_PRINCIPAL);
+			profileService.deleteProfileImage(USER_ID);
 
 			verify(imageStorage).deleteImage(PREVIOUS_KEY);
 		}

@@ -1,6 +1,6 @@
 package com.kihtrak.cashbalancer.auth.adapter.out.firebase;
 
-import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
+import com.kihtrak.cashbalancer.shared.domain.ExternalIdentity;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;

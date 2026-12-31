@@ -2,7 +2,7 @@ package com.kihtrak.cashbalancer.users.adapter.out.memory;
 
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
-import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
+import com.kihtrak.cashbalancer.shared.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;

@@ -1,7 +1,7 @@
 package com.kihtrak.cashbalancer.users.adapter.out.firebase;
 
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
-import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
+import com.kihtrak.cashbalancer.shared.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 
 import java.util.UUID;

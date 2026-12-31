@@ -2,7 +2,7 @@ Feature: Profile - sad path
 
   Scenario: A signed-in identity has no profile yet
     When I request my profile with a refreshed token
-    Then the request is rejected with status 404 and code "NOT_FOUND"
+    Then the request is rejected with status 403 and code "REGISTRATION_REQUIRED"
 
   Scenario: An invalid token does not reveal whether a profile exists
     When I request my profile with an invalid token
@@ -35,7 +35,7 @@ Feature: Profile - sad path
 
   Scenario: A signed-in identity has no profile to edit
     When I patch my profile with '{"name":"Alice"}'
-    Then the request is rejected with status 404 and code "NOT_FOUND"
+    Then the request is rejected with status 403 and code "REGISTRATION_REQUIRED"
 
   Scenario: Registration, profile reads and edits share one request limit
     Given I register the username "Alice"

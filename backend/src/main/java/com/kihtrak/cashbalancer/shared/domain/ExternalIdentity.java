@@ -1,4 +1,4 @@
-package com.kihtrak.cashbalancer.users.domain;
+package com.kihtrak.cashbalancer.shared.domain;
 
 /**
  * Stable key for an identity from a trusted authentication provider.

@@ -1,6 +1,6 @@
 package com.kihtrak.cashbalancer.auth.adapter.out.firebase;
 
-import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
+import com.kihtrak.cashbalancer.shared.domain.ExternalIdentity;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

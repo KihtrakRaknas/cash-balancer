@@ -14,10 +14,8 @@ import com.kihtrak.cashbalancer.generated.model.PlaceholderCreate;
 import com.kihtrak.cashbalancer.generated.model.RenamePlaceholder;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
-import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -40,9 +38,7 @@ class GroupController implements GroupsApi {
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<List<GroupSummary>> listGroups(Boolean archived, AccountPrincipal principal) {
-		UUID userId = principal.userId().orElseThrow(() ->
-				new InsufficientAuthenticationException("A registered account is required"));
+	public ResponseEntity<List<GroupSummary>> listGroups(Boolean archived, UUID userId) {
 		List<GroupSummary> groups = groupService.listGroups(userId, archived).stream()
 				.map(groupSummaryItemToGroupSummaryConverter::convert).toList();
 		return ResponseEntity.ok(groups);
@@ -60,89 +56,89 @@ class GroupController implements GroupsApi {
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> archiveGroup(UUID groupId, AccountPrincipal principal) {
+	public ResponseEntity<Void> archiveGroup(UUID groupId, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Group> createGroup(GroupCreate groupCreate, AccountPrincipal principal) {
+	public ResponseEntity<Group> createGroup(GroupCreate groupCreate, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Participant> createPlaceholder(
-			UUID groupId, PlaceholderCreate placeholderCreate, AccountPrincipal principal) {
+			UUID groupId, PlaceholderCreate placeholderCreate, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> deleteGroupImage(UUID groupId, AccountPrincipal principal) {
+	public ResponseEntity<Void> deleteGroupImage(UUID groupId, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Group> getGroup(UUID groupId, AccountPrincipal principal) {
+	public ResponseEntity<Group> getGroup(UUID groupId, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Invitation> issueInvitation(
-			UUID groupId, UUID participantId, InvitationRequest invitationRequest, AccountPrincipal principal) {
+			UUID groupId, UUID participantId, InvitationRequest invitationRequest, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> leaveGroup(UUID groupId, AccountPrincipal principal) {
+	public ResponseEntity<Void> leaveGroup(UUID groupId, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<ActivityPage> listActivity(
-			UUID groupId, Integer limit, String cursor, AccountPrincipal principal) {
+			UUID groupId, Integer limit, String cursor, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> putGroupImage(UUID groupId, MultipartFile image, AccountPrincipal principal) {
+	public ResponseEntity<Void> putGroupImage(UUID groupId, MultipartFile image, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> removePlaceholder(UUID groupId, UUID participantId, AccountPrincipal principal) {
+	public ResponseEntity<Void> removePlaceholder(UUID groupId, UUID participantId, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Participant> renamePlaceholder(
-			UUID groupId, UUID participantId, RenamePlaceholder renamePlaceholder, AccountPrincipal principal) {
+			UUID groupId, UUID participantId, RenamePlaceholder renamePlaceholder, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> revokeInvitation(UUID groupId, UUID participantId, AccountPrincipal principal) {
+	public ResponseEntity<Void> revokeInvitation(UUID groupId, UUID participantId, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> unarchiveGroup(UUID groupId, AccountPrincipal principal) {
+	public ResponseEntity<Void> unarchiveGroup(UUID groupId, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Group> updateGroup(UUID groupId, GroupUpdate groupUpdate, AccountPrincipal principal) {
+	public ResponseEntity<Group> updateGroup(UUID groupId, GroupUpdate groupUpdate, UUID userId) {
 		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
 	}
 }

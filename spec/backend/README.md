@@ -10,7 +10,7 @@ Cash Balancer uses **Spring Boot** with **hexagonal architecture**, organized by
 
 Clients use Firebase Authentication for anonymous sign-in, phone verification and token refresh. Send the Firebase ID token as a bearer token. Link phone credentials to the existing Firebase user to keep the same account.
 
-Call `GET /api/v1/users/me` after sign-in. A 404 means the client can register with `POST /api/v1/users`. The backend maps the Firebase issuer and UID to an internal UUID.
+Call `GET /api/v1/users/me` after sign-in. A `403 REGISTRATION_REQUIRED` response means the client can register with `POST /api/v1/users`. The backend maps the Firebase issuer and UID to an internal UUID.
 
 The `local` profile skips Firebase Admin and rejects bearer tokens unless a test decoder is provided. For `qa` and `prod`, set `FIREBASE_PROJECT_ID` and configure Google Application Default Credentials.
 

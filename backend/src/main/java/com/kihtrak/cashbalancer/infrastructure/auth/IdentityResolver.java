@@ -1,8 +1,8 @@
 package com.kihtrak.cashbalancer.infrastructure.auth;
 
 import com.kihtrak.cashbalancer.auth.adapter.out.firebase.FirebaseIdentityExtractor;
+import com.kihtrak.cashbalancer.shared.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
-import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import org.springframework.security.oauth2.core.oidc.StandardClaimNames;
 import org.springframework.security.oauth2.jwt.Jwt;

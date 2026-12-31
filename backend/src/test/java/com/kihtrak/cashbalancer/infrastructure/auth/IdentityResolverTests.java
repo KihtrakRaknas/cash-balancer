@@ -1,8 +1,8 @@
 package com.kihtrak.cashbalancer.infrastructure.auth;
 
 import com.kihtrak.cashbalancer.auth.adapter.out.firebase.FirebaseIdentityExtractor;
+import com.kihtrak.cashbalancer.shared.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
-import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.Jwt;

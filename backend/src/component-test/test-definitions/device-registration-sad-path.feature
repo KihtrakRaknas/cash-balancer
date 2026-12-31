@@ -6,7 +6,7 @@ Feature: Device registration - sad path
 
   Scenario: Register a device before creating an account
     When I register my device with '{"token":"original","platform":"ios"}'
-    Then the request is rejected with status 401 and code "UNAUTHENTICATED"
+    Then the request is rejected with status 403 and code "REGISTRATION_REQUIRED"
 
   Scenario Outline: Reject an invalid installation UUID
     Given I register the username "Alice"
@@ -38,7 +38,7 @@ Feature: Device registration - sad path
 
   Scenario: Unregister a device before creating an account
     When I unregister my device
-    Then the request is rejected with status 404 and code "NOT_FOUND"
+    Then the request is rejected with status 403 and code "REGISTRATION_REQUIRED"
 
   Scenario: Unregister a device with an invalid installation UUID
     Given I register the username "Alice"

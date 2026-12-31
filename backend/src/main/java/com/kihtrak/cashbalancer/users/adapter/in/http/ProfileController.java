@@ -4,11 +4,11 @@ import com.kihtrak.cashbalancer.generated.api.ProfilesApi;
 import com.kihtrak.cashbalancer.generated.model.Error;
 import com.kihtrak.cashbalancer.generated.model.Profile;
 import com.kihtrak.cashbalancer.generated.model.ProfileUpdate;
+import com.kihtrak.cashbalancer.shared.adapter.in.http.RegistrationRequiredAdvice;
 import com.kihtrak.cashbalancer.shared.application.ImageService;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
-import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
 import com.kihtrak.cashbalancer.users.application.ProfileDetails;
 import com.kihtrak.cashbalancer.users.application.ProfileService;
 import jakarta.servlet.ServletException;
@@ -16,8 +16,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,8 +24,8 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 @RestController
 class ProfileController implements ProfilesApi {
@@ -36,7 +34,8 @@ class ProfileController implements ProfilesApi {
 	private final ProfileService profileService;
 	private final Converter<ProfileDetails, Profile> profileDetailsToProfileConverter;
 
-	ProfileController(ProfileService profileService, Converter<ProfileDetails, Profile> profileDetailsToProfileConverter,
+	ProfileController(ProfileService profileService,
+			Converter<ProfileDetails, Profile> profileDetailsToProfileConverter,
 			HttpServletRequest httpServletRequest) {
 		this.httpServletRequest = httpServletRequest;
 		this.profileService = profileService;
@@ -45,29 +44,29 @@ class ProfileController implements ProfilesApi {
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Profile> getProfile() {
-		ProfileDetails details = profileService.findProfile(getAuthenticatedAccountPrincipal())
+	public ResponseEntity<Profile> getProfile(UUID userId) {
+		ProfileDetails details = profileService.findProfile(userId)
 				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 		return ResponseEntity.ok(profileDetailsToProfileConverter.convert(details));
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Profile> updateProfile(ProfileUpdate patch) {
-		ProfileDetails details = profileService.updateProfile(getAuthenticatedAccountPrincipal(),
+	public ResponseEntity<Profile> updateProfile(ProfileUpdate patch, UUID userId) {
+		ProfileDetails details = profileService.updateProfile(userId,
 				Optional.ofNullable(patch.getName()), Optional.ofNullable(patch.getUsername()));
 		return ResponseEntity.ok(profileDetailsToProfileConverter.convert(details));
 	}
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> putProfileImage(MultipartFile image) {
+	public ResponseEntity<Void> putProfileImage(MultipartFile image, UUID userId) {
 		try {
 			if (httpServletRequest.getParts().size() != 1) {
 				throw new IllegalArgumentException("Expected one image");
 			}
 			try (InputStream input = image.getInputStream()) {
-				profileService.updateProfileImage(getAuthenticatedAccountPrincipal(), input);
+				profileService.updateProfileImage(userId, input);
 			}
 			return ResponseEntity.noContent().build();
 		} catch (IOException | ServletException failure) {
@@ -77,18 +76,9 @@ class ProfileController implements ProfilesApi {
 
 	/** {@inheritDoc} */
 	@Override
-	public ResponseEntity<Void> deleteProfileImage() {
-		profileService.deleteProfileImage(getAuthenticatedAccountPrincipal());
+	public ResponseEntity<Void> deleteProfileImage(UUID userId) {
+		profileService.deleteProfileImage(userId);
 		return ResponseEntity.noContent().build();
-	}
-
-	private AccountPrincipal getAuthenticatedAccountPrincipal() {
-		Authentication authentication = Objects.requireNonNull(
-				SecurityContextHolder.getContext().getAuthentication(),
-				"Profile endpoint requires authentication");
-		return Objects.requireNonNull(
-				(AccountPrincipal) authentication.getPrincipal(),
-				"Profile endpoint requires an account principal");
 	}
 
 	@ExceptionHandler(ImageService.InvalidImageException.class)
@@ -103,12 +93,8 @@ class ProfileController implements ProfilesApi {
 	}
 
 	@ExceptionHandler(RecordNotFoundException.class)
-	private ResponseEntity<Error> missingAccount(HttpServletRequest request) {
-		if ("PUT".equals(request.getMethod())) {
-			return ResponseEntity.status(401).header("WWW-Authenticate", "Bearer")
-					.body(new Error("UNAUTHENTICATED", "A registered account is required"));
-		}
-		return ResponseEntity.status(404).body(new Error("NOT_FOUND", "No profile for this identity"));
+	private ResponseEntity<Error> missingAccount() {
+		return RegistrationRequiredAdvice.registrationRequired();
 	}
 
 	@ExceptionHandler(DuplicateRecordException.class)

@@ -187,7 +187,13 @@ class UserSteps {
 
 	@Then("the request is rejected with status {int} and code {string}")
 	void rejected(int status, String code) {
-		response.expectStatus().isEqualTo(status).expectBody().jsonPath("$.code").isEqualTo(code);
+		response.expectStatus().isEqualTo(status);
+		if (status == 401) {
+			response.expectHeader().valueEquals("WWW-Authenticate", "Bearer");
+		} else if (status == 403) {
+			response.expectHeader().doesNotExist("WWW-Authenticate");
+		}
+		response.expectBody().jsonPath("$.code").isEqualTo(code);
 	}
 
 	@Then("the retry time is within one minute")

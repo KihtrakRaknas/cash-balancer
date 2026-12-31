@@ -3,8 +3,8 @@ package com.kihtrak.cashbalancer.users.application;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
+import com.kihtrak.cashbalancer.shared.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
-import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.springframework.stereotype.Service;
 

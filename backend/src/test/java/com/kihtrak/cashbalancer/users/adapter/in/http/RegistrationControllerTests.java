@@ -1,18 +1,18 @@
 package com.kihtrak.cashbalancer.users.adapter.in.http;
 
+import com.kihtrak.cashbalancer.generated.model.Profile;
 import com.kihtrak.cashbalancer.generated.model.UserRegistration;
-import com.kihtrak.cashbalancer.users.application.AccountPrincipal;
+import com.kihtrak.cashbalancer.shared.application.AccountPrincipal;
+import com.kihtrak.cashbalancer.shared.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.application.RegistrationService;
-import com.kihtrak.cashbalancer.users.domain.ExternalIdentity;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.authentication.TestingAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.http.ResponseEntity;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -32,27 +32,24 @@ class RegistrationControllerTests {
 			UUID.fromString("60ca118b-552b-478c-8102-ccf643e6c84e"), NAME, USERNAME, VERIFIED_PHONE, Optional.empty());
 
 	@Mock
-	private RegistrationService service;
+	private RegistrationService registrationService;
 
-	private RegistrationController controller;
+	@Mock
+	private Converter<UserProfile, Profile> userProfileToProfileConverter;
 
-	@BeforeEach
-	void setUp() {
-		controller = new RegistrationController(service, new UserProfileToProfileConverter());
-	}
+	@InjectMocks
+	private RegistrationController registrationController;
 
-	@AfterEach
-	void clearIdentity() {
-		SecurityContextHolder.clearContext();
-	}
-
+	/** Registration uses the verified identity and phone from the current request. */
 	@Test
 	void registerUserUsesTheAuthenticatedIdentityAndVerifiedPhone() {
-		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(CALLER, "test"));
-		when(service.register(IDENTITY, VERIFIED_PHONE, NAME, USERNAME)).thenReturn(USER);
+		when(registrationService.register(IDENTITY, VERIFIED_PHONE, NAME, USERNAME)).thenReturn(USER);
+		Profile expected = new Profile(USER.userId(), NAME, USERNAME);
+		when(userProfileToProfileConverter.convert(USER)).thenReturn(expected);
 
-		var response = controller.registerUser(new UserRegistration(NAME, USERNAME));
+		ResponseEntity<Profile> response = registrationController.registerUser(new UserRegistration(NAME, USERNAME), CALLER);
 
-		assertThat(response.getBody().getUserId()).isEqualTo(USER.userId());
+		assertThat(response.getStatusCode().value()).isEqualTo(201);
+		assertThat(response.getBody()).isSameAs(expected);
 	}
 }

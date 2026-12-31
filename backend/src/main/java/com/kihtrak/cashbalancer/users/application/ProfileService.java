@@ -37,12 +37,12 @@ public class ProfileService {
 	/**
 	 * Looks up the signed-in user's profile.
 	 *
-	 * @param accountPrincipal authenticated identity and its account mapping
-	 * @return the authenticated user's profile, or empty before registration or after deletion
+	 * @param userId registered account ID
+	 * @return the authenticated user's profile, or empty after account deletion
 	 * @throws ReadFailureException if the profile lookup or image URL generation fails
 	 */
-	public Optional<ProfileDetails> findProfile(AccountPrincipal accountPrincipal) {
-		return accountPrincipal.userId().flatMap(userRepository::findById).map(this::resolveProfileDetails);
+	public Optional<ProfileDetails> findProfile(UUID userId) {
+		return userRepository.findById(userId).map(this::resolveProfileDetails);
 	}
 
 	private ProfileDetails resolveProfileDetails(UserProfile profile) {
@@ -53,7 +53,7 @@ public class ProfileService {
 	/**
 	 * Updates one editable field and retrieves the authenticated user's saved profile.
 	 *
-	 * @param accountPrincipal authenticated account
+	 * @param userId registered account ID
 	 * @param name new display name when editing the name
 	 * @param username new username when editing the username
 	 * @return the profile after the update
@@ -63,9 +63,7 @@ public class ProfileService {
 	 * @throws WriteFailureException if the update cannot be confirmed
 	 * @throws ReadFailureException if checking the username, reading the profile or generating its image URL fails
 	 */
-	public ProfileDetails updateProfile(AccountPrincipal accountPrincipal, Optional<String> name, Optional<String> username) {
-		UUID userId = accountPrincipal.userId()
-				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
+	public ProfileDetails updateProfile(UUID userId, Optional<String> name, Optional<String> username) {
 		if (name.isPresent() == username.isPresent()) {
 			throw new IllegalArgumentException("Provide exactly one of name or username");
 		}
@@ -74,14 +72,14 @@ public class ProfileService {
 		} else {
 			userRepository.updateUsername(userId, username.orElseThrow());
 		}
-		return findProfile(accountPrincipal)
+		return findProfile(userId)
 				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
 	}
 
 	/**
 	 * Replaces the profile image and removes the previous object after the write succeeds.
 	 *
-	 * @param accountPrincipal signed-in account
+	 * @param userId registered account ID
 	 * @param input original JPEG stream owned by the caller
 	 * @throws ReadFailureException if reading the current image reference fails
 	 * @throws RecordNotFoundException if the account is missing
@@ -90,9 +88,7 @@ public class ProfileService {
 	 * @throws IOException if the upload cannot be read
 	 * @throws WriteFailureException if storage or the profile update cannot be confirmed
 	 */
-	public void updateProfileImage(AccountPrincipal accountPrincipal, InputStream input) throws IOException {
-		UUID userId = accountPrincipal.userId()
-				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
+	public void updateProfileImage(UUID userId, InputStream input) throws IOException {
 		byte[] jpeg = imageService.sanitizeJpeg(input);
 		String key = imageStorage.uploadJpegImage(ImageType.PROFILE, jpeg);
 		Optional<String> previous;
@@ -109,14 +105,12 @@ public class ProfileService {
 	/**
 	 * Clears the profile image if present. Storage cleanup is best effort after the update succeeds.
 	 *
-	 * @param accountPrincipal signed-in account
+	 * @param userId registered account ID
 	 * @throws ReadFailureException if reading the current image reference fails
 	 * @throws RecordNotFoundException if the account is missing
 	 * @throws WriteFailureException if the profile update cannot be confirmed
 	 */
-	public void deleteProfileImage(AccountPrincipal accountPrincipal) {
-		UUID userId = accountPrincipal.userId()
-				.orElseThrow(() -> new RecordNotFoundException("Account not found"));
+	public void deleteProfileImage(UUID userId) {
 		Optional<String> previous = userRepository.updateProfileImage(userId, Optional.empty());
 		previous.ifPresent(this::deleteUnusedImage);
 	}
