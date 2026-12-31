@@ -19,7 +19,6 @@ import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.transactions.application.port.out.TransactionRepository;
 import org.eclipse.collections.api.list.MutableList;
 import org.eclipse.collections.impl.factory.Lists;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -40,7 +39,7 @@ public class GroupService {
 	private final ImageStorage imageStorage;
 
 	public GroupService(AtomicExecutor atomicExecutor, GroupRepository groupRepository,
-			@Lazy ActivityRepository activityRepository, TransactionRepository transactionRepository,
+			ActivityRepository activityRepository, TransactionRepository transactionRepository,
 			ImageStorage imageStorage) {
 		this.atomicExecutor = atomicExecutor;
 		this.groupRepository = groupRepository;

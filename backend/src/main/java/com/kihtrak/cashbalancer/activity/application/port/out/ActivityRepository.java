@@ -1,6 +1,7 @@
 package com.kihtrak.cashbalancer.activity.application.port.out;
 
 import com.kihtrak.cashbalancer.activity.domain.Activity;
+import com.kihtrak.cashbalancer.activity.domain.ActivityMetadata;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
@@ -30,7 +31,24 @@ public interface ActivityRepository {
 	 * @param entries activities in descending order by creation time, then by activity ID
 	 * @param next position of the last returned entry if more entries exist, otherwise empty
 	 */
-	record Page(List<Activity> entries, Optional<Position> next) {}
+	record Page(List<Activity> entries, Optional<Position> next) {
+
+		/**
+		 * Uses one extra entry to determine whether the caller can request another page.
+		 *
+		 * @param ordered entries in descending order, including the next entry when available
+		 * @param limit maximum number of entries to return
+		 * @return a page whose cursor points to the last returned entry only when more exist
+		 */
+		public static Page fromOrderedEntries(List<Activity> ordered, int limit) {
+			if (ordered.size() <= limit) {
+				return new Page(List.copyOf(ordered), Optional.empty());
+			}
+			ActivityMetadata last = ordered.get(limit - 1).metadata();
+			Position next = new Position(last.createdAt(), last.activityId());
+			return new Page(List.copyOf(ordered.subList(0, limit)), Optional.of(next));
+		}
+	}
 
 	/**
 	 * Appends an entry without overwriting an existing activity.
