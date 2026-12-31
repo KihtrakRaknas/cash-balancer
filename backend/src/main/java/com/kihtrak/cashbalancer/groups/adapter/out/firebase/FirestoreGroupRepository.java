@@ -1,5 +1,6 @@
 package com.kihtrak.cashbalancer.groups.adapter.out.firebase;
 
+import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.FieldPath;
 import com.google.cloud.firestore.Query;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
@@ -46,25 +47,39 @@ class FirestoreGroupRepository extends FirestoreRepository implements GroupRepos
 		Map<UUID, UserProfile> profileCache = new HashMap<>();
 		List<GroupDetails> groups = new ArrayList<>();
 		for (QueryDocumentSnapshot document : readQuery(memberships)) {
-			try {
-				GroupFields group = document.toObject(GroupFields.class);
-				Map<UUID, UserProfile> profiles = loadGroupMemberProfiles(group.members, profileCache);
-				GroupReadData groupReadData = new GroupReadData(UUID.fromString(document.getId()), group, profiles);
-				groups.add(groupReadDataToGroupDetailsConverter.convert(groupReadData));
-			} catch (ReadFailureException failure) {
-				throw failure;
-			} catch (RuntimeException failure) {
-				throw new ReadFailureException("Cannot read group " + document.getId(), failure);
-			}
+			groups.add(loadGroupDetails(document, profileCache));
 		}
 		return groups;
+	}
+
+	@Override
+	public Optional<GroupDetails> getGroup(UUID groupId) {
+		DocumentSnapshot document = readDocument(firestore.collection("groups").document(groupId.toString()));
+		if (!document.exists()) {
+			return Optional.empty();
+		}
+		return Optional.of(loadGroupDetails(document, new HashMap<>()));
+	}
+
+	/** Reconstructs a group from a single document and the profiles of its linked participants. */
+	private GroupDetails loadGroupDetails(DocumentSnapshot document, Map<UUID, UserProfile> profileCache) {
+		try {
+			GroupFields group = document.toObject(GroupFields.class);
+			Map<UUID, UserProfile> profiles = loadGroupMemberProfiles(group.members, profileCache);
+			GroupReadData groupReadData = new GroupReadData(UUID.fromString(document.getId()), group, profiles);
+			return groupReadDataToGroupDetailsConverter.convert(groupReadData);
+		} catch (ReadFailureException failure) {
+			throw failure;
+		} catch (RuntimeException failure) {
+			throw new ReadFailureException("Cannot read group " + document.getId(), failure);
+		}
 	}
 
 	/**
 	 * Loads current and former linked accounts, skipping placeholders.
 	 *
 	 * @param members membership fields keyed by participant ID
-	 * @param profileCache profiles already fetched during this list request
+	 * @param profileCache profiles already fetched during this request
 	 * @return the linked profiles belonging to this group
 	 * @throws ReadFailureException if a linked profile is missing or cannot be read
 	 */
@@ -83,11 +98,6 @@ class FirestoreGroupRepository extends FirestoreRepository implements GroupRepos
 			profiles.put(userId, profile);
 		}
 		return Map.copyOf(profiles);
-	}
-
-	@Override
-	public Optional<GroupDetails> findGroupForUser(UUID groupId, UUID userId) {
-		throw new UnsupportedOperationException("Group details are not implemented yet");
 	}
 
 	@Override

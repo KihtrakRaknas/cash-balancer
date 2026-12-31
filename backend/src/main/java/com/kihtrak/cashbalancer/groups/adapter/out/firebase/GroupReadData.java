@@ -4,7 +4,6 @@ import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,7 +27,7 @@ record GroupReadData(UUID groupId, GroupFields group, Map<UUID, UserProfile> pro
 		public String imageKey;
 		public Timestamp lastActivityAt;
 		public Map<String, Long> balances;
-		public List<ObligationFields> obligations;
+		public Map<String, Long> obligations;
 		public Map<String, MemberFields> members;
 	}
 
@@ -39,11 +38,5 @@ record GroupReadData(UUID groupId, GroupFields group, Map<UUID, UserProfile> pro
 		public boolean placeholder;
 		public String name;
 		public String imageKey;
-	}
-
-	static class ObligationFields {
-		public String from;
-		public String to;
-		public long amountMinor;
 	}
 }

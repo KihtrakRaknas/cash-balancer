@@ -16,6 +16,8 @@ Build features incrementally in their intended services and classes. Do not crea
 
 Declare local variables with explicit types. Avoid `var`.
 
+Prefer Lombok’s `@Builder` when a long constructor call makes the purpose of each argument difficult to infer, especially with repeated types or boolean flags. Put each builder field on its own line.
+
 When calling `Map.of()` with multiple entries, put each key-value pair on its own line and the closing parenthesis on a separate line.
 
 Use descriptive method names that state the action and what the method returns or changes. Distinguish related operations, such as `updateProfileText` and `updateProfileImage`. Make important failure behavior clear when it affects the caller, as in `getUserDocumentOrThrow`.

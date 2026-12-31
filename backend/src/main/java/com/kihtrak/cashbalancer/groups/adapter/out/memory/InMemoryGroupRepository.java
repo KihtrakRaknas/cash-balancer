@@ -21,15 +21,14 @@ class InMemoryGroupRepository extends InMemoryRepository implements GroupReposit
 	public synchronized List<GroupDetails> listGroupsForUser(UUID userId, boolean archived) {
 		return groups.values().stream().filter(entry -> {
 			Group group = entry.group();
-			Group.Member member = group.members().get(userId);
-			return member != null && member.active() && !member.placeholder()
+			return group.isActiveMember(userId)
 					&& group.archivedBy().contains(userId) == archived;
 		}).toList();
 	}
 
 	@Override
-	public Optional<GroupDetails> findGroupForUser(UUID groupId, UUID userId) {
-		throw new UnsupportedOperationException("Group details are not implemented yet");
+	public synchronized Optional<GroupDetails> getGroup(UUID groupId) {
+		return Optional.ofNullable(groups.get(groupId));
 	}
 
 	@Override

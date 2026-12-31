@@ -8,6 +8,8 @@ import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.shared.application.ImageDownload;
+import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.port.out.AtomicExecutor;
 import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.transactions.application.port.out.TransactionRepository;
@@ -31,6 +33,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -81,6 +84,46 @@ class GroupServiceTests {
 
 	@InjectMocks
 	private GroupService groupService;
+
+	@Nested
+	class GetGroup {
+
+		/** Combines the member's summary with balances and payment suggestions. */
+		@Test
+		void returnsMemberOverview() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(GROUPS.getFirst()));
+			when(imageStorage.generateDownloadUrl("avatar")).thenReturn(AVATAR);
+			when(imageStorage.generateDownloadUrl("photo")).thenReturn(PHOTO);
+			when(transactionRepository.countPendingReviews(GROUP_ID, ACTOR_ID)).thenReturn(2L);
+
+			GroupOverview overview = groupService.getGroup(GROUP_ID, ACTOR_ID);
+
+			assertThat(overview.summary().myBalanceMinor()).isEqualTo(-42);
+			assertThat(overview.summary().pendingReviewCount()).isEqualTo(2);
+			assertThat(overview.summary().image()).contains(PHOTO);
+			assertThat(overview.balances()).isEqualTo(TRIP.balances().netMinor());
+			assertThat(overview.paymentObligations()).containsExactly(new Group.Obligation(ACTOR_ID, OTHER_ID, 42));
+		}
+
+		/** A missing group is distinguishable from an existing group with restricted access. */
+		@Test
+		void rejectsMissingGroup() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.empty());
+
+			assertThatThrownBy(() -> groupService.getGroup(GROUP_ID, ACTOR_ID))
+					.isInstanceOf(RecordNotFoundException.class);
+		}
+
+		/** Nonmembers cannot trigger review queries or obtain signed image links. */
+		@Test
+		void rejectsNonmember() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(GROUPS.getFirst()));
+
+			assertThatThrownBy(() -> groupService.getGroup(GROUP_ID, OTHER_ID))
+					.isInstanceOf(ForbiddenException.class);
+			verifyNoInteractions(imageStorage, transactionRepository);
+		}
+	}
 
 	@Nested
 	class ListGroups {

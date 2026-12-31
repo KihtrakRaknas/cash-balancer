@@ -8,6 +8,7 @@ import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.eclipse.collections.api.factory.Lists;
 import org.eclipse.collections.api.factory.Maps;
 import org.eclipse.collections.api.factory.Sets;
+import org.eclipse.collections.api.list.MutableList;
 import org.eclipse.collections.api.map.MutableMap;
 import org.eclipse.collections.api.set.MutableSet;
 import org.springframework.core.convert.converter.Converter;
@@ -50,7 +51,28 @@ final class GroupReadDataToGroupDetailsConverter implements Converter<GroupReadD
 	private Group.Balances convertBalances(GroupFields group) {
 		MutableMap<UUID, Long> balances = Maps.mutable.empty();
 		group.balances.forEach((key, amount) -> balances.put(UUID.fromString(key), amount));
-		return new Group.Balances(balances.toImmutable(), Lists.immutable.ofAll(group.obligations).collect(payment ->
-				new Group.Obligation(UUID.fromString(payment.from), UUID.fromString(payment.to), payment.amountMinor)));
+		MutableList<Group.Obligation> obligations = Lists.mutable.empty();
+		group.obligations.forEach((key, amount) -> obligations.add(decodeObligation(key, amount)));
+		return new Group.Balances(balances.toImmutable(), obligations.toImmutable());
+	}
+
+	/** The sign determines who owes whom. Strict string ordering gives each pair exactly one valid key. */
+	private Group.Obligation decodeObligation(String key, long amount) {
+		String[] ids = key.split("_", -1);
+		if (ids.length != 2 || ids[0].compareTo(ids[1]) >= 0) {
+			throw new IllegalArgumentException("Expected two distinct participant IDs in ascending order");
+		}
+		UUID first = UUID.fromString(ids[0]);
+		UUID second = UUID.fromString(ids[1]);
+		if (!first.toString().equals(ids[0]) || !second.toString().equals(ids[1])) {
+			throw new IllegalArgumentException("Expected canonical lowercase participant UUIDs");
+		}
+		if (amount == 0) {
+			throw new IllegalArgumentException("Settled pairs must be omitted");
+		}
+		if (amount < 0) {
+			return new Group.Obligation(second, first, Math.negateExact(amount));
+		}
+		return new Group.Obligation(first, second, amount);
 	}
 }

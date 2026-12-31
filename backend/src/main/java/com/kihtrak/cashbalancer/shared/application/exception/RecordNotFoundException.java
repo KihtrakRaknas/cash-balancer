@@ -1,6 +1,6 @@
 package com.kihtrak.cashbalancer.shared.application.exception;
 
-/** A write requires a record that does not exist. */
+/** An operation requires a record that does not exist. */
 public final class RecordNotFoundException extends PersistenceException {
 
 	/**

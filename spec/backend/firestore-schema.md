@@ -67,7 +67,13 @@ Participant UUIDs key both `members` and `balances`. For linked accounts, the ke
 
 Placeholders store their name and optional image key in the group. When a participant accepts an invitation, replace the placeholder entry with the linked account’s membership flags under the user UUID.
 
-A positive balance means the participant is owed money. Each obligation identifies who pays whom.
+A positive balance means the participant is owed money.
+
+Store one net obligation per unsettled pair in `obligations`. Sort the two distinct lowercase UUID strings lexicographically and join them with `_`. A positive amount in minor units means the first participant owes the second. A negative amount reverses the direction. Omit settled pairs. For example, if Alice’s UUID sorts first and she owes Bob 10 while Bob owes her 4, store 6 under their shared key.
+
+The application enforces distinct IDs and canonical order. The schema checks the key format and the signed amount.
+
+Update `balances` and `obligations` atomically with each transaction creation, edit or deletion. Calculate simplified payments from `balances` on demand, preserving the stored pairwise obligations.
 
 ```json
 {
@@ -110,15 +116,16 @@ A positive balance means the participant is owed money. Each obligation identifi
       "additionalProperties": {"type": "integer"}
     },
     "obligations": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["from", "to", "amountMinor"],
-        "properties": {
-          "from": {"type": "string", "format": "uuid"},
-          "to": {"type": "string", "format": "uuid"},
-          "amountMinor": {"type": "integer", "minimum": 1}
-        }
+      "type": "object",
+      "description": "One signed net amount per pair of distinct participant UUIDs in ascending string order.",
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": -9223372036854775807,
+        "maximum": 9223372036854775807,
+        "not": {"const": 0}
       }
     }
   }

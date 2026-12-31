@@ -12,8 +12,11 @@ import com.kihtrak.cashbalancer.generated.model.InvitationRequest;
 import com.kihtrak.cashbalancer.generated.model.Participant;
 import com.kihtrak.cashbalancer.generated.model.PlaceholderCreate;
 import com.kihtrak.cashbalancer.generated.model.RenamePlaceholder;
+import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
+import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -29,10 +32,12 @@ class GroupController implements GroupsApi {
 
 	private final GroupService groupService;
 	private final GroupSummaryItemToGroupSummaryConverter groupSummaryItemToGroupSummaryConverter;
+	private final GroupOverviewToGroupConverter groupOverviewToGroupConverter;
 
-	GroupController(GroupService groupService,
+	GroupController(GroupService groupService, GroupOverviewToGroupConverter groupOverviewToGroupConverter,
 			GroupSummaryItemToGroupSummaryConverter groupSummaryItemToGroupSummaryConverter) {
 		this.groupService = groupService;
+		this.groupOverviewToGroupConverter = groupOverviewToGroupConverter;
 		this.groupSummaryItemToGroupSummaryConverter = groupSummaryItemToGroupSummaryConverter;
 	}
 
@@ -49,9 +54,19 @@ class GroupController implements GroupsApi {
 		return ResponseEntity.badRequest().body(new Error("INVALID_REQUEST", "Invalid value for " + failure.getName()));
 	}
 
+	@ExceptionHandler(ForbiddenException.class)
+	private ResponseEntity<Error> forbidden() {
+		return ResponseEntity.status(403).body(new Error("FORBIDDEN", "Active group membership required"));
+	}
+
+	@ExceptionHandler(RecordNotFoundException.class)
+	private ResponseEntity<Error> groupNotFound() {
+		return ResponseEntity.status(404).body(new Error("NOT_FOUND", "Group not found"));
+	}
+
 	@ExceptionHandler(ReadFailureException.class)
 	private ResponseEntity<Error> readFailed() {
-		return ResponseEntity.internalServerError().body(new Error("INTERNAL_ERROR", "Could not list groups"));
+		return ResponseEntity.internalServerError().body(new Error("INTERNAL_ERROR", "Could not load group data"));
 	}
 
 	/** {@inheritDoc} */
@@ -82,7 +97,8 @@ class GroupController implements GroupsApi {
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Group> getGroup(UUID groupId, UUID userId) {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+		GroupOverview overview = groupService.getGroup(groupId, userId);
+		return ResponseEntity.ok(groupOverviewToGroupConverter.convert(overview));
 	}
 
 	/** {@inheritDoc} */

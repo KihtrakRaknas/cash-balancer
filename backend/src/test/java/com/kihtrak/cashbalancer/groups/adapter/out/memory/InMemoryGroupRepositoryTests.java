@@ -5,6 +5,7 @@ import com.kihtrak.cashbalancer.groups.domain.Group;
 import org.eclipse.collections.api.factory.Lists;
 import org.eclipse.collections.api.factory.Maps;
 import org.eclipse.collections.api.factory.Sets;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -40,5 +41,22 @@ class InMemoryGroupRepositoryTests {
 		assertThat(inMemoryGroupRepository.listGroupsForUser(USER_ID, true)).containsExactly(ARCHIVED_GROUP);
 		assertThat(inMemoryGroupRepository.listGroupsForUser(USER_ID, false)).isEmpty();
 		assertThat(inMemoryGroupRepository.listGroupsForUser(OTHER_ID, false)).isEmpty();
+	}
+
+	@Nested
+	class GetGroup {
+
+		/** A direct lookup returns the stored group even when archived. */
+		@Test
+		void returnsArchivedGroup() {
+			inMemoryGroupRepository.groups.put(GROUP_ID, ARCHIVED_GROUP);
+			assertThat(inMemoryGroupRepository.getGroup(GROUP_ID)).contains(ARCHIVED_GROUP);
+		}
+
+		/** Unknown group IDs have no result. */
+		@Test
+		void returnsEmptyForMissingGroup() {
+			assertThat(inMemoryGroupRepository.getGroup(GROUP_ID)).isEmpty();
+		}
 	}
 }

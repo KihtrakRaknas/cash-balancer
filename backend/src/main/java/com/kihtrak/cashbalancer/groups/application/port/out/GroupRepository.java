@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Stores groups and reads group data for a specific member. The application
+ * Stores groups and queries memberships. The application
  * service authorizes each operation and supplies the authenticated user's ID
  * for member-specific queries.
  *
@@ -43,14 +43,13 @@ public interface GroupRepository {
 	List<GroupDetails> listGroupsForUser(UUID userId, boolean archived) throws ReadFailureException;
 
 	/**
-	 * Loads one group for an active account member, even if they archived it.
+	 * Loads a group independently of the requesting account.
 	 *
 	 * @param groupId group to retrieve
-	 * @param userId account whose membership to query
-	 * @return an optional {@link GroupDetails}, empty for missing groups or inactive membership
+	 * @return the group details, or empty if the group does not exist
 	 * @throws ReadFailureException if the repository cannot load the group details
 	 */
-	Optional<GroupDetails> findGroupForUser(UUID groupId, UUID userId) throws ReadFailureException;
+	Optional<GroupDetails> getGroup(UUID groupId) throws ReadFailureException;
 
 	/**
 	 * Creates a group at its initial revision. An existing group with the

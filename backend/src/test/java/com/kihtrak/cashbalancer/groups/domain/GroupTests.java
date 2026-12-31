@@ -1,0 +1,85 @@
+package com.kihtrak.cashbalancer.groups.domain;
+
+import org.eclipse.collections.api.factory.Lists;
+import org.eclipse.collections.api.factory.Maps;
+import org.eclipse.collections.api.factory.Sets;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import java.util.Currency;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class GroupTests {
+
+	private static final UUID GROUP_ID = UUID.randomUUID();
+	private static final UUID ALICE = new UUID(0, 1);
+	private static final UUID BOB = new UUID(0, 2);
+	private static final UUID GUEST = new UUID(0, 3);
+	private static final UUID FORMER = new UUID(0, 4);
+	private static final Group.Balances CHAIN = new Group.Balances(
+			Maps.immutable.of(ALICE, -10L, BOB, 0L, GUEST, 10L),
+			Lists.immutable.of(new Group.Obligation(ALICE, BOB, 10), new Group.Obligation(BOB, GUEST, 10)));
+	private static final Group GROUP = group(true, CHAIN);
+
+	@Nested
+	class IsActiveMember {
+
+		/** Archiving a group does not revoke access. */
+		@Test
+		void acceptsArchivedMembership() {
+			assertThat(GROUP.isActiveMember(BOB)).isTrue();
+		}
+
+		/** A placeholder cannot authenticate as a group member. */
+		@Test
+		void excludesPlaceholder() {
+			assertThat(GROUP.isActiveMember(GUEST)).isFalse();
+		}
+
+		/** Historical membership does not grant access. */
+		@Test
+		void excludesFormerMember() {
+			assertThat(GROUP.isActiveMember(FORMER)).isFalse();
+		}
+	}
+
+	@Nested
+	class PaymentObligations {
+
+		/** Simplification skips the intermediate member with a zero balance. */
+		@Test
+		void offsetsPaymentChain() {
+			assertThat(GROUP.paymentObligations()).containsExactly(new Group.Obligation(ALICE, GUEST, 10));
+		}
+
+		/** Disabling simplification returns the stored immutable obligations directly. */
+		@Test
+		void returnsStoredObligations() {
+			Group group = group(false, CHAIN);
+			assertThat(group.paymentObligations()).isSameAs(CHAIN.obligations());
+		}
+
+		/** The same debtor can cover multiple creditors without losing a minor unit. */
+		@Test
+		void splitsPaymentsAcrossCreditors() {
+			Group.Balances balances = new Group.Balances(Maps.immutable.of(ALICE, -11L, BOB, 6L, GUEST, 5L),
+					Lists.immutable.of(new Group.Obligation(ALICE, BOB, 11), new Group.Obligation(BOB, GUEST, 5)));
+			Group group = group(true, balances);
+			assertThat(group.paymentObligations()).containsExactly(
+					new Group.Obligation(ALICE, BOB, 6), new Group.Obligation(ALICE, GUEST, 5));
+		}
+	}
+
+	private static Group group(boolean simplify, Group.Balances balances) {
+		return new Group(GROUP_ID, "Trip", Optional.empty(), Currency.getInstance("USD"), simplify, Optional.empty(),
+				Maps.immutable.of(
+						ALICE, new Group.Member("Alice", false, true, Optional.empty()),
+						BOB, new Group.Member("Bob", false, true, Optional.empty()),
+						GUEST, new Group.Member("Guest", true, true, Optional.empty()),
+						FORMER, new Group.Member("Former", false, false, Optional.empty())
+				), Sets.immutable.of(BOB), balances);
+	}
+}

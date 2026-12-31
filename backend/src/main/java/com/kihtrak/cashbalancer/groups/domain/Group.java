@@ -1,11 +1,14 @@
 package com.kihtrak.cashbalancer.groups.domain;
 
+import org.eclipse.collections.api.factory.Lists;
 import org.eclipse.collections.api.list.ImmutableList;
+import org.eclipse.collections.api.list.MutableList;
 import org.eclipse.collections.api.map.ImmutableMap;
 import org.eclipse.collections.api.set.ImmutableSet;
 
 import java.util.Currency;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /**
@@ -27,6 +30,60 @@ import java.util.UUID;
 public record Group(UUID groupId, String name, Optional<String> description, Currency currency,
 		boolean simplifyPayments, Optional<String> imageKey, ImmutableMap<UUID, Member> members,
 		ImmutableSet<UUID> archivedBy, Balances balances) {
+
+	/**
+	 * Checks whether an account currently belongs to this group, including archived memberships.
+	 *
+	 * @param userId registered account ID
+	 * @return true for an active member linked to an account
+	 */
+	public boolean isActiveMember(UUID userId) {
+		Member member = members.get(userId);
+		return member != null && member.active() && !member.placeholder();
+	}
+
+	/**
+	 * Calculates suggested payments without modifying stored balances.
+	 *
+	 * @return pairwise debts or payments between net debtors and creditors when simplification is enabled
+	 */
+	public ImmutableList<Obligation> paymentObligations() {
+		if (!simplifyPayments) {
+			return balances.obligations();
+		}
+		return calculateSimplifiedPayments();
+	}
+
+	/** Matches net debtors to creditors without changing the stored pairwise obligations. */
+	private ImmutableList<Obligation> calculateSimplifiedPayments() {
+		// Stable ID ordering gives the same suggestions regardless of database iteration order.
+		TreeMap<UUID, Long> debtors = new TreeMap<>();
+		TreeMap<UUID, Long> creditors = new TreeMap<>();
+		balances.netMinor().forEachKeyValue((id, amount) -> {
+			if (amount < 0) {
+				debtors.put(id, amount);
+			} else if (amount > 0) {
+				creditors.put(id, amount);
+			}
+		});
+
+		MutableList<Obligation> payments = Lists.mutable.empty();
+		while (!debtors.isEmpty() && !creditors.isEmpty()) {
+			UUID from = debtors.firstKey();
+			UUID to = creditors.firstKey();
+			// Limit the payment to the smaller of the outstanding debt and the credit.
+			// Compare negative values so even Long.MIN_VALUE is safe before negation.
+			long amount = -Math.max(debtors.get(from), -creditors.get(to));
+			payments.add(new Obligation(from, to, amount));
+			if (debtors.merge(from, amount, Long::sum) == 0) {
+				debtors.remove(from);
+			}
+			if (creditors.merge(to, -amount, Long::sum) == 0) {
+				creditors.remove(to);
+			}
+		}
+		return payments.toImmutable();
+	}
 
 	/**
 	 * A participant's identity within the group. Leaving or removing a placeholder
@@ -55,7 +112,8 @@ public record Group(UUID groupId, String name, Optional<String> description, Cur
 	 *
 	 * @param netMinor signed balance by participant ID in minor units. Positive values
 	 *                 indicate money owed to the participant and negative values indicate debt.
-	 * @param obligations pairwise amounts owed, preserved when payment simplification changes
+	 * @param obligations one positive net amount per unsettled pair, regardless of direction.
+	 *                    Settled pairs are omitted. Payment simplification leaves these entries unchanged.
 	 */
 	public record Balances(ImmutableMap<UUID, Long> netMinor, ImmutableList<Obligation> obligations) {}
 }

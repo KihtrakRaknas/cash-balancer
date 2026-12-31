@@ -2,17 +2,20 @@ package com.kihtrak.cashbalancer.groups.adapter.out.firebase;
 
 import com.google.api.core.ApiFutures;
 import com.google.cloud.Timestamp;
+import com.google.cloud.firestore.DocumentReference;
+import com.google.cloud.firestore.DocumentSnapshot;
 import com.google.cloud.firestore.FieldPath;
 import com.google.cloud.firestore.Query;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
 import com.google.cloud.firestore.QuerySnapshot;
 import com.kihtrak.cashbalancer.groups.adapter.out.firebase.GroupReadData.GroupFields;
 import com.kihtrak.cashbalancer.groups.adapter.out.firebase.GroupReadData.MemberFields;
-import com.kihtrak.cashbalancer.groups.adapter.out.firebase.GroupReadData.ObligationFields;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreTestSupport;
 import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -31,9 +34,9 @@ import static org.mockito.Mockito.when;
 
 class FirestoreGroupRepositoryTests extends FirestoreTestSupport {
 
-	private static final UUID USER_ID = UUID.randomUUID();
+	private static final UUID USER_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
 	private static final UUID FORMER_ID = UUID.randomUUID();
-	private static final UUID GUEST_ID = UUID.randomUUID();
+	private static final UUID GUEST_ID = UUID.fromString("f0000000-0000-4000-8000-000000000002");
 	private static final UUID GROUP_ID = UUID.randomUUID();
 	private static final UserProfile USER = new UserProfile(USER_ID, "Alice", "alice", Optional.empty(), Optional.of("avatar"));
 	private static final UserProfile FORMER = new UserProfile(FORMER_ID, "Bob", "bob", Optional.empty(), Optional.empty());
@@ -47,13 +50,55 @@ class FirestoreGroupRepositoryTests extends FirestoreTestSupport {
 	@Mock
 	private GroupDetails expectedGroup;
 
+	@Mock
+	private DocumentSnapshot documentSnapshot;
+
 	private FirestoreGroupRepository firestoreGroupRepository;
+
+	/** Uses the executor selected by the Firestore test fixture. */
+	@BeforeEach
+	void setUp() {
+		firestoreGroupRepository = new FirestoreGroupRepository(firestoreAtomicExecutor, userRepository,
+				groupReadDataToGroupDetailsConverter);
+	}
+
+	@Nested
+	class GetGroup {
+
+		/** Resolves the requested document and its linked participant profiles. */
+		@Test
+		void returnsStoredGroup() throws Exception {
+			GroupFields fields = groupFields();
+			DocumentReference reference = firestoreForInjection.collection("groups").document(GROUP_ID.toString());
+			if (mockStore.isPresent()) {
+				when(reference.get()).thenReturn(ApiFutures.immediateFuture(documentSnapshot));
+				when(documentSnapshot.exists()).thenReturn(true);
+				when(documentSnapshot.getId()).thenReturn(GROUP_ID.toString());
+				when(documentSnapshot.toObject(GroupFields.class)).thenReturn(fields);
+			} else {
+				reference.set(fields).get();
+			}
+			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
+			when(userRepository.findById(FORMER_ID)).thenReturn(Optional.of(FORMER));
+			when(groupReadDataToGroupDetailsConverter.convert(any())).thenReturn(expectedGroup);
+
+			assertThat(firestoreGroupRepository.getGroup(GROUP_ID)).contains(expectedGroup);
+			verify(userRepository).findById(USER_ID);
+			verify(userRepository).findById(FORMER_ID);
+			verifyNoMoreInteractions(userRepository);
+		}
+
+		/** A missing document does not trigger profile lookups. */
+		@Test
+		void returnsEmptyForMissingGroup() {
+			assertThat(firestoreGroupRepository.getGroup(GROUP_ID)).isEmpty();
+			verifyNoMoreInteractions(userRepository, groupReadDataToGroupDetailsConverter);
+		}
+	}
 
 	/** The converter receives the complete stored group and current and former linked profiles. */
 	@Test
 	void loadsLinkedProfiles() throws Exception {
-		firestoreGroupRepository = new FirestoreGroupRepository(firestoreAtomicExecutor, userRepository,
-				groupReadDataToGroupDetailsConverter);
 		when(groupReadDataToGroupDetailsConverter.convert(any())).thenReturn(expectedGroup);
 		when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
 		when(userRepository.findById(FORMER_ID)).thenReturn(Optional.of(FORMER));
@@ -88,11 +133,7 @@ class FirestoreGroupRepositoryTests extends FirestoreTestSupport {
 				USER_ID.toString(), -25L,
 				GUEST_ID.toString(), 25L
 		);
-		ObligationFields payment = new ObligationFields();
-		payment.from = USER_ID.toString();
-		payment.to = GUEST_ID.toString();
-		payment.amountMinor = 25L;
-		group.obligations = List.of(payment);
+		group.obligations = Map.of(USER_ID + "_" + GUEST_ID, 25L);
 		MemberFields user = new MemberFields();
 		user.active = true;
 		MemberFields guest = new MemberFields();

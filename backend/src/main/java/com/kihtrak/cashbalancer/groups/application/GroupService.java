@@ -9,7 +9,9 @@ import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.Grou
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.shared.application.port.out.AtomicExecutor;
@@ -60,36 +62,73 @@ public class GroupService {
 		Map<String, ImageDownload> downloads = new HashMap<>();
 		List<GroupSummaryItem> result = new ArrayList<>();
 		for (GroupDetails details : groups) {
-			Group group = details.group();
-			MutableList<MemberSummary> members = Lists.mutable.empty();
-			group.members().forEachKeyValue((id, member) -> {
-				Optional<ImageDownload> image = getImageDownload(member.imageKey(), downloads);
-				MemberSummary memberSummary = MemberSummary.builder()
-						.participantId(id)
-						.name(member.name())
-						.placeholder(member.placeholder())
-						.active(member.active())
-						.image(image)
-						.build();
-				members.add(memberSummary);
-			});
-
-			long myBalanceMinor = group.balances().netMinor().getOrDefault(userId, 0L);
-			long pendingReviewCount = transactionRepository.countPendingReviews(group.groupId(), userId);
-			GroupSummaryItem summary = GroupSummaryItem.builder()
-					.groupId(group.groupId())
-					.name(group.name())
-					.archived(group.archivedBy().contains(userId))
-					.currency(group.currency())
-					.members(members.toImmutable())
-					.myBalanceMinor(myBalanceMinor)
-					.pendingReviewCount(pendingReviewCount)
-					.lastActivityAt(details.lastActivityAt())
-					.image(getImageDownload(group.imageKey(), downloads))
-					.build();
-			result.add(summary);
+			result.add(buildGroupSummary(details, userId, downloads));
 		}
 		return List.copyOf(result);
+	}
+
+	/**
+	 * Retrieves the group with payment suggestions and the requesting member's summary.
+	 *
+	 * @param groupId group to retrieve
+	 * @param userId registered account requesting access
+	 * @return the group details visible to the member
+	 * @throws RecordNotFoundException if the group does not exist
+	 * @throws ForbiddenException if the account is not an active member
+	 * @throws ReadFailureException if the group, reviews or image links cannot be loaded
+	 */
+	public GroupOverview getGroup(UUID groupId, UUID userId) {
+		GroupDetails details = getGroupForMemberOrThrow(groupId, userId);
+		Group group = details.group();
+		GroupSummaryItem summary = buildGroupSummary(details, userId, new HashMap<>());
+		return GroupOverview.builder()
+				.summary(summary)
+				.description(group.description())
+				.simplifyPayments(group.simplifyPayments())
+				.balances(group.balances().netMinor())
+				.paymentObligations(group.paymentObligations())
+				.build();
+	}
+
+	/** Authorizes membership before signing images or loading the member's pending review count. */
+	private GroupDetails getGroupForMemberOrThrow(UUID groupId, UUID userId) {
+		GroupDetails details = groupRepository.getGroup(groupId)
+				.orElseThrow(() -> new RecordNotFoundException("Group not found"));
+		if (!details.group().isActiveMember(userId)) {
+			throw new ForbiddenException("Active group membership required");
+		}
+		return details;
+	}
+
+	/** Builds the fields shared by the group list and the individual group view. */
+	private GroupSummaryItem buildGroupSummary(GroupDetails details, UUID userId, Map<String, ImageDownload> downloads) {
+		Group group = details.group();
+		MutableList<MemberSummary> members = Lists.mutable.empty();
+		group.members().forEachKeyValue((id, member) -> {
+			Optional<ImageDownload> image = getImageDownload(member.imageKey(), downloads);
+			MemberSummary memberSummary = MemberSummary.builder()
+					.participantId(id)
+					.name(member.name())
+					.placeholder(member.placeholder())
+					.active(member.active())
+					.image(image)
+					.build();
+			members.add(memberSummary);
+		});
+
+		long myBalanceMinor = group.balances().netMinor().getOrDefault(userId, 0L);
+		long pendingReviewCount = transactionRepository.countPendingReviews(group.groupId(), userId);
+		return GroupSummaryItem.builder()
+				.groupId(group.groupId())
+				.name(group.name())
+				.archived(group.archivedBy().contains(userId))
+				.currency(group.currency())
+				.members(members.toImmutable())
+				.myBalanceMinor(myBalanceMinor)
+				.pendingReviewCount(pendingReviewCount)
+				.lastActivityAt(details.lastActivityAt())
+				.image(getImageDownload(group.imageKey(), downloads))
+				.build();
 	}
 
 	/** Reuses the signed link when an image appears in more than one group. */

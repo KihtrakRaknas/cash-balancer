@@ -37,6 +37,12 @@ class UserSteps {
 				.entityExchangeResultConsumer(OpenApiResponses::validate).build();
 	}
 
+	@When("I request group {string}")
+	void getGroup(String groupId) {
+		response = client.get().uri("/api/v1/groups/{groupId}", groupId)
+				.headers(headers -> headers.setBearerAuth("first")).exchange();
+	}
+
 	@When("I list my groups")
 	void listGroups() {
 		response = client.get().uri("/api/v1/groups").headers(headers -> headers.setBearerAuth("first")).exchange();

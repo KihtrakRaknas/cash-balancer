@@ -1,6 +1,8 @@
 package com.kihtrak.cashbalancer.groups.adapter.in.http;
 
+import com.kihtrak.cashbalancer.generated.model.Group;
 import com.kihtrak.cashbalancer.generated.model.GroupSummary;
+import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class GroupControllerTests {
 
+	private static final UUID GROUP_ID = UUID.randomUUID();
 	private static final UUID USER_ID = UUID.randomUUID();
 
 	@Mock
@@ -29,6 +32,12 @@ class GroupControllerTests {
 
 	@Mock
 	private GroupSummaryItem groupSummaryItem;
+
+	@Mock
+	private GroupOverviewToGroupConverter groupOverviewToGroupConverter;
+
+	@Mock
+	private GroupOverview groupOverview;
 
 	@InjectMocks
 	private GroupController groupController;
@@ -44,5 +53,18 @@ class GroupControllerTests {
 
 		assertThat(response.getStatusCode().value()).isEqualTo(200);
 		assertThat(response.getBody()).containsExactly(expected);
+	}
+
+	/** The requested group and authenticated account determine the returned details. */
+	@Test
+	void returnsGroupDetails() {
+		Group expected = new Group().groupId(GROUP_ID);
+		when(groupService.getGroup(GROUP_ID, USER_ID)).thenReturn(groupOverview);
+		when(groupOverviewToGroupConverter.convert(groupOverview)).thenReturn(expected);
+
+		ResponseEntity<Group> response = groupController.getGroup(GROUP_ID, USER_ID);
+
+		assertThat(response.getStatusCode().value()).isEqualTo(200);
+		assertThat(response.getBody()).isEqualTo(expected);
 	}
 }
