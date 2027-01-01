@@ -3,9 +3,10 @@ package com.kihtrak.cashbalancer.groups.adapter.in.http;
 import com.kihtrak.cashbalancer.generated.model.Group;
 import com.kihtrak.cashbalancer.generated.model.GroupCreate;
 import com.kihtrak.cashbalancer.generated.model.GroupSummary;
+import com.kihtrak.cashbalancer.generated.model.GroupUpdate;
 import com.kihtrak.cashbalancer.groups.application.GroupOverview;
-import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
+import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -82,5 +83,19 @@ class GroupControllerTests {
 
 		assertThat(response.getStatusCode().value()).isEqualTo(201);
 		assertThat(response.getBody()).isEqualTo(expected);
+	}
+
+	/** A name-only patch leaves both optional fields unchanged and returns the converted group. */
+	@Test
+	void updatesGroupName() {
+		GroupUpdate patch = new GroupUpdate().name("Travel");
+		Group expected = new Group().name("Travel");
+		when(groupService.updateGroup(GROUP_ID, USER_ID, Optional.of("Travel"), Optional.empty(), Optional.empty()))
+				.thenReturn(groupOverview);
+		when(groupOverviewToGroupConverter.convert(groupOverview)).thenReturn(expected);
+
+		ResponseEntity<Group> response = groupController.updateGroup(GROUP_ID, patch, USER_ID);
+
+		assertThat(response).isEqualTo(ResponseEntity.ok(expected));
 	}
 }

@@ -1,5 +1,7 @@
 package com.kihtrak.cashbalancer.groups.adapter.in.http;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import com.kihtrak.cashbalancer.generated.api.GroupsApi;
 import com.kihtrak.cashbalancer.generated.model.ActivityPage;
 import com.kihtrak.cashbalancer.generated.model.Error;
@@ -14,10 +16,13 @@ import com.kihtrak.cashbalancer.generated.model.PlaceholderCreate;
 import com.kihtrak.cashbalancer.generated.model.RenamePlaceholder;
 import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
+import com.kihtrak.cashbalancer.groups.application.InactiveMemberObligationException;
 import com.kihtrak.cashbalancer.groups.application.UnsupportedCurrencyException;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
+import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
+import org.springframework.boot.jackson.JacksonMixin;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -173,6 +178,41 @@ class GroupController implements GroupsApi {
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Group> updateGroup(UUID groupId, GroupUpdate groupUpdate, UUID userId) {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+		Optional<String> name = Optional.ofNullable(groupUpdate.getName());
+		Optional<String> description = Optional.ofNullable(groupUpdate.getDescription());
+		Optional<Boolean> simplifyPayments = Optional.empty();
+		if (groupUpdate.getSettings() != null) {
+			simplifyPayments = Optional.ofNullable(groupUpdate.getSettings().getSimplifyPayments());
+			if (simplifyPayments.isEmpty()) {
+				throw new IllegalArgumentException("Settings must include simplifyPayments");
+			}
+		} else if (name.isEmpty() && description.isEmpty()) {
+			throw new IllegalArgumentException("At least one group field is required");
+		}
+		GroupOverview updated = groupService.updateGroup(groupId, userId, name, description, simplifyPayments);
+		return ResponseEntity.ok(groupOverviewToGroupConverter.convert(updated));
+	}
+
+	@ExceptionHandler(InactiveMemberObligationException.class)
+	private ResponseEntity<Error> inactiveMemberObligation() {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(new Error("CONFLICT", "Payment settings would restore an inactive member's obligations"));
+	}
+
+	@ExceptionHandler(StaleRevisionException.class)
+	private ResponseEntity<Error> staleRevision() {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Error("CONFLICT", "Group changed during update"));
+	}
+
+	/** Explicit JSON null clears the description like blank text. An omitted field stays unset. */
+	@JacksonMixin(GroupUpdate.class)
+	interface GroupUpdateMixin {
+		/**
+		 * Maps an explicit null to the empty string before the generated setter runs.
+		 *
+		 * @param description replacement text or an empty string to clear it
+		 */
+		@JsonSetter(nulls = Nulls.AS_EMPTY)
+		void setDescription(String description);
 	}
 }

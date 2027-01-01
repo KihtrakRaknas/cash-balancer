@@ -438,4 +438,31 @@ class UserSteps {
 	void unregisterDeviceWithoutCredentials() {
 		response = client.delete().uri(DEVICE_PATH, DEVICE_ID).exchange();
 	}
+
+	/**
+	 * Applies a merge patch to the group returned by the preceding creation request.
+	 *
+	 * @param details JSON merge patch
+	 */
+	@When("I update the newly created group with {string}")
+	void updateCreatedGroup(String details) {
+		createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
+		response = client.patch().uri("/api/v1/groups/{groupId}", createdGroup.getGroupId())
+				.headers(headers -> headers.setBearerAuth("first"))
+				.contentType(MediaType.parseMediaType("application/merge-patch+json")).body(details).exchange();
+	}
+
+	/** Retrieves the saved state after a successful update. */
+	@When("I retrieve the updated group")
+	void retrieveUpdatedGroup() {
+		response.expectStatus().isOk();
+		getGroup(createdGroup.getGroupId().toString());
+		response.expectStatus().isOk();
+	}
+
+	/** Cleared descriptions are omitted from group responses. */
+	@Then("the group has no description")
+	void noGroupDescription() {
+		response.expectBody().jsonPath("$.description").doesNotHaveJsonPath();
+	}
 }

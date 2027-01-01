@@ -24,6 +24,23 @@ class GroupTests {
 	private static final Group GROUP = group(true, CHAIN);
 
 	@Nested
+	class HasInactivePaymentParticipant {
+		/** An active placeholder can receive a payment. */
+		@Test
+		void allowsActivePlaceholder() {
+			assertThat(GROUP.hasInactivePaymentParticipant()).isFalse();
+		}
+
+		/** A payment to a former member blocks the change. */
+		@Test
+		void detectsFormerRecipient() {
+			Group.Balances balances = new Group.Balances(Maps.immutable.of(ALICE, -1L, FORMER, 1L),
+					Lists.immutable.of(new Group.Obligation(ALICE, FORMER, 1)));
+			assertThat(group(false, balances).hasInactivePaymentParticipant()).isTrue();
+		}
+	}
+
+	@Nested
 	class IsActiveMember {
 
 		/** Archiving a group does not revoke access. */

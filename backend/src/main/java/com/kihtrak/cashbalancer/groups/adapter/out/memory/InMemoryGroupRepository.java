@@ -4,6 +4,7 @@ import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.infrastructure.memory.InMemoryRepository;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
@@ -42,8 +43,12 @@ class InMemoryGroupRepository extends InMemoryRepository implements GroupReposit
 	}
 
 	@Override
-	public void updateGroup(Group group, long expectedRevision) {
-		throw new UnsupportedOperationException("Group updates are not implemented yet");
+	public synchronized void updateGroup(Group group, Instant updatedAt, long expectedRevision) {
+		GroupDetails current = groups.get(group.groupId());
+		if (current == null || current.revision() != expectedRevision) {
+			throw new StaleRevisionException("Group", group.groupId(), expectedRevision);
+		}
+		groups.put(group.groupId(), new GroupDetails(group, expectedRevision + 1, updatedAt));
 	}
 
 	@Override

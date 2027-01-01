@@ -11,6 +11,7 @@ import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreAtomicExecutor;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreRepository;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
@@ -79,8 +80,16 @@ class FirestoreGroupRepository extends FirestoreRepository implements GroupRepos
 	}
 
 	@Override
-	public void updateGroup(Group group, long expectedRevision) {
-		throw new UnsupportedOperationException("Group updates are not implemented yet");
+	public void updateGroup(Group group, Instant updatedAt, long expectedRevision) {
+		DocumentReference document = firestore.collection("groups").document(group.groupId().toString());
+		firestoreAtomicExecutor.executeAtomically(() -> {
+			DocumentSnapshot current = readDocument(document);
+			if (!current.exists() || !Long.valueOf(expectedRevision).equals(current.getLong("revision"))) {
+				throw new StaleRevisionException("Group", group.groupId(), expectedRevision);
+			}
+			GroupDetails updated = new GroupDetails(group, expectedRevision + 1, updatedAt);
+			write(batch -> batch.set(document, groupDetailsToMapConverter.convert(updated)));
+		});
 	}
 
 	@Override

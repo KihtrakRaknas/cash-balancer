@@ -2,10 +2,9 @@ package com.kihtrak.cashbalancer.groups.application;
 
 import com.kihtrak.cashbalancer.activity.application.port.out.ActivityRepository;
 import com.kihtrak.cashbalancer.activity.domain.Activity;
-import com.kihtrak.cashbalancer.activity.domain.ActivityMetadata;
 import com.kihtrak.cashbalancer.activity.domain.Change;
-import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
+import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
@@ -18,6 +17,7 @@ import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
 import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.eclipse.collections.impl.factory.Lists;
 import org.eclipse.collections.impl.factory.Maps;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,8 +49,6 @@ class GroupServiceTests {
 
 	private static final UUID GROUP_ID = UUID.fromString("c98319db-72ba-4b18-bb8b-27269ee42c4c");
 	private static final UUID ACTOR_ID = UUID.fromString("a68a51b4-b2b0-4873-b8c0-795637457f84");
-	private static final ActivityMetadata METADATA = new ActivityMetadata(
-			UUID.fromString("0c506532-fe4b-4090-af72-bd3498f4292e"), ACTOR_ID, Instant.EPOCH);
 	private static final Group GROUP = new Group(GROUP_ID, "Trip", Optional.empty(), Currency.getInstance("USD"),
 			true, Optional.empty(), Maps.immutable.of(ACTOR_ID, Group.Member.builder()
 					.active(true)
@@ -58,10 +56,6 @@ class GroupServiceTests {
 					.build()),
 			new Group.Balances(Maps.immutable.of(ACTOR_ID, 0L), Lists.immutable.empty()));
 	private static final long REVISION = 2L;
-	private static final Activity.GroupChanges CHANGES = new Activity.GroupChanges(
-			Optional.of(new Change<>(Optional.of("Travel"), Optional.of(GROUP.name()))),
-			Optional.empty(), Optional.empty());
-
 	private static final Group.Member MEMBER = Group.Member.builder()
 			.active(true)
 			.placeholderName(Optional.empty())
@@ -298,17 +292,77 @@ class GroupServiceTests {
 		}
 	}
 
-	/** Both update writes share the operation that checks the expected revision. */
-	@Test
-	void updateGroupCommitsWithActivity() {
-		ArgumentCaptor<Runnable> operation = ArgumentCaptor.forClass(Runnable.class);
+	@Nested
+	class UpdateGroup {
+		/** Runs the transaction callback with a deterministic activity time. */
+		@BeforeEach
+		void setUp() {
+			when(clock.instant()).thenReturn(Instant.EPOCH);
+			when(atomicExecutor.executeAtomically(org.mockito.ArgumentMatchers.<Supplier<GroupOverview>>any())).thenAnswer(call -> {
+				Supplier<GroupOverview> operation = call.getArgument(0);
+				return operation.get();
+			});
+		}
 
-		groupService.updateGroup(GROUP, REVISION, CHANGES, METADATA);
+		/** A rename records only the changed name and preserves the pending review count. */
+		@Test
+		void recordsRename() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(new GroupDetails(GROUP, REVISION, Instant.MIN)));
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(CREATOR));
+			when(transactionRepository.countPendingReviews(GROUP_ID, ACTOR_ID)).thenReturn(2L);
 
-		verifyNoInteractions(groupRepository, activityRepository);
-		verify(atomicExecutor).executeAtomically(operation.capture());
-		operation.getValue().run();
-		verify(groupRepository).updateGroup(GROUP, REVISION);
-		verify(activityRepository).createActivity(GROUP_ID, new Activity.GroupUpdated(METADATA, GROUP_ID, CHANGES));
+			GroupOverview result = groupService.updateGroup(GROUP_ID, ACTOR_ID, Optional.of(" Travel "),
+					Optional.empty(), Optional.of(true));
+
+			assertThat(result.summary().pendingReviewCount()).isEqualTo(2L);
+			verify(groupRepository).updateGroup(GROUP.toBuilder().name("Travel").build(), Instant.EPOCH, REVISION);
+			ArgumentCaptor<Activity.GroupUpdated> activity = ArgumentCaptor.forClass(Activity.GroupUpdated.class);
+			verify(activityRepository).createActivity(eq(GROUP_ID), activity.capture());
+			assertThat(activity.getValue().changes()).isEqualTo(new Activity.GroupChanges(
+					Optional.of(new Change<>(Optional.of("Trip"), Optional.of("Travel"))),
+					Optional.empty(), Optional.empty()));
+			assertThat(activity.getValue().metadata().actorId()).isEqualTo(ACTOR_ID);
+			assertThat(activity.getValue().metadata().createdAt()).isEqualTo(Instant.EPOCH);
+		}
+
+		/** Repeating the same values preserves the revision and activity time. */
+		@Test
+		void skipsUnchangedValues() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(new GroupDetails(GROUP, REVISION, Instant.MIN)));
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(CREATOR));
+
+			GroupOverview overview = groupService.updateGroup(GROUP_ID, ACTOR_ID, Optional.of(" Trip "),
+					Optional.empty(), Optional.empty());
+
+			assertThat(overview.summary().lastActivityAt()).isEqualTo(Instant.MIN);
+			verify(groupRepository).getGroup(GROUP_ID);
+			verifyNoMoreInteractions(groupRepository);
+			verifyNoInteractions(activityRepository);
+		}
+
+		/** An account outside the group cannot edit it. */
+		@Test
+		void rejectsNonmember() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(new GroupDetails(GROUP, REVISION, Instant.EPOCH)));
+			assertThatThrownBy(() -> groupService.updateGroup(GROUP_ID, OTHER_ID, Optional.of("Travel"),
+					Optional.empty(), Optional.empty())).isInstanceOf(ForbiddenException.class);
+			verifyNoInteractions(activityRepository, transactionRepository, userRepository);
+		}
+
+		/** Disabling simplification cannot restore payments through a former member. */
+		@Test
+		void rejectsRestoredPayments() {
+			Group group = GROUP.toBuilder()
+					.members(Maps.immutable.of(ACTOR_ID, MEMBER, OTHER_ID, MEMBER.toBuilder().active(false).build(), GUEST_ID, MEMBER))
+					.balances(new Group.Balances(Maps.immutable.of(ACTOR_ID, -1L, OTHER_ID, 0L, GUEST_ID, 1L),
+							Lists.immutable.of(new Group.Obligation(ACTOR_ID, OTHER_ID, 1L),
+									new Group.Obligation(OTHER_ID, GUEST_ID, 1L))))
+					.build();
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(new GroupDetails(group, REVISION, Instant.EPOCH)));
+
+			assertThatThrownBy(() -> groupService.updateGroup(GROUP_ID, ACTOR_ID, Optional.empty(),
+					Optional.empty(), Optional.of(false))).isInstanceOf(InactiveMemberObligationException.class);
+			verifyNoInteractions(activityRepository);
+		}
 	}
 }

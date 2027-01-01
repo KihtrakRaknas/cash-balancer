@@ -67,12 +67,15 @@ public interface GroupRepository {
 	 * if the group no longer exists or its revision has changed.
 	 *
 	 * @param group updated state with the original group ID and currency
+	 * @param updatedAt timestamp of the activity committed with this update
 	 * @param expectedRevision revision of the group details used to prepare the update
+	 * @throws ReadFailureException if the stored revision cannot be read
 	 * @throws StaleRevisionException if the stored revision differs from
 	 *         {@code expectedRevision} or the group has since been deleted
 	 * @throws WriteFailureException if the repository cannot commit the group update
 	 */
-	void updateGroup(Group group, long expectedRevision) throws StaleRevisionException, WriteFailureException;
+	void updateGroup(Group group, Instant updatedAt, long expectedRevision)
+			throws ReadFailureException, StaleRevisionException, WriteFailureException;
 
 	/**
 	 * Deletes the group when its last account member leaves. A concurrent

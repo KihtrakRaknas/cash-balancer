@@ -26,7 +26,7 @@ import java.util.UUID;
  * @param members participants keyed by ID, including inactive identities retained for history
  * @param balances net positions and pairwise obligations in the group currency
  */
-@Builder
+@Builder(toBuilder = true)
 public record Group(UUID groupId, String name, Optional<String> description, Currency currency,
 		boolean simplifyPayments, Optional<String> imageKey, ImmutableMap<UUID, Member> members,
 		Balances balances) {
@@ -52,6 +52,20 @@ public record Group(UUID groupId, String name, Optional<String> description, Cur
 			return balances.obligations();
 		}
 		return calculateSimplifiedPayments();
+	}
+
+	/**
+	 * Checks the payments under the current setting, including those involving placeholders.
+	 *
+	 * @return true if a former participant would have to send or receive money
+	 */
+	public boolean hasInactivePaymentParticipant() {
+		for (Obligation payment : paymentObligations()) {
+			if (!members.get(payment.from()).active() || !members.get(payment.to()).active()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Matches net debtors to creditors without changing the stored pairwise obligations. */

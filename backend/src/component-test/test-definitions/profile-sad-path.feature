@@ -44,5 +44,7 @@ Feature: Profile - sad path
     When I patch my profile with '{"name":"Alice Smith"}'
     Then my profile has name "Alice Smith" and username "alice"
     When I request my profile with a refreshed token
+    Then my username is "alice"
+    When I request my profile with a refreshed token
     Then the request is rejected with status 429 and code "RATE_LIMITED"
     And the retry time is within one minute

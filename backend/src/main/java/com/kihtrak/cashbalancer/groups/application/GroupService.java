@@ -3,6 +3,7 @@ package com.kihtrak.cashbalancer.groups.application;
 import com.kihtrak.cashbalancer.activity.application.port.out.ActivityRepository;
 import com.kihtrak.cashbalancer.activity.domain.Activity;
 import com.kihtrak.cashbalancer.activity.domain.ActivityMetadata;
+import com.kihtrak.cashbalancer.activity.domain.Change;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem.MemberSummary;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
@@ -244,22 +245,59 @@ public class GroupService {
 	}
 
 	/**
-	 * Saves group details and their history entry at the expected revision.
+	 * Applies the supplied fields and records only effective changes in group history.
 	 *
-	 * @param group updated group state
-	 * @param expectedRevision revision used to prepare the changes
-	 * @param changes group details that changed
-	 * @param metadata activity ID, actor and time shared across retries
-	 * @throws StaleRevisionException if the group changed or was deleted
-	 * @throws DuplicateRecordException if the activity ID already exists
+	 * @param groupId group to edit
+	 * @param userId active account making the edit
+	 * @param name replacement name, empty to preserve it
+	 * @param description replacement text, blank to clear it or empty to preserve it
+	 * @param simplifyPayments new payment setting, empty to preserve it
+	 * @return the member's updated group overview
+	 * @throws RecordNotFoundException if the group does not exist
+	 * @throws ForbiddenException if the account is not an active member
+	 * @throws InactiveMemberObligationException if the setting restores an inactive participant's debt or credit
+	 * @throws StaleRevisionException if the stored group changed before the write
+	 * @throws ReadFailureException if group or member data cannot be read
 	 * @throws WriteFailureException if the commit cannot be confirmed
 	 */
-	public void updateGroup(Group group, long expectedRevision, Activity.GroupChanges changes,
-			ActivityMetadata metadata) {
-		Activity.GroupUpdated activity = new Activity.GroupUpdated(metadata, group.groupId(), changes);
-		atomicExecutor.executeAtomically(() -> {
-			groupRepository.updateGroup(group, expectedRevision);
-			activityRepository.createActivity(group.groupId(), activity);
+	public GroupOverview updateGroup(UUID groupId, UUID userId, Optional<String> name,
+			Optional<String> description, Optional<Boolean> simplifyPayments) {
+		Instant updatedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+		ActivityMetadata metadata = new ActivityMetadata(UUID.randomUUID(), userId, updatedAt);
+		return atomicExecutor.executeAtomically(() -> {
+			GroupDetails details = getGroupForMemberOrThrow(groupId, userId);
+			Group current = details.group();
+			Group updated = current.toBuilder()
+					.name(name.map(String::strip).orElse(current.name()))
+					.description(description.map(String::strip).or(current::description).filter(value -> !value.isEmpty()))
+					.simplifyPayments(simplifyPayments.orElse(current.simplifyPayments()))
+					.build();
+			if (current.simplifyPayments() != updated.simplifyPayments() && updated.hasInactivePaymentParticipant()) {
+				throw new InactiveMemberObligationException();
+			}
+
+			boolean changed = !current.equals(updated);
+			long pendingReviews = transactionRepository.countPendingReviews(groupId, userId);
+			Map<UUID, UserProfile> profiles = loadGroupMemberProfiles(List.of(details));
+			GroupOverview overview = buildGroupOverview(updated, changed ? updatedAt : details.lastActivityAt(),
+					userId, pendingReviews, profiles);
+			if (changed) {
+				Activity.GroupChanges changes = new Activity.GroupChanges(
+						change(Optional.of(current.name()), Optional.of(updated.name())),
+						change(current.description(), updated.description()),
+						change(Optional.of(current.simplifyPayments()), Optional.of(updated.simplifyPayments())));
+				groupRepository.updateGroup(updated, updatedAt, details.revision());
+				activityRepository.createActivity(groupId, new Activity.GroupUpdated(metadata, groupId, changes));
+			}
+			return overview;
 		});
+	}
+
+	/** Omitted changes are distinct from clearing an optional field. */
+	private <T> Optional<Change<T>> change(Optional<T> before, Optional<T> after) {
+		if (before.equals(after)) {
+			return Optional.empty();
+		}
+		return Optional.of(new Change<>(before, after));
 	}
 }

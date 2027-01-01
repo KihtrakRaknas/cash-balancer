@@ -3,6 +3,7 @@ package com.kihtrak.cashbalancer.groups.adapter.out.memory;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import org.eclipse.collections.api.factory.Lists;
 import org.eclipse.collections.api.factory.Maps;
 import org.junit.jupiter.api.Nested;
@@ -86,6 +87,27 @@ class InMemoryGroupRepositoryTests {
 		@Test
 		void returnsEmptyForMissingGroup() {
 			assertThat(inMemoryGroupRepository.getGroup(GROUP_ID)).isEmpty();
+		}
+	}
+
+	@Nested
+	class UpdateGroup {
+		/** A successful update advances the revision and activity time. */
+		@Test
+		void advancesRevision() {
+			inMemoryGroupRepository.groups.put(GROUP_ID, ARCHIVED_GROUP);
+			Group updated = GROUP.toBuilder().name("Travel").build();
+			inMemoryGroupRepository.updateGroup(updated, Instant.EPOCH.plusSeconds(1), 1L);
+			assertThat(inMemoryGroupRepository.groups.get(GROUP_ID))
+					.isEqualTo(new GroupDetails(updated, 2L, Instant.EPOCH.plusSeconds(1)));
+		}
+
+		/** A stale update cannot overwrite the current revision. */
+		@Test
+		void rejectsStaleRevision() {
+			inMemoryGroupRepository.groups.put(GROUP_ID, ARCHIVED_GROUP);
+			assertThatThrownBy(() -> inMemoryGroupRepository.updateGroup(GROUP, Instant.EPOCH, 0L))
+					.isInstanceOf(StaleRevisionException.class);
 		}
 	}
 }

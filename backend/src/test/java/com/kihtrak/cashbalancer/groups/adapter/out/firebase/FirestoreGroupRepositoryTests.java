@@ -14,6 +14,7 @@ import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.Grou
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreTestSupport;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
+import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -194,5 +195,32 @@ class FirestoreGroupRepositoryTests extends FirestoreTestSupport {
 		when(memberships.whereEqualTo(FieldPath.of("members", id, "placeholder"), false)).thenReturn(memberships);
 		when(memberships.whereEqualTo(FieldPath.of("members", id, "archived"), false)).thenReturn(memberships);
 		when(memberships.get()).thenReturn(ApiFutures.immediateFuture(groups));
+	}
+
+	@Nested
+	class UpdateGroup {
+		/** Seeds the existing revision before each update. */
+		@BeforeEach
+		void seedRevision() throws Exception {
+			when(group.groupId()).thenReturn(GROUP_ID);
+			firestoreForInjection.collection("groups").document(GROUP_ID.toString()).set(Map.of("revision", 1L)).get();
+		}
+
+		/** The new revision and activity time are serialized together. */
+		@Test
+		void advancesRevision() throws Exception {
+			when(groupDetailsToMapConverter.convert(new GroupDetails(group, 2L, CREATED_AT)))
+					.thenReturn(Map.of("revision", 2L));
+			firestoreGroupRepository.updateGroup(group, CREATED_AT, 1L);
+			DocumentReference document = firestoreForInjection.collection("groups").document(GROUP_ID.toString());
+			assertThat(document.get().get().getLong("revision")).isEqualTo(2L);
+		}
+
+		/** A stale update cannot replace the stored group. */
+		@Test
+		void rejectsStaleRevision() {
+			assertThatThrownBy(() -> firestoreGroupRepository.updateGroup(group, CREATED_AT, 0L))
+					.isInstanceOf(StaleRevisionException.class);
+		}
 	}
 }

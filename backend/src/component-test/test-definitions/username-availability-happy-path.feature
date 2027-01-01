@@ -31,3 +31,5 @@ Feature: Username availability - happy path
       Then my profile has name "Alice Smith" and username "alice"
       When I request my profile with a refreshed token
       Then my username is "alice"
+      When I request my profile with a refreshed token
+      Then my username is "alice"
