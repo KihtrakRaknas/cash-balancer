@@ -1,0 +1,103 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "itemizationMode", "order": "ASCENDING"},
+        {"fieldPath": "resolved", "order": "ASCENDING"},
+        {"fieldPath": "occurredAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "itemizationMode", "order": "ASCENDING"},
+        {"fieldPath": "participantIds", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "occurredAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "itemizationMode", "order": "ASCENDING"},
+        {"fieldPath": "participantIds", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "resolved", "order": "ASCENDING"},
+        {"fieldPath": "occurredAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "pendingReviewBy", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "occurredAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "transactions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "pendingReviewBy", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "resolved", "order": "ASCENDING"},
+        {"fieldPath": "occurredAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "invitations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "groupId", "order": "ASCENDING"},
+        {"fieldPath": "participantId", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "expiresAt", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "invitations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "userId", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "expiresAt", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "invitations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "phone", "order": "ASCENDING"},
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "expiresAt", "order": "ASCENDING"}
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    {"collectionGroup": "users", "fieldPath": "*", "indexes": []},
+    {"collectionGroup": "users", "fieldPath": "username", "indexes": [{"queryScope": "COLLECTION", "order": "ASCENDING"}]},
+    {"collectionGroup": "users", "fieldPath": "verifiedPhone", "indexes": [{"queryScope": "COLLECTION", "order": "ASCENDING"}]},
+    {"collectionGroup": "users", "fieldPath": "identityIssuer", "indexes": [{"queryScope": "COLLECTION", "order": "ASCENDING"}]},
+    {"collectionGroup": "users", "fieldPath": "identitySubject", "indexes": [{"queryScope": "COLLECTION", "order": "ASCENDING"}]},
+    {"collectionGroup": "devices", "fieldPath": "*", "indexes": []},
+    {"collectionGroup": "devices", "fieldPath": "userId", "indexes": [{"queryScope": "COLLECTION", "order": "ASCENDING"}]},
+    {"collectionGroup": "groups", "fieldPath": "name", "indexes": []},
+    {"collectionGroup": "groups", "fieldPath": "description", "indexes": []},
+    {"collectionGroup": "groups", "fieldPath": "currency", "indexes": []},
+    {"collectionGroup": "groups", "fieldPath": "simplifyPayments", "indexes": []},
+    {"collectionGroup": "groups", "fieldPath": "imageKey", "indexes": []},
+    {"collectionGroup": "groups", "fieldPath": "revision", "indexes": []},
+    {"collectionGroup": "groups", "fieldPath": "lastActivityAt", "indexes": []},
+    {"collectionGroup": "groups", "fieldPath": "balances", "indexes": []},
+    {"collectionGroup": "groups", "fieldPath": "obligations", "indexes": []},
+    {"collectionGroup": "transactions", "fieldPath": "*", "indexes": []},
+    {"collectionGroup": "transactions", "fieldPath": "occurredAt", "indexes": [{"queryScope": "COLLECTION", "order": "DESCENDING"}]},
+    {"collectionGroup": "transactions", "fieldPath": "participantIds", "indexes": [{"queryScope": "COLLECTION", "arrayConfig": "CONTAINS"}]},
+    {"collectionGroup": "transactions", "fieldPath": "pendingReviewBy", "indexes": [{"queryScope": "COLLECTION", "arrayConfig": "CONTAINS"}]},
+    {"collectionGroup": "activity", "fieldPath": "*", "indexes": []},
+    {"collectionGroup": "activity", "fieldPath": "createdAt", "indexes": [{"queryScope": "COLLECTION", "order": "DESCENDING"}]},
+    {"collectionGroup": "invitations", "fieldPath": "*", "indexes": []},
+    {"collectionGroup": "invitations", "fieldPath": "groupId", "indexes": [{"queryScope": "COLLECTION", "order": "ASCENDING"}]}
+  ]
+}

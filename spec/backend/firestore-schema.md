@@ -17,8 +17,23 @@ Firestore stores application data in QA and production. Firebase Authentication 
 - Retain participant records when membership ends so transaction history can still show their names. Account deletion preserves the participant ID and balances and changes the participant to a **Deleted User** placeholder. Accepting an invitation transfers the placeholder’s references and balance to the accepting account. Declining keeps the placeholder.
 - Check uniqueness of `username`, `verifiedPhone` and the pair (`identityIssuer`, `identitySubject`) with indexed queries inside the profile write transaction. Check only new or changed values.
 - Commit transaction changes, group balance updates and activity records together. Clear a member’s archive flag in the same write that makes their balance nonzero.
-- Keep the nested membership flags indexed for group lists and account deletion. Index invitation lookups by recipient and status. Paginate transactions by occurrence time and ID, and activity by creation time and ID. Define composite indexes to match the repository queries.
 - Delete group subcollections when removing a group. Firestore does not cascade deletes to subcollections.
+
+## Indexes
+
+[Firestore index configuration](../../backend/firestore.indexes.json) disables automatic single-field indexes with `*` and enables only the required query fields. Groups use explicit exemptions so Firestore continues indexing membership flags under dynamic participant UUIDs.
+
+| Collection | Indexed lookups |
+|---|---|
+| Users and devices | Username, verified phone, identity issuer and subject, device owner |
+| Groups | Nested `members` fields for membership, archive status and account deletion |
+| Transactions | Descending occurrence time, participant and pending-review arrays, allocated expense filters |
+| Activity | Descending creation time |
+| Invitations | Group, active participant invitation, pending invitations by account or phone |
+
+Map exemptions cover their children, including receipt items and activity changes. Composite indexes remain available even when a field has no single-field index. Update the configuration alongside new queries.
+
+From `backend`, deploy only indexes with `firebase deploy --only firestore:indexes --project <project-id>`. Review any proposed index removals before confirming. The emulator does not enforce production index requirements.
 
 ## Document JSON schemas
 
