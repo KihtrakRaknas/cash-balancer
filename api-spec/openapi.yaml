@@ -1559,7 +1559,8 @@ components:
       description: Accept Unicode text including emoji. Trim surrounding whitespace and reject blank names.
       minLength: 1
       maxLength: 50
-      pattern: '[\s\S]*\S[\s\S]*'
+      # Match the whitespace removed by String.strip() using portable Unicode escapes.
+      pattern: '[\s\S]*[^\u0009-\u000D\u001C-\u0020\u1680\u2000-\u2006\u2008-\u200A\u2028\u2029\u205F\u3000][\s\S]*'
     GroupDescription:
       type: string
       description: Accept Unicode text including emoji. Trim surrounding whitespace and omit blank descriptions.

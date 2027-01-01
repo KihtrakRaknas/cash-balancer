@@ -52,14 +52,15 @@ public interface GroupRepository {
 	Optional<GroupDetails> getGroup(UUID groupId) throws ReadFailureException;
 
 	/**
-	 * Creates a group at its initial revision. An existing group with the
+	 * Creates a group at revision 1. An existing group with the
 	 * same ID remains unchanged.
 	 *
 	 * @param group initial group state including the creator's membership
+	 * @param createdAt creation activity timestamp, stored as the group's last activity time
 	 * @throws DuplicateRecordException if a group with this ID already exists
 	 * @throws WriteFailureException if the repository cannot commit the group
 	 */
-	void createGroup(Group group) throws DuplicateRecordException, WriteFailureException;
+	void createGroup(Group group, Instant createdAt) throws DuplicateRecordException, WriteFailureException;
 
 	/**
 	 * Saves the replacement state and advances the revision. Rejects the write

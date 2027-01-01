@@ -148,7 +148,8 @@ class FirestoreUserRepository extends FirestoreRepository implements UserReposit
 				return;
 			}
 			QuerySnapshot devices = readQuery(firestore.collection("devices").whereEqualTo("userId", id));
-			QuerySnapshot groups = readQuery(firestore.collection("groups").whereArrayContains("accountIds", id));
+			QuerySnapshot groups = readQuery(firestore.collection("groups")
+					.whereEqualTo(FieldPath.of("members", id, "placeholder"), false));
 
 			write(writer -> {
 				for (QueryDocumentSnapshot device : devices) {
@@ -159,8 +160,7 @@ class FirestoreUserRepository extends FirestoreRepository implements UserReposit
 					writer.update(group.getReference(),
 							FieldPath.of("members", id, "name"), "Deleted User",
 							FieldPath.of("members", id, "placeholder"), true,
-							FieldPath.of("accountIds"), FieldValue.arrayRemove(id),
-							FieldPath.of("archivedBy"), FieldValue.arrayRemove(id),
+							FieldPath.of("members", id, "archived"), false,
 							FieldPath.of("revision"), FieldValue.increment(1));
 				}
 				writer.delete(document.getReference());

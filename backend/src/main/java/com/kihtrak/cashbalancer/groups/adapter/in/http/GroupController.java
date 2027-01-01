@@ -14,17 +14,21 @@ import com.kihtrak.cashbalancer.generated.model.PlaceholderCreate;
 import com.kihtrak.cashbalancer.generated.model.RenamePlaceholder;
 import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
+import com.kihtrak.cashbalancer.groups.application.UnsupportedCurrencyException;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
-import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
+import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @RestController
@@ -64,9 +68,20 @@ class GroupController implements GroupsApi {
 		return ResponseEntity.status(404).body(new Error("NOT_FOUND", "Group not found"));
 	}
 
-	@ExceptionHandler(ReadFailureException.class)
-	private ResponseEntity<Error> readFailed() {
-		return ResponseEntity.internalServerError().body(new Error("INTERNAL_ERROR", "Could not load group data"));
+	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
+			IllegalArgumentException.class})
+	private ResponseEntity<Error> invalidGroup() {
+		return ResponseEntity.badRequest().body(new Error("INVALID_REQUEST", "Invalid group details"));
+	}
+
+	@ExceptionHandler(UnsupportedCurrencyException.class)
+	private ResponseEntity<Error> unsupportedCurrency() {
+		return ResponseEntity.unprocessableContent().body(new Error("VALIDATION_ERROR", "Unsupported group currency"));
+	}
+
+	@ExceptionHandler(PersistenceException.class)
+	private ResponseEntity<Error> persistenceFailed() {
+		return ResponseEntity.internalServerError().body(new Error("INTERNAL_ERROR", "Group operation failed"));
 	}
 
 	/** {@inheritDoc} */
@@ -78,7 +93,10 @@ class GroupController implements GroupsApi {
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Group> createGroup(GroupCreate groupCreate, UUID userId) {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+		boolean simplifyPayments = groupCreate.getSettings() == null || groupCreate.getSettings().getSimplifyPayments();
+		GroupOverview overview = groupService.createGroup(userId, groupCreate.getName(),
+				Optional.ofNullable(groupCreate.getDescription()), groupCreate.getCurrency(), simplifyPayments);
+		return ResponseEntity.status(HttpStatus.CREATED).body(groupOverviewToGroupConverter.convert(overview));
 	}
 
 	/** {@inheritDoc} */

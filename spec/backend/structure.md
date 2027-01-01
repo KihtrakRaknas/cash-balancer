@@ -48,4 +48,4 @@ Mirror feature and infrastructure packages under `src/test/java`.
 ## Firestore user data
 
 - The user repository checks unique identifiers with indexed queries inside the profile write transaction. See the [Firestore schema](firestore-schema.md).
-- Account deletion removes `devices` documents with the matching `userId`. Group documents index linked accounts, including former members, in `accountIds`. Deletion converts `members.{userId}` to a Deleted User placeholder, removes the ID from `accountIds` and `archivedBy`, and advances the group revision. Balances and transaction history retain the participant ID.
+- Account deletion removes `devices` documents with the matching `userId`. Deletion finds current and former memberships where `members.{userId}.placeholder` is false. It converts each membership to a Deleted User placeholder, clears its `archived` flag, and advances the group revision. Balances and transaction history retain the participant ID.

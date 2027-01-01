@@ -1,6 +1,8 @@
 package component;
 
 import com.kihtrak.cashbalancer.OpenApiResponses;
+import com.kihtrak.cashbalancer.generated.model.Group;
+import com.kihtrak.cashbalancer.generated.model.Profile;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
@@ -16,6 +18,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.Map;
+import java.util.UUID;
 import javax.imageio.ImageIO;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,12 +32,88 @@ class UserSteps {
 
 	private final RestTestClient client;
 	private RestTestClient.ResponseSpec response;
+	private UUID userId;
+	private Group createdGroup;
 
 	UserSteps(@LocalServerPort int port) {
 		// Observe the first response, including 429, without automatic retries.
 		client = RestTestClient.bindToServer(new JdkClientHttpRequestFactory())
 				.baseUrl("http://localhost:" + port)
 				.entityExchangeResultConsumer(OpenApiResponses::validate).build();
+	}
+
+	/**
+	 * Submits group details using the current identity.
+	 *
+	 * @param details JSON request body
+	 */
+	@When("I create a group with {string}")
+	void createGroup(String details) {
+		response = client.post().uri("/api/v1/groups").headers(headers -> headers.setBearerAuth("first"))
+				.contentType(MediaType.APPLICATION_JSON).body(details).exchange();
+	}
+
+	/** Retrieves the exact group ID returned by creation. */
+	@When("I request the newly created group")
+	void requestCreatedGroup() {
+		createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
+		getGroup(createdGroup.getGroupId().toString());
+	}
+
+	/** The stored group matches its initial representation. */
+	@Then("the retrieved group matches the created group")
+	void matchesCreatedGroup() {
+		response.expectStatus().isOk().expectBody(Group.class).isEqualTo(createdGroup);
+	}
+
+	/** The sole member is the creator's linked account. */
+	@Then("I am the only member of the group")
+	void onlyMember() {
+		response.expectBody().jsonPath("$.members.length()").isEqualTo(1)
+				.jsonPath("$.members[0].participantId").isEqualTo(userId.toString())
+				.jsonPath("$.members[0].active").isEqualTo(true)
+				.jsonPath("$.members[0].placeholder").isEqualTo(false);
+	}
+
+	/** A new group has a zero balance and no outstanding payments. */
+	@Then("the group has no outstanding balances or payments")
+	void emptyBalances() {
+		response.expectBody().jsonPath("$.myBalanceMinor").isEqualTo(0)
+				.jsonPath("$.balances[0].participantId").isEqualTo(userId.toString())
+				.jsonPath("$.balances[0].amountMinor").isEqualTo(0)
+				.jsonPath("$.paymentObligations").isEmpty();
+	}
+
+	/**
+	 * Checks the returned payment setting.
+	 *
+	 * @param state expected enabled or disabled state
+	 */
+	@Then("payment simplification is {word}")
+	void paymentSimplification(String state) {
+		response.expectBody().jsonPath("$.settings.simplifyPayments").isEqualTo(state.equals("enabled"));
+	}
+
+	/**
+	 * Checks the returned group text.
+	 *
+	 * @param name expected name
+	 * @param description expected description
+	 */
+	@Then("the group name is {string} and the description is {string}")
+	void groupText(String name, String description) {
+		response.expectBody().jsonPath("$.name").isEqualTo(name).jsonPath("$.description").isEqualTo(description);
+	}
+
+	/**
+	 * Checks the single active group after creation.
+	 *
+	 * @param name expected group name
+	 */
+	@Then("my group list contains only {string}")
+	void onlyGroup(String name) {
+		response.expectStatus().isOk().expectBody().jsonPath("$.length()").isEqualTo(1)
+				.jsonPath("$[0].name").isEqualTo(name);
 	}
 
 	@When("I request group {string}")
@@ -82,7 +161,8 @@ class UserSteps {
 	@Then("I can register the username {string}")
 	void register(String username) {
 		attemptRegistration(username, "first");
-		created();
+		Profile profile = response.expectStatus().isCreated().expectBody(Profile.class).returnResult().getResponseBody();
+		userId = profile.getUserId();
 	}
 
 	@When("I try to register again as {string} with a refreshed token")

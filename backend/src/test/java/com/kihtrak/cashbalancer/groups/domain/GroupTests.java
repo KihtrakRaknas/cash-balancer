@@ -2,7 +2,6 @@ package com.kihtrak.cashbalancer.groups.domain;
 
 import org.eclipse.collections.api.factory.Lists;
 import org.eclipse.collections.api.factory.Maps;
-import org.eclipse.collections.api.factory.Sets;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -76,10 +75,23 @@ class GroupTests {
 	private static Group group(boolean simplify, Group.Balances balances) {
 		return new Group(GROUP_ID, "Trip", Optional.empty(), Currency.getInstance("USD"), simplify, Optional.empty(),
 				Maps.immutable.of(
-						ALICE, new Group.Member("Alice", false, true, Optional.empty()),
-						BOB, new Group.Member("Bob", false, true, Optional.empty()),
-						GUEST, new Group.Member("Guest", true, true, Optional.empty()),
-						FORMER, new Group.Member("Former", false, false, Optional.empty())
-				), Sets.immutable.of(BOB), balances);
+						ALICE, Group.Member.builder()
+								.active(true)
+								.placeholderName(Optional.empty())
+								.build(),
+						BOB, Group.Member.builder()
+								.active(true)
+								.archived(true)
+								.placeholderName(Optional.empty())
+								.build(),
+						GUEST, Group.Member.builder()
+								.active(true)
+								.placeholderName(Optional.of("Guest"))
+								.build(),
+						FORMER, Group.Member.builder()
+								.active(false)
+								.placeholderName(Optional.empty())
+								.build()
+				), balances);
 	}
 }

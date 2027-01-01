@@ -3,9 +3,11 @@ package com.kihtrak.cashbalancer.groups.adapter.out.memory;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.infrastructure.memory.InMemoryRepository;
+import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,7 +24,7 @@ class InMemoryGroupRepository extends InMemoryRepository implements GroupReposit
 		return groups.values().stream().filter(entry -> {
 			Group group = entry.group();
 			return group.isActiveMember(userId)
-					&& group.archivedBy().contains(userId) == archived;
+					&& group.members().get(userId).archived() == archived;
 		}).toList();
 	}
 
@@ -32,8 +34,11 @@ class InMemoryGroupRepository extends InMemoryRepository implements GroupReposit
 	}
 
 	@Override
-	public void createGroup(Group group) {
-		throw new UnsupportedOperationException("Group creation is not implemented yet");
+	public synchronized void createGroup(Group group, Instant createdAt) {
+		GroupDetails details = new GroupDetails(group, 1L, createdAt);
+		if (groups.putIfAbsent(group.groupId(), details) != null) {
+			throw new DuplicateRecordException("Group already exists");
+		}
 	}
 
 	@Override

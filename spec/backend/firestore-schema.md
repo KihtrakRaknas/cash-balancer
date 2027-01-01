@@ -65,7 +65,7 @@ Group lists query `members.{userId}` for `active: true`, `placeholder: false` an
 
 Participant UUIDs key both `members` and `balances`. For linked accounts, the key is the user UUID. Store only `active`, `archived` and `placeholder: false` in the group. Load the current name and image from `users/{userId}`, fetching each distinct profile once per request across groups.
 
-Placeholders store their name and optional image key in the group. When a participant accepts an invitation, replace the placeholder entry with the linked account’s membership flags under the user UUID.
+Placeholders store their name in the group. Clients generate their avatars. When a participant accepts an invitation, replace the placeholder entry with the linked account’s membership flags under the user UUID.
 
 A positive balance means the participant is owed money.
 
@@ -103,8 +103,7 @@ Update `balances` and `obligations` atomically with each transaction creation, e
         "then": {
           "required": ["name"],
           "properties": {
-            "name": {"type": "string", "minLength": 1},
-            "imageKey": {"type": "string"}
+            "name": {"type": "string", "minLength": 1}
           }
         },
         "unevaluatedProperties": false

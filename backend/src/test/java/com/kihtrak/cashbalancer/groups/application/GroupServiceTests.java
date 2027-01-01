@@ -9,13 +9,15 @@ import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.Grou
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.shared.application.ImageDownload;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
+import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.port.out.AtomicExecutor;
 import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.transactions.application.port.out.TransactionRepository;
+import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
+import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.eclipse.collections.impl.factory.Lists;
 import org.eclipse.collections.impl.factory.Maps;
-import org.eclipse.collections.impl.factory.Sets;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,17 +27,21 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.net.URI;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -46,26 +52,43 @@ class GroupServiceTests {
 	private static final ActivityMetadata METADATA = new ActivityMetadata(
 			UUID.fromString("0c506532-fe4b-4090-af72-bd3498f4292e"), ACTOR_ID, Instant.EPOCH);
 	private static final Group GROUP = new Group(GROUP_ID, "Trip", Optional.empty(), Currency.getInstance("USD"),
-			true, Optional.empty(), Maps.immutable.of(ACTOR_ID, new Group.Member("Alice", false, true, Optional.empty())),
-			Sets.immutable.empty(), new Group.Balances(Maps.immutable.of(ACTOR_ID, 0L), Lists.immutable.empty()));
+			true, Optional.empty(), Maps.immutable.of(ACTOR_ID, Group.Member.builder()
+					.active(true)
+					.placeholderName(Optional.empty())
+					.build()),
+			new Group.Balances(Maps.immutable.of(ACTOR_ID, 0L), Lists.immutable.empty()));
 	private static final long REVISION = 2L;
 	private static final Activity.GroupChanges CHANGES = new Activity.GroupChanges(
 			Optional.of(new Change<>(Optional.of("Travel"), Optional.of(GROUP.name()))),
 			Optional.empty(), Optional.empty());
 
-	private static final Group.Member MEMBER = new Group.Member("Alice", false, true, Optional.of("avatar"));
+	private static final Group.Member MEMBER = Group.Member.builder()
+			.active(true)
+			.placeholderName(Optional.empty())
+			.build();
 	private static final UUID OTHER_ID = UUID.randomUUID();
 	private static final Group TRIP = new Group(GROUP_ID, "Trip", Optional.empty(), Currency.getInstance("USD"),
-			true, Optional.of("photo"), Maps.immutable.of(ACTOR_ID, MEMBER), Sets.immutable.empty(),
+			true, Optional.of("photo"), Maps.immutable.of(ACTOR_ID, MEMBER),
 			new Group.Balances(Maps.immutable.of(ACTOR_ID, -42L, OTHER_ID, 42L), Lists.immutable.empty()));
 	private static final Group HOME = new Group(UUID.randomUUID(), "Home", Optional.empty(), Currency.getInstance("USD"),
-			true, Optional.empty(), Maps.immutable.of(ACTOR_ID, MEMBER), Sets.immutable.empty(),
+			true, Optional.empty(), Maps.immutable.of(ACTOR_ID, MEMBER),
 			new Group.Balances(Maps.immutable.empty(), Lists.immutable.empty()));
 	private static final List<GroupDetails> GROUPS = List.of(
 			new GroupDetails(TRIP, REVISION, Instant.EPOCH), new GroupDetails(HOME, REVISION, Instant.EPOCH));
 	private static final ImageDownload AVATAR = new ImageDownload(URI.create("https://example.com/avatar"),
 			OffsetDateTime.parse("2026-01-01T00:00Z"));
 	private static final ImageDownload PHOTO = new ImageDownload(URI.create("https://example.com/photo"), AVATAR.expiresAt());
+
+	private static final UUID GUEST_ID = UUID.randomUUID();
+	private static final UserProfile PROFILE = new UserProfile(ACTOR_ID, "Alice", "alice", Optional.empty(), Optional.of("avatar"));
+	private static final UserProfile FORMER = new UserProfile(OTHER_ID, "Bob", "bob", Optional.empty(), Optional.empty());
+	private static final UserProfile CREATOR = new UserProfile(ACTOR_ID, "Alice", "alice", Optional.empty(), Optional.empty());
+
+	@Mock
+	private Clock clock;
+
+	@Mock
+	private UserRepository userRepository;
 
 	@Mock
 	private AtomicExecutor atomicExecutor;
@@ -91,6 +114,7 @@ class GroupServiceTests {
 		/** Combines the member's summary with balances and payment suggestions. */
 		@Test
 		void returnsMemberOverview() {
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(PROFILE));
 			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(GROUPS.getFirst()));
 			when(imageStorage.generateDownloadUrl("avatar")).thenReturn(AVATAR);
 			when(imageStorage.generateDownloadUrl("photo")).thenReturn(PHOTO);
@@ -103,6 +127,51 @@ class GroupServiceTests {
 			assertThat(overview.summary().image()).contains(PHOTO);
 			assertThat(overview.balances()).isEqualTo(TRIP.balances().netMinor());
 			assertThat(overview.paymentObligations()).containsExactly(new Group.Obligation(ACTOR_ID, OTHER_ID, 42));
+		}
+
+		/** A missing linked profile cannot silently turn an account into a placeholder. */
+		@Test
+		void rejectsMissingLinkedProfile() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(GROUPS.getFirst()));
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.empty());
+
+			assertThatThrownBy(() -> groupService.getGroup(GROUP_ID, ACTOR_ID))
+					.isInstanceOf(ReadFailureException.class);
+		}
+
+		/** Former accounts use their current profile while placeholders use only their stored name. */
+		@Test
+		void resolvesFormerMembersAndPlaceholders() {
+			Group.Member former = MEMBER.toBuilder().active(false).build();
+			Group.Member guest = Group.Member.builder()
+					.active(true)
+					.placeholderName(Optional.of("Guest"))
+					.build();
+			Group group = Group.builder()
+					.groupId(GROUP_ID)
+					.name(GROUP.name())
+					.currency(GROUP.currency())
+					.description(Optional.empty())
+					.imageKey(Optional.empty())
+					.members(Maps.immutable.of(ACTOR_ID, MEMBER, OTHER_ID, former, GUEST_ID, guest))
+					.balances(GROUP.balances())
+					.build();
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(new GroupDetails(group, REVISION, Instant.EPOCH)));
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(CREATOR));
+			when(userRepository.findById(OTHER_ID)).thenReturn(Optional.of(FORMER));
+
+			GroupOverview result = groupService.getGroup(GROUP_ID, ACTOR_ID);
+
+			assertThat(result.summary().members()).filteredOn(member -> !member.active())
+					.extracting(GroupSummaryItem.MemberSummary::name).containsExactly("Bob");
+			assertThat(result.summary().members()).filteredOn(GroupSummaryItem.MemberSummary::placeholder)
+					.singleElement().satisfies(member -> {
+						assertThat(member.name()).isEqualTo("Guest");
+						assertThat(member.image()).isEmpty();
+					});
+			verify(userRepository).findById(ACTOR_ID);
+			verify(userRepository).findById(OTHER_ID);
+			verifyNoMoreInteractions(userRepository);
 		}
 
 		/** A missing group is distinguishable from an existing group with restricted access. */
@@ -121,7 +190,7 @@ class GroupServiceTests {
 
 			assertThatThrownBy(() -> groupService.getGroup(GROUP_ID, OTHER_ID))
 					.isInstanceOf(ForbiddenException.class);
-			verifyNoInteractions(imageStorage, transactionRepository);
+			verifyNoInteractions(userRepository, imageStorage, transactionRepository);
 		}
 	}
 
@@ -131,6 +200,7 @@ class GroupServiceTests {
 		/** Only the requesting member's balance is listed, defaulting to zero when absent. */
 		@Test
 		void selectsMemberBalance() {
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(CREATOR));
 			when(groupRepository.listGroupsForUser(ACTOR_ID, false)).thenReturn(GROUPS);
 
 			List<GroupSummaryItem> groups = groupService.listGroups(ACTOR_ID, false);
@@ -141,8 +211,10 @@ class GroupServiceTests {
 		/** A group archived by the requesting member retains its activity time. */
 		@Test
 		void listsArchivedGroup() {
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(CREATOR));
+			Group.Member member = GROUP.members().get(ACTOR_ID).toBuilder().archived(true).build();
 			Group archived = new Group(GROUP_ID, GROUP.name(), GROUP.description(), GROUP.currency(),
-					GROUP.simplifyPayments(), GROUP.imageKey(), GROUP.members(), Sets.immutable.of(ACTOR_ID), GROUP.balances());
+					GROUP.simplifyPayments(), GROUP.imageKey(), Maps.immutable.of(ACTOR_ID, member), GROUP.balances());
 			when(groupRepository.listGroupsForUser(ACTOR_ID, true))
 					.thenReturn(List.of(new GroupDetails(archived, REVISION, Instant.EPOCH)));
 
@@ -155,6 +227,7 @@ class GroupServiceTests {
 		/** Each group receives the review count for the requesting user. */
 		@Test
 		void includesPendingReviewsPerGroup() {
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(CREATOR));
 			when(groupRepository.listGroupsForUser(ACTOR_ID, false)).thenReturn(GROUPS);
 			when(transactionRepository.countPendingReviews(TRIP.groupId(), ACTOR_ID)).thenReturn(2L);
 			when(transactionRepository.countPendingReviews(HOME.groupId(), ACTOR_ID)).thenReturn(1L);
@@ -164,9 +237,10 @@ class GroupServiceTests {
 			assertThat(groups).extracting(GroupSummaryItem::pendingReviewCount).containsExactly(2L, 1L);
 		}
 
-		/** Each image gets one download link even when a participant appears in multiple groups. */
+		/** A shared account needs only one profile read and one signed image per list request. */
 		@Test
-		void signsEachImageOnce() {
+		void reusesProfilesAndDownloads() {
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(PROFILE));
 			when(groupRepository.listGroupsForUser(ACTOR_ID, false)).thenReturn(GROUPS);
 			when(imageStorage.generateDownloadUrl("avatar")).thenReturn(AVATAR);
 			when(imageStorage.generateDownloadUrl("photo")).thenReturn(PHOTO);
@@ -176,22 +250,52 @@ class GroupServiceTests {
 			assertThat(groups.getFirst().image()).contains(PHOTO);
 			assertThat(groups.getLast().image()).isEmpty();
 			assertThat(groups).allSatisfy(group -> assertThat(group.members().getFirst().image()).contains(AVATAR));
+			verify(userRepository).findById(ACTOR_ID);
 			verify(imageStorage).generateDownloadUrl("avatar");
 		}
 	}
 
-	/** Both creation writes are deferred until the executor runs the callback. */
-	@Test
-	void createGroupCommitsWithActivity() {
-		ArgumentCaptor<Runnable> operation = ArgumentCaptor.forClass(Runnable.class);
+	@Nested
+	class CreateGroup {
 
-		groupService.createGroup(GROUP, METADATA);
+		/** The creator and activity share the group ID and creation time across retries. */
+		@Test
+		void createsGroupAndActivityTogether() {
+			when(clock.instant()).thenReturn(Instant.EPOCH);
+			when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(CREATOR));
+			when(atomicExecutor.executeAtomically(org.mockito.ArgumentMatchers.<Supplier<GroupOverview>>any())).thenAnswer(call -> {
+				Supplier<GroupOverview> operation = call.getArgument(0);
+				verifyNoInteractions(groupRepository, activityRepository);
+				return operation.get();
+			});
 
-		verifyNoInteractions(groupRepository, activityRepository);
-		verify(atomicExecutor).executeAtomically(operation.capture());
-		operation.getValue().run();
-		verify(groupRepository).createGroup(GROUP);
-		verify(activityRepository).createActivity(GROUP_ID, new Activity.GroupCreated(METADATA, GROUP_ID, GROUP.name()));
+			GroupOverview created = groupService.createGroup(ACTOR_ID, " Trip ", Optional.of("  "), "USD", true);
+
+			ArgumentCaptor<Group> group = ArgumentCaptor.forClass(Group.class);
+			verify(groupRepository).createGroup(group.capture(), eq(Instant.EPOCH));
+			UUID groupId = created.summary().groupId();
+			assertThat(group.getValue().groupId()).isEqualTo(groupId);
+			assertThat(group.getValue().members().get(ACTOR_ID).placeholderName()).isEmpty();
+			assertThat(created.summary().members().getFirst().name()).isEqualTo(CREATOR.name());
+			verify(userRepository).findById(ACTOR_ID);
+			assertThat(created.summary().lastActivityAt()).isEqualTo(Instant.EPOCH);
+			assertThat(created.description()).isEmpty();
+			ArgumentCaptor<Activity.GroupCreated> activity = ArgumentCaptor.forClass(Activity.GroupCreated.class);
+			verify(activityRepository).createActivity(eq(groupId), activity.capture());
+			assertThat(activity.getValue().name()).isEqualTo("Trip");
+			assertThat(activity.getValue().groupId()).isEqualTo(groupId);
+			assertThat(activity.getValue().metadata().actorId()).isEqualTo(ACTOR_ID);
+			assertThat(activity.getValue().metadata().createdAt()).isEqualTo(Instant.EPOCH);
+			verifyNoInteractions(transactionRepository);
+		}
+
+		/** A code with no minor units is rejected before any repository work. */
+		@Test
+		void rejectsNonMonetaryCurrency() {
+			assertThatThrownBy(() -> groupService.createGroup(ACTOR_ID, "Trip", Optional.empty(), "XXX", true))
+					.isInstanceOf(UnsupportedCurrencyException.class);
+			verifyNoInteractions(atomicExecutor);
+		}
 	}
 
 	/** Both update writes share the operation that checks the expected revision. */

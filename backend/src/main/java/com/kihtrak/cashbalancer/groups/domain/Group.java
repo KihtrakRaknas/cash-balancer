@@ -1,10 +1,11 @@
 package com.kihtrak.cashbalancer.groups.domain;
 
+import lombok.Builder;
+import lombok.NonNull;
 import org.eclipse.collections.api.factory.Lists;
 import org.eclipse.collections.api.list.ImmutableList;
 import org.eclipse.collections.api.list.MutableList;
 import org.eclipse.collections.api.map.ImmutableMap;
-import org.eclipse.collections.api.set.ImmutableSet;
 
 import java.util.Currency;
 import java.util.Optional;
@@ -23,13 +24,12 @@ import java.util.UUID;
  * @param simplifyPayments whether payment suggestions can offset debts across multiple members
  * @param imageKey storage key for the optional group image
  * @param members participants keyed by ID, including inactive identities retained for history
- * @param archivedBy accounts that archived this group at zero net balance. A nonzero
- *                   balance automatically restores the group to that member's active list.
  * @param balances net positions and pairwise obligations in the group currency
  */
+@Builder
 public record Group(UUID groupId, String name, Optional<String> description, Currency currency,
 		boolean simplifyPayments, Optional<String> imageKey, ImmutableMap<UUID, Member> members,
-		ImmutableSet<UUID> archivedBy, Balances balances) {
+		Balances balances) {
 
 	/**
 	 * Checks whether an account currently belongs to this group, including archived memberships.
@@ -39,7 +39,7 @@ public record Group(UUID groupId, String name, Optional<String> description, Cur
 	 */
 	public boolean isActiveMember(UUID userId) {
 		Member member = members.get(userId);
-		return member != null && member.active() && !member.placeholder();
+		return member != null && member.active() && !member.isPlaceholder();
 	}
 
 	/**
@@ -89,12 +89,23 @@ public record Group(UUID groupId, String name, Optional<String> description, Cur
 	 * A participant's identity within the group. Leaving or removing a placeholder
 	 * requires all incoming and outgoing obligations to be settled.
 	 *
-	 * @param name participant display name
-	 * @param placeholder whether the participant represents someone without a linked account
 	 * @param active whether the participant can be included in new transactions
-	 * @param imageKey storage key for the optional participant image
+	 * @param archived whether this member archived the group at zero balance. A nonzero
+	 *                 balance returns the group to this member's active list.
+	 * @param placeholderName group-specific display name, absent for linked accounts
 	 */
-	public record Member(String name, boolean placeholder, boolean active, Optional<String> imageKey) {}
+	@Builder(toBuilder = true)
+	public record Member(boolean active, boolean archived, @NonNull Optional<String> placeholderName) {
+
+		/**
+		 * Identifies participants whose display names belong to the group.
+		 *
+		 * @return true when the participant has no linked account
+		 */
+		public boolean isPlaceholder() {
+			return placeholderName.isPresent();
+		}
+	}
 
 	/**
 	 * A payment owed by one participant to another.

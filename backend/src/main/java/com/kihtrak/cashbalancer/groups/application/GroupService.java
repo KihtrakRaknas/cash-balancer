@@ -12,16 +12,24 @@ import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordExce
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
+import com.kihtrak.cashbalancer.shared.application.exception.RegistrationRequiredException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
 import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.shared.application.port.out.AtomicExecutor;
 import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.transactions.application.port.out.TransactionRepository;
+import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
+import com.kihtrak.cashbalancer.users.domain.UserProfile;
+import org.eclipse.collections.api.factory.Maps;
 import org.eclipse.collections.api.list.MutableList;
 import org.eclipse.collections.impl.factory.Lists;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Currency;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,31 +45,38 @@ public class GroupService {
 	private final ActivityRepository activityRepository;
 	private final TransactionRepository transactionRepository;
 	private final ImageStorage imageStorage;
+	private final UserRepository userRepository;
+	private final Clock clock;
 
 	public GroupService(AtomicExecutor atomicExecutor, GroupRepository groupRepository,
 			ActivityRepository activityRepository, TransactionRepository transactionRepository,
-			ImageStorage imageStorage) {
+			ImageStorage imageStorage, UserRepository userRepository, Clock clock) {
 		this.atomicExecutor = atomicExecutor;
 		this.groupRepository = groupRepository;
 		this.activityRepository = activityRepository;
 		this.transactionRepository = transactionRepository;
 		this.imageStorage = imageStorage;
+		this.userRepository = userRepository;
+		this.clock = clock;
 	}
 
 	/**
-	 * Lists the user's groups and signs each distinct image key once per request.
+	 * Lists the user's groups, loading each linked profile and signing each image once per request.
 	 *
 	 * @param userId registered account requesting the list
 	 * @param archived whether to return archived groups
 	 * @return group list entries with personal balances, review counts and signed images
-	 * @throws ReadFailureException if groups, reviews or image links cannot be loaded
+	 * @throws ReadFailureException if groups, profiles, reviews or image links cannot be loaded
 	 */
 	public List<GroupSummaryItem> listGroups(UUID userId, boolean archived) {
 		List<GroupDetails> groups = groupRepository.listGroupsForUser(userId, archived);
+		Map<UUID, UserProfile> profiles = loadGroupMemberProfiles(groups);
 		Map<String, ImageDownload> downloads = new HashMap<>();
 		List<GroupSummaryItem> result = new ArrayList<>();
 		for (GroupDetails details : groups) {
-			result.add(buildGroupSummary(details, userId, downloads));
+			long pendingReviewCount = transactionRepository.countPendingReviews(details.group().groupId(), userId);
+			result.add(buildGroupSummary(details.group(), details.lastActivityAt(), userId,
+					pendingReviewCount, profiles, downloads));
 		}
 		return List.copyOf(result);
 	}
@@ -74,12 +89,20 @@ public class GroupService {
 	 * @return the group details visible to the member
 	 * @throws RecordNotFoundException if the group does not exist
 	 * @throws ForbiddenException if the account is not an active member
-	 * @throws ReadFailureException if the group, reviews or image links cannot be loaded
+	 * @throws ReadFailureException if the group, profiles, reviews or image links cannot be loaded
 	 */
 	public GroupOverview getGroup(UUID groupId, UUID userId) {
 		GroupDetails details = getGroupForMemberOrThrow(groupId, userId);
-		Group group = details.group();
-		GroupSummaryItem summary = buildGroupSummary(details, userId, new HashMap<>());
+		long pendingReviewCount = transactionRepository.countPendingReviews(groupId, userId);
+		Map<UUID, UserProfile> profiles = loadGroupMemberProfiles(List.of(details));
+		return buildGroupOverview(details.group(), details.lastActivityAt(), userId, pendingReviewCount, profiles);
+	}
+
+	/** New groups have no reviews, so creation can reuse this view without a transaction query. */
+	private GroupOverview buildGroupOverview(Group group, Instant lastActivityAt, UUID userId,
+			long pendingReviewCount, Map<UUID, UserProfile> profiles) {
+		GroupSummaryItem summary = buildGroupSummary(group, lastActivityAt, userId, pendingReviewCount,
+				profiles, new HashMap<>());
 		return GroupOverview.builder()
 				.summary(summary)
 				.description(group.description())
@@ -99,33 +122,56 @@ public class GroupService {
 		return details;
 	}
 
+	/** Loads each current or former linked account once across the requested groups. */
+	private Map<UUID, UserProfile> loadGroupMemberProfiles(List<GroupDetails> groups) {
+		Map<UUID, UserProfile> profiles = new HashMap<>();
+		for (GroupDetails details : groups) {
+			details.group().members().forEachKeyValue((id, member) -> {
+				if (!member.isPlaceholder() && !profiles.containsKey(id)) {
+					UserProfile profile = userRepository.findById(id)
+							.orElseThrow(() -> new ReadFailureException("Missing group member profile " + id));
+					profiles.put(id, profile);
+				}
+			});
+		}
+		return profiles;
+	}
+
 	/** Builds the fields shared by the group list and the individual group view. */
-	private GroupSummaryItem buildGroupSummary(GroupDetails details, UUID userId, Map<String, ImageDownload> downloads) {
-		Group group = details.group();
+	private GroupSummaryItem buildGroupSummary(Group group, Instant lastActivityAt, UUID userId,
+			long pendingReviewCount, Map<UUID, UserProfile> profiles, Map<String, ImageDownload> downloads) {
 		MutableList<MemberSummary> members = Lists.mutable.empty();
 		group.members().forEachKeyValue((id, member) -> {
-			Optional<ImageDownload> image = getImageDownload(member.imageKey(), downloads);
+			String name;
+			Optional<String> imageKey;
+			if (member.placeholderName().isPresent()) {
+				name = member.placeholderName().get();
+				imageKey = Optional.empty();
+			} else {
+				UserProfile profile = profiles.get(id);
+				name = profile.name();
+				imageKey = profile.imageKey();
+			}
 			MemberSummary memberSummary = MemberSummary.builder()
 					.participantId(id)
-					.name(member.name())
-					.placeholder(member.placeholder())
+					.name(name)
+					.placeholder(member.isPlaceholder())
 					.active(member.active())
-					.image(image)
+					.image(getImageDownload(imageKey, downloads))
 					.build();
 			members.add(memberSummary);
 		});
 
 		long myBalanceMinor = group.balances().netMinor().getOrDefault(userId, 0L);
-		long pendingReviewCount = transactionRepository.countPendingReviews(group.groupId(), userId);
 		return GroupSummaryItem.builder()
 				.groupId(group.groupId())
 				.name(group.name())
-				.archived(group.archivedBy().contains(userId))
+				.archived(group.members().get(userId).archived())
 				.currency(group.currency())
 				.members(members.toImmutable())
 				.myBalanceMinor(myBalanceMinor)
 				.pendingReviewCount(pendingReviewCount)
-				.lastActivityAt(details.lastActivityAt())
+				.lastActivityAt(lastActivityAt)
 				.image(getImageDownload(group.imageKey(), downloads))
 				.build();
 	}
@@ -136,19 +182,65 @@ public class GroupService {
 	}
 
 	/**
-	 * Creates a group and records its initial name in the group's history.
+	 * Creates a group and its first activity in the same commit.
 	 *
-	 * @param group initial state including the creator's membership
-	 * @param metadata activity ID, creator and time shared across retries
-	 * @throws DuplicateRecordException if the group or activity ID already exists
+	 * @param userId creator's registered account ID
+	 * @param name group name, trimmed before storage
+	 * @param description optional description, omitted when blank
+	 * @param currencyCode three-letter ISO 4217 currency code
+	 * @param simplifyPayments whether payments can offset debts across participants
+	 * @return the new group with the creator as its only member
+	 * @throws UnsupportedCurrencyException if the currency is unsupported
+	 * @throws RegistrationRequiredException if the account no longer exists
+	 * @throws DuplicateRecordException if a generated ID already exists
+	 * @throws ReadFailureException if the profile or its image cannot be loaded
 	 * @throws WriteFailureException if the commit cannot be confirmed
 	 */
-	public void createGroup(Group group, ActivityMetadata metadata) {
-		Activity.GroupCreated activity = new Activity.GroupCreated(metadata, group.groupId(), group.name());
-		atomicExecutor.executeAtomically(() -> {
-			groupRepository.createGroup(group);
-			activityRepository.createActivity(group.groupId(), activity);
+	public GroupOverview createGroup(UUID userId, String name, Optional<String> description,
+			String currencyCode, boolean simplifyPayments) {
+		Currency currency = supportedCurrency(currencyCode);
+		UUID groupId = UUID.randomUUID();
+		// Firestore stores microseconds. Reuse the IDs and timestamp across transaction retries.
+		Instant createdAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+		ActivityMetadata metadata = new ActivityMetadata(UUID.randomUUID(), userId, createdAt);
+		String groupName = name.strip();
+		Activity.GroupCreated activity = new Activity.GroupCreated(metadata, groupId, groupName);
+
+		return atomicExecutor.executeAtomically(() -> {
+			UserProfile creator = userRepository.findById(userId).orElseThrow(RegistrationRequiredException::new);
+			Group.Member member = Group.Member.builder()
+					.active(true)
+					.placeholderName(Optional.empty())
+					.build();
+			Group group = Group.builder()
+					.groupId(groupId)
+					.name(groupName)
+					.description(description.map(String::strip).filter(value -> !value.isEmpty()))
+					.currency(currency)
+					.simplifyPayments(simplifyPayments)
+					.imageKey(Optional.empty())
+					.members(Maps.immutable.of(userId, member))
+					.balances(new Group.Balances(Maps.immutable.of(userId, 0L), Lists.immutable.empty()))
+					.build();
+			GroupOverview overview = buildGroupOverview(group, createdAt, userId, 0L, Map.of(userId, creator));
+			groupRepository.createGroup(group, createdAt);
+			activityRepository.createActivity(groupId, activity);
+			return overview;
 		});
+	}
+
+	/** Excludes ISO special codes that have no monetary minor units, such as XXX. */
+	private Currency supportedCurrency(String code) {
+		Currency currency;
+		try {
+			currency = Currency.getInstance(code);
+		} catch (IllegalArgumentException failure) {
+			throw new UnsupportedCurrencyException(code);
+		}
+		if (currency.getDefaultFractionDigits() < 0) {
+			throw new UnsupportedCurrencyException(code);
+		}
+		return currency;
 	}
 
 	/**

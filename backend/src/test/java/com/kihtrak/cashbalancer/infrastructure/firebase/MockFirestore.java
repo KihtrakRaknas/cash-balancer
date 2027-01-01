@@ -7,6 +7,7 @@ import com.google.api.gax.rpc.NotFoundException;
 import com.google.cloud.firestore.CollectionReference;
 import com.google.cloud.firestore.DocumentReference;
 import com.google.cloud.firestore.DocumentSnapshot;
+import com.google.cloud.firestore.FieldPath;
 import com.google.cloud.firestore.FieldValue;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.Query;
@@ -147,7 +148,7 @@ public final class MockFirestore {
 			}
 			return filteredQuery(references.values(), call.getArgument(0), call.getArgument(1));
 		});
-		lenient().when(collection.whereArrayContains(anyString(), any())).thenReturn(collection);
+		lenient().when(collection.whereEqualTo(any(FieldPath.class), any())).thenReturn(collection);
 		return collection;
 	}
 

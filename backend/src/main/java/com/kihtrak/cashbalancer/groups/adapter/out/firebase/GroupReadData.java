@@ -2,19 +2,17 @@ package com.kihtrak.cashbalancer.groups.adapter.out.firebase;
 
 import com.google.cloud.Timestamp;
 import com.google.cloud.firestore.annotation.IgnoreExtraProperties;
-import com.kihtrak.cashbalancer.users.domain.UserProfile;
 
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * A stored group and the linked profiles needed to reconstruct its members.
+ * A group document with its ID from the Firestore path.
  *
  * @param groupId Firestore document ID
  * @param group typed fields from the group document
- * @param profiles current and former linked accounts in this group, keyed by user ID
  */
-record GroupReadData(UUID groupId, GroupFields group, Map<UUID, UserProfile> profiles) {
+record GroupReadData(UUID groupId, GroupFields group) {
 
 	/** Group fields decoded by Firestore. */
 	@IgnoreExtraProperties
@@ -37,6 +35,5 @@ record GroupReadData(UUID groupId, GroupFields group, Map<UUID, UserProfile> pro
 		public boolean archived;
 		public boolean placeholder;
 		public String name;
-		public String imageKey;
 	}
 }

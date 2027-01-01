@@ -5,10 +5,8 @@ import com.kihtrak.cashbalancer.groups.adapter.out.firebase.GroupReadData.GroupF
 import com.kihtrak.cashbalancer.groups.adapter.out.firebase.GroupReadData.MemberFields;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
 import com.kihtrak.cashbalancer.groups.domain.Group;
-import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.eclipse.collections.api.factory.Lists;
 import org.eclipse.collections.api.factory.Maps;
-import org.eclipse.collections.api.factory.Sets;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,14 +31,22 @@ class GroupReadDataToGroupDetailsConverterTests {
 	private static final UUID FORMER_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
 	private static final UUID GUEST_ID = UUID.fromString("f0000000-0000-4000-8000-000000000002");
 	private static final UUID GROUP_ID = UUID.randomUUID();
-	private static final UserProfile USER = new UserProfile(USER_ID, "Alice", "alice", Optional.empty(), Optional.of("avatar"));
-	private static final UserProfile FORMER = new UserProfile(FORMER_ID, "Bob", "bob", Optional.empty(), Optional.empty());
 	private static final Group EXPECTED_GROUP = new Group(GROUP_ID, "Trip", Optional.of("Weekend"),
 			Currency.getInstance("USD"), true, Optional.of("photo"), Maps.immutable.of(
-					USER_ID, new Group.Member("Alice", false, true, USER.imageKey()),
-					FORMER_ID, new Group.Member("Bob", false, false, Optional.empty()),
-					GUEST_ID, new Group.Member("Guest", true, true, Optional.empty())),
-			Sets.immutable.of(USER_ID), new Group.Balances(Maps.immutable.of(FORMER_ID, -25L, GUEST_ID, 25L),
+					USER_ID, Group.Member.builder()
+							.active(true)
+							.archived(true)
+							.placeholderName(Optional.empty())
+							.build(),
+					FORMER_ID, Group.Member.builder()
+							.active(false)
+							.placeholderName(Optional.empty())
+							.build(),
+					GUEST_ID, Group.Member.builder()
+							.active(true)
+							.placeholderName(Optional.of("Guest"))
+							.build()),
+			new Group.Balances(Maps.immutable.of(FORMER_ID, -25L, GUEST_ID, 25L),
 					Lists.immutable.of(new Group.Obligation(FORMER_ID, GUEST_ID, 25L))));
 	private static final GroupDetails EXPECTED_DETAILS = new GroupDetails(EXPECTED_GROUP, 3, Instant.EPOCH);
 
@@ -150,9 +156,6 @@ class GroupReadDataToGroupDetailsConverterTests {
 				FORMER_ID.toString(), new MemberFields(),
 				GUEST_ID.toString(), guest
 		);
-		return new GroupReadData(GROUP_ID, group, Map.of(
-				USER_ID, USER,
-				FORMER_ID, FORMER
-		));
+		return new GroupReadData(GROUP_ID, group);
 	}
 }

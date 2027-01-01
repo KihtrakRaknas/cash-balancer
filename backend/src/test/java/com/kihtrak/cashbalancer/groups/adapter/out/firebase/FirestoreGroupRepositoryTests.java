@@ -11,21 +11,22 @@ import com.google.cloud.firestore.QuerySnapshot;
 import com.kihtrak.cashbalancer.groups.adapter.out.firebase.GroupReadData.GroupFields;
 import com.kihtrak.cashbalancer.groups.adapter.out.firebase.GroupReadData.MemberFields;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
+import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.infrastructure.firebase.FirestoreTestSupport;
-import com.kihtrak.cashbalancer.users.application.port.out.UserRepository;
-import com.kihtrak.cashbalancer.users.domain.UserProfile;
+import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -34,18 +35,20 @@ import static org.mockito.Mockito.when;
 
 class FirestoreGroupRepositoryTests extends FirestoreTestSupport {
 
+	private static final Instant CREATED_AT = Instant.parse("2026-01-01T00:00:00.123456Z");
 	private static final UUID USER_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
 	private static final UUID FORMER_ID = UUID.randomUUID();
 	private static final UUID GUEST_ID = UUID.fromString("f0000000-0000-4000-8000-000000000002");
 	private static final UUID GROUP_ID = UUID.randomUUID();
-	private static final UserProfile USER = new UserProfile(USER_ID, "Alice", "alice", Optional.empty(), Optional.of("avatar"));
-	private static final UserProfile FORMER = new UserProfile(FORMER_ID, "Bob", "bob", Optional.empty(), Optional.empty());
-
-	@Mock
-	private UserRepository userRepository;
 
 	@Mock
 	private GroupReadDataToGroupDetailsConverter groupReadDataToGroupDetailsConverter;
+
+	@Mock
+	private GroupDetailsToMapConverter groupDetailsToMapConverter;
+
+	@Mock
+	private Group group;
 
 	@Mock
 	private GroupDetails expectedGroup;
@@ -58,14 +61,55 @@ class FirestoreGroupRepositoryTests extends FirestoreTestSupport {
 	/** Uses the executor selected by the Firestore test fixture. */
 	@BeforeEach
 	void setUp() {
-		firestoreGroupRepository = new FirestoreGroupRepository(firestoreAtomicExecutor, userRepository,
-				groupReadDataToGroupDetailsConverter);
+		firestoreGroupRepository = new FirestoreGroupRepository(firestoreAtomicExecutor,
+				groupReadDataToGroupDetailsConverter, groupDetailsToMapConverter);
+	}
+
+	@Nested
+	class CreateGroup {
+
+		/** Supplies a group ID and the serialized fields for the write. */
+		@BeforeEach
+		void prepareGroup() {
+			when(group.groupId()).thenReturn(GROUP_ID);
+			when(groupDetailsToMapConverter.convert(new GroupDetails(group, 1L, CREATED_AT)))
+					.thenReturn(Map.of("name", "Trip"));
+		}
+
+		/** Converts the new group at revision 1 with the supplied creation timestamp. */
+		@Test
+		void savesGroup() throws Exception {
+			firestoreGroupRepository.createGroup(group, CREATED_AT);
+
+			DocumentReference document = firestoreForInjection.collection("groups").document(GROUP_ID.toString());
+			assertThat(document.get().get().getString("name")).isEqualTo("Trip");
+		}
+
+		/** Creation cannot overwrite a group with the same ID. */
+		@Test
+		void rejectsDuplicate() {
+			firestoreGroupRepository.createGroup(group, CREATED_AT);
+			assertThatThrownBy(() -> firestoreGroupRepository.createGroup(group, CREATED_AT))
+					.isInstanceOf(DuplicateRecordException.class);
+		}
+
+		/** A failed activity write aborts the group write in the same transaction. */
+		@Test
+		void rollsBackGroup() throws Exception {
+			assertThatThrownBy(() -> firestoreAtomicExecutor.executeAtomically(() -> {
+				firestoreGroupRepository.createGroup(group, CREATED_AT);
+				throw new IllegalStateException("Activity write failed");
+			})).isInstanceOf(IllegalStateException.class);
+
+			DocumentReference document = firestoreForInjection.collection("groups").document(GROUP_ID.toString());
+			assertThat(document.get().get().exists()).isFalse();
+		}
 	}
 
 	@Nested
 	class GetGroup {
 
-		/** Resolves the requested document and its linked participant profiles. */
+		/** Converts the requested group document. */
 		@Test
 		void returnsStoredGroup() throws Exception {
 			GroupFields fields = groupFields();
@@ -78,30 +122,23 @@ class FirestoreGroupRepositoryTests extends FirestoreTestSupport {
 			} else {
 				reference.set(fields).get();
 			}
-			when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
-			when(userRepository.findById(FORMER_ID)).thenReturn(Optional.of(FORMER));
 			when(groupReadDataToGroupDetailsConverter.convert(any())).thenReturn(expectedGroup);
 
 			assertThat(firestoreGroupRepository.getGroup(GROUP_ID)).contains(expectedGroup);
-			verify(userRepository).findById(USER_ID);
-			verify(userRepository).findById(FORMER_ID);
-			verifyNoMoreInteractions(userRepository);
 		}
 
-		/** A missing document does not trigger profile lookups. */
+		/** A missing document skips conversion. */
 		@Test
 		void returnsEmptyForMissingGroup() {
 			assertThat(firestoreGroupRepository.getGroup(GROUP_ID)).isEmpty();
-			verifyNoMoreInteractions(userRepository, groupReadDataToGroupDetailsConverter);
+			verifyNoMoreInteractions(groupReadDataToGroupDetailsConverter);
 		}
 	}
 
-	/** The converter receives the complete stored group and current and former linked profiles. */
+	/** The converter receives the stored membership flags and placeholder details. */
 	@Test
-	void loadsLinkedProfiles() throws Exception {
+	void loadsStoredMemberships() throws Exception {
 		when(groupReadDataToGroupDetailsConverter.convert(any())).thenReturn(expectedGroup);
-		when(userRepository.findById(USER_ID)).thenReturn(Optional.of(USER));
-		when(userRepository.findById(FORMER_ID)).thenReturn(Optional.of(FORMER));
 		GroupFields group = groupFields();
 		if (mockStore.isPresent()) {
 			mockMembershipQuery(group);
@@ -116,10 +153,6 @@ class FirestoreGroupRepositoryTests extends FirestoreTestSupport {
 		GroupReadData data = source.getValue();
 		assertThat(data.groupId()).isEqualTo(GROUP_ID);
 		assertThat(data.group()).usingRecursiveComparison().isEqualTo(group);
-		assertThat(data.profiles()).containsOnlyKeys(USER_ID, FORMER_ID);
-		verify(userRepository).findById(USER_ID);
-		verify(userRepository).findById(FORMER_ID);
-		verifyNoMoreInteractions(userRepository);
 	}
 
 	private GroupFields groupFields() {

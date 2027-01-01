@@ -390,19 +390,29 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 			DocumentReference device = firestoreForInjection.collection("devices").document();
 			device.create(Map.of("userId", participant, "token", "token")).get();
 			DocumentReference group = firestoreForInjection.collection("groups").document();
-			Map<String, Object> member = Map.of("active", true, "placeholder", false);
-			group.create(Map.of("revision", 1, "accountIds", List.of(participant), "archivedBy", List.of(participant),
-					"members", Map.of(participant, member), "balances", Map.of(participant, 250L))).get();
+			Map<String, Object> member = Map.of(
+					"active", true,
+					"placeholder", false,
+					"archived", false
+			);
+			group.create(Map.of(
+					"revision", 1,
+					"members", Map.of(participant, member),
+					"balances", Map.of(participant, 250L)
+			)).get();
 
 			firestoreUserRepository.deleteUser(ID);
 
 			assertThat(device.get().get().exists()).isFalse();
 			DocumentSnapshot saved = group.get().get();
 			assertThat(saved.get(FieldPath.of("members", participant)))
-					.isEqualTo(Map.of("name", "Deleted User", "active", true, "placeholder", true));
+					.isEqualTo(Map.of(
+							"name", "Deleted User",
+							"active", true,
+							"placeholder", true,
+							"archived", false
+					));
 			assertThat(saved.get("balances")).isEqualTo(Map.of(participant, 250L));
-			assertThat(saved.get("accountIds")).isEqualTo(List.of());
-			assertThat(saved.get("archivedBy")).isEqualTo(List.of());
 			assertThat(saved.getLong("revision")).isEqualTo(2L);
 		}
 	}
@@ -415,13 +425,12 @@ class FirestoreUserRepositoryTests extends FirestoreTestSupport {
 		firestoreUserRepository.deleteUser(ID);
 
 		verify(mockDatabase.collection("devices")).whereEqualTo("userId", participant);
-		verify(mockDatabase.collection("groups")).whereArrayContains("accountIds", participant);
+		verify(mockDatabase.collection("groups")).whereEqualTo(FieldPath.of("members", participant, "placeholder"), false);
 		verify(store.transaction()).delete(device);
 		verify(store.transaction()).update(group,
 				FieldPath.of("members", participant, "name"), "Deleted User",
 				FieldPath.of("members", participant, "placeholder"), true,
-				FieldPath.of("accountIds"), FieldValue.arrayRemove(participant),
-				FieldPath.of("archivedBy"), FieldValue.arrayRemove(participant),
+				FieldPath.of("members", participant, "archived"), false,
 				FieldPath.of("revision"), FieldValue.increment(1));
 	}
 

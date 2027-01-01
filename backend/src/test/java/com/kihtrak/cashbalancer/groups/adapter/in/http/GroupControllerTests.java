@@ -1,6 +1,7 @@
 package com.kihtrak.cashbalancer.groups.adapter.in.http;
 
 import com.kihtrak.cashbalancer.generated.model.Group;
+import com.kihtrak.cashbalancer.generated.model.GroupCreate;
 import com.kihtrak.cashbalancer.generated.model.GroupSummary;
 import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem;
@@ -13,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,6 +67,20 @@ class GroupControllerTests {
 		ResponseEntity<Group> response = groupController.getGroup(GROUP_ID, USER_ID);
 
 		assertThat(response.getStatusCode().value()).isEqualTo(200);
+		assertThat(response.getBody()).isEqualTo(expected);
+	}
+
+	/** Omitting settings enables payment simplification and returns the created group. */
+	@Test
+	void createsGroupWithDefaultSettings() {
+		GroupCreate request = new GroupCreate().name("Trip").currency("USD");
+		Group expected = new Group().groupId(GROUP_ID);
+		when(groupService.createGroup(USER_ID, "Trip", Optional.empty(), "USD", true)).thenReturn(groupOverview);
+		when(groupOverviewToGroupConverter.convert(groupOverview)).thenReturn(expected);
+
+		ResponseEntity<Group> response = groupController.createGroup(request, USER_ID);
+
+		assertThat(response.getStatusCode().value()).isEqualTo(201);
 		assertThat(response.getBody()).isEqualTo(expected);
 	}
 }
