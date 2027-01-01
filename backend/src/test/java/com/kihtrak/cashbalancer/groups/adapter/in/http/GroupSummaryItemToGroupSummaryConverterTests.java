@@ -9,6 +9,7 @@ import org.eclipse.collections.impl.factory.Lists;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.net.URI;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class GroupSummaryItemToGroupSummaryConverterTests {
@@ -49,6 +51,7 @@ class GroupSummaryItemToGroupSummaryConverterTests {
 			.image(Optional.of(PHOTO))
 			.build();
 
+	@Mock private MemberSummaryToParticipantConverter memberSummaryToParticipantConverter;
 	@InjectMocks private GroupSummaryItemToGroupSummaryConverter groupSummaryItemToGroupSummaryConverter;
 
 	/** The response includes the user's totals and signed URLs with their expiration times. */
@@ -56,6 +59,7 @@ class GroupSummaryItemToGroupSummaryConverterTests {
 	void mapsGroupAndParticipant() {
 		Participant participant = new Participant(USER_ID, "Alice", false, true)
 				.imageUrl(AVATAR.url()).imageUrlExpiresAt(AVATAR.expiresAt());
+		when(memberSummaryToParticipantConverter.convert(MEMBER)).thenReturn(participant);
 		GroupSummary expected = new GroupSummary(GROUP_ID, "Trip", false, "USD", List.of(participant),
 				-42L, 2L, Instant.EPOCH.atOffset(ZoneOffset.UTC)).imageUrl(PHOTO.url()).imageUrlExpiresAt(PHOTO.expiresAt());
 

@@ -241,6 +241,42 @@ public class GroupService {
 	}
 
 	/**
+	 * Creates a named placeholder for immediate use in transactions without sending an invitation.
+	 *
+	 * @param groupId group receiving the placeholder
+	 * @param userId active member adding the participant
+	 * @param name placeholder display name
+	 * @return the active participant with its generated ID
+	 * @throws RecordNotFoundException if the group does not exist
+	 * @throws ForbiddenException if the account is not an active member
+	 * @throws ReadFailureException if the group cannot be read
+	 * @throws WriteFailureException if the group and activity cannot be committed
+	 */
+	public MemberSummary createPlaceholder(UUID groupId, UUID userId, String name) {
+		UUID participantId = UUID.randomUUID();
+		Instant createdAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+		ActivityMetadata metadata = new ActivityMetadata(UUID.randomUUID(), userId, createdAt);
+		Activity.ParticipantAdded activity = new Activity.ParticipantAdded(metadata, participantId, name);
+		try {
+			atomicExecutor.executeAtomically(() -> {
+				GroupDetails details = getGroupForMemberOrThrow(groupId, userId);
+				Group updated = details.group().addPlaceholder(participantId, name);
+				groupRepository.updateGroup(updated, createdAt, details.revision());
+				activityRepository.createActivity(groupId, activity);
+			});
+		} catch (StaleRevisionException failure) {
+			throw new WriteFailureException("Group changed during placeholder creation", failure);
+		}
+		return MemberSummary.builder()
+				.participantId(participantId)
+				.name(name)
+				.placeholder(true)
+				.active(true)
+				.image(Optional.empty())
+				.build();
+	}
+
+	/**
 	 * Replaces the group image and records the change in group history.
 	 *
 	 * @param groupId group whose image is changing

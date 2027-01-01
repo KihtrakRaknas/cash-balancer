@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class GroupTests {
 
@@ -22,6 +23,30 @@ class GroupTests {
 			Maps.immutable.of(ALICE, -10L, BOB, 0L, GUEST, 10L),
 			Lists.immutable.of(new Group.Obligation(ALICE, BOB, 10), new Group.Obligation(BOB, GUEST, 10)));
 	private static final Group GROUP = group(true, CHAIN);
+
+	@Nested
+	class AddPlaceholder {
+		private static final UUID PARTICIPANT_ID = UUID.randomUUID();
+
+		/** The new member starts with zero balance and existing obligations stay intact. */
+		@Test
+		void preservesBalances() {
+			Group updated = GROUP.addPlaceholder(PARTICIPANT_ID, "Sam");
+
+			assertThat(updated.members().get(PARTICIPANT_ID)).isEqualTo(Group.Member.builder()
+					.active(true)
+					.placeholderName(Optional.of("Sam"))
+					.build());
+			assertThat(updated.balances().netMinor()).isEqualTo(CHAIN.netMinor().newWithKeyValue(PARTICIPANT_ID, 0L));
+			assertThat(updated.balances().obligations()).isEqualTo(CHAIN.obligations());
+		}
+
+		/** A participant ID retained for history cannot be reused. */
+		@Test
+		void rejectsExistingParticipantId() {
+			assertThatThrownBy(() -> GROUP.addPlaceholder(FORMER, "Sam")).isInstanceOf(IllegalArgumentException.class);
+		}
+	}
 
 	@Nested
 	class HasInactivePaymentParticipant {

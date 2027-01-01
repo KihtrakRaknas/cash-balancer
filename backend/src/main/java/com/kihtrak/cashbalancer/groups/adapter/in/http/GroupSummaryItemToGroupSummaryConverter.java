@@ -15,17 +15,17 @@ import java.util.List;
 @Component
 final class GroupSummaryItemToGroupSummaryConverter implements Converter<GroupSummaryItem, GroupSummary> {
 
+	private final MemberSummaryToParticipantConverter memberSummaryToParticipantConverter;
+
+	GroupSummaryItemToGroupSummaryConverter(MemberSummaryToParticipantConverter memberSummaryToParticipantConverter) {
+		this.memberSummaryToParticipantConverter = memberSummaryToParticipantConverter;
+	}
+
 	@Override
 	public GroupSummary convert(GroupSummaryItem group) {
 		List<Participant> participants = new ArrayList<>();
 		for (MemberSummary member : group.members()) {
-			Participant participant = new Participant(member.participantId(), member.name(),
-					member.placeholder(), member.active());
-			if (member.image().isPresent()) {
-				ImageDownload image = member.image().get();
-				participant.imageUrl(image.url()).imageUrlExpiresAt(image.expiresAt());
-			}
-			participants.add(participant);
+			participants.add(memberSummaryToParticipantConverter.convert(member));
 		}
 		GroupSummary result = new GroupSummary(group.groupId(), group.name(), group.archived(),
 				group.currency().getCurrencyCode(), participants, group.myBalanceMinor(),

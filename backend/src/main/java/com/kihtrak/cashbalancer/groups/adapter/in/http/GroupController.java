@@ -16,6 +16,7 @@ import com.kihtrak.cashbalancer.generated.model.PlaceholderCreate;
 import com.kihtrak.cashbalancer.generated.model.RenamePlaceholder;
 import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
+import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem.MemberSummary;
 import com.kihtrak.cashbalancer.groups.application.InactiveMemberObligationException;
 import com.kihtrak.cashbalancer.groups.application.UnsupportedCurrencyException;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
@@ -45,14 +46,17 @@ class GroupController implements GroupsApi {
 
 	private final HttpServletRequest httpServletRequest;
 	private final GroupService groupService;
+	private final MemberSummaryToParticipantConverter memberSummaryToParticipantConverter;
 	private final GroupSummaryItemToGroupSummaryConverter groupSummaryItemToGroupSummaryConverter;
 	private final GroupOverviewToGroupConverter groupOverviewToGroupConverter;
 
 	GroupController(HttpServletRequest httpServletRequest, GroupService groupService,
+			MemberSummaryToParticipantConverter memberSummaryToParticipantConverter,
 			GroupOverviewToGroupConverter groupOverviewToGroupConverter,
 			GroupSummaryItemToGroupSummaryConverter groupSummaryItemToGroupSummaryConverter) {
 		this.httpServletRequest = httpServletRequest;
 		this.groupService = groupService;
+		this.memberSummaryToParticipantConverter = memberSummaryToParticipantConverter;
 		this.groupOverviewToGroupConverter = groupOverviewToGroupConverter;
 		this.groupSummaryItemToGroupSummaryConverter = groupSummaryItemToGroupSummaryConverter;
 	}
@@ -115,7 +119,8 @@ class GroupController implements GroupsApi {
 	@Override
 	public ResponseEntity<Participant> createPlaceholder(
 			UUID groupId, PlaceholderCreate placeholderCreate, UUID userId) {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+		MemberSummary member = groupService.createPlaceholder(groupId, userId, placeholderCreate.getName());
+		return ResponseEntity.status(HttpStatus.CREATED).body(memberSummaryToParticipantConverter.convert(member));
 	}
 
 	/** {@inheritDoc} */

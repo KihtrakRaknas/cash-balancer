@@ -2,6 +2,7 @@ package component;
 
 import com.kihtrak.cashbalancer.OpenApiResponses;
 import com.kihtrak.cashbalancer.generated.model.Group;
+import com.kihtrak.cashbalancer.generated.model.Participant;
 import com.kihtrak.cashbalancer.generated.model.Profile;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
@@ -513,5 +514,41 @@ class UserSteps {
 	@Then("the group has no description")
 	void noGroupDescription() {
 		response.expectBody().jsonPath("$.description").doesNotHaveJsonPath();
+	}
+
+	/**
+	 * Adds a participant to the group created in this scenario.
+	 *
+	 * @param details JSON placeholder request
+	 */
+	@When("I add a placeholder with {string}")
+	void createPlaceholder(String details) {
+		createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
+		response = client.post().uri("/api/v1/groups/{groupId}/members", createdGroup.getGroupId())
+				.headers(headers -> headers.setBearerAuth("first"))
+				.contentType(MediaType.APPLICATION_JSON).body(details).exchange();
+	}
+
+	/**
+	 * Checks the new participant's identity and membership flags.
+	 *
+	 * @param name expected placeholder name
+	 */
+	@Then("the response contains an active placeholder named {string}")
+	void activePlaceholder(String name) {
+		Participant participant = response.expectBody(Participant.class).returnResult().getResponseBody();
+		assertThat(participant.getParticipantId()).isNotNull().isNotEqualTo(userId);
+		assertThat(participant).isEqualTo(new Participant(participant.getParticipantId(), name, true, true));
+	}
+
+	/** Confirms the saved membership and balance use the ID from the creation response. */
+	@Then("the new placeholder appears in the group with a zero balance")
+	void placeholderHasZeroBalance() {
+		Participant participant = response.expectStatus().isCreated().expectBody(Participant.class).returnResult().getResponseBody();
+		getGroup(createdGroup.getGroupId().toString());
+		Group group = response.expectStatus().isOk().expectBody(Group.class).returnResult().getResponseBody();
+		assertThat(group.getMembers()).contains(participant);
+		assertThat(group.getBalances()).filteredOn(balance -> balance.getParticipantId().equals(participant.getParticipantId()))
+				.singleElement().satisfies(balance -> assertThat(balance.getAmountMinor()).isZero());
 	}
 }

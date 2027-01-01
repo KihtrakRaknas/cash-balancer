@@ -4,6 +4,8 @@ import com.kihtrak.cashbalancer.generated.model.Group;
 import com.kihtrak.cashbalancer.generated.model.GroupCreate;
 import com.kihtrak.cashbalancer.generated.model.GroupSummary;
 import com.kihtrak.cashbalancer.generated.model.GroupUpdate;
+import com.kihtrak.cashbalancer.generated.model.Participant;
+import com.kihtrak.cashbalancer.generated.model.PlaceholderCreate;
 import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem;
@@ -52,6 +54,12 @@ class GroupControllerTests {
 
 	@Mock
 	private MultipartFile image;
+
+	@Mock
+	private MemberSummaryToParticipantConverter memberSummaryToParticipantConverter;
+
+	@Mock
+	private GroupSummaryItem.MemberSummary memberSummary;
 
 	@InjectMocks
 	private GroupController groupController;
@@ -132,5 +140,18 @@ class GroupControllerTests {
 		verify(groupService).deleteGroupImage(GROUP_ID, USER_ID);
 		assertThat(response.getStatusCode().value()).isEqualTo(204);
 		assertThat(response.getBody()).isNull();
+	}
+
+	/** The response contains the converted participant and status 201. */
+	@Test
+	void createsPlaceholder() {
+		Participant expected = new Participant(UUID.randomUUID(), "Sam", true, true);
+		when(groupService.createPlaceholder(GROUP_ID, USER_ID, "Sam")).thenReturn(memberSummary);
+		when(memberSummaryToParticipantConverter.convert(memberSummary)).thenReturn(expected);
+
+		ResponseEntity<Participant> response = groupController.createPlaceholder(GROUP_ID, new PlaceholderCreate("Sam"), USER_ID);
+
+		assertThat(response.getStatusCode().value()).isEqualTo(201);
+		assertThat(response.getBody()).isEqualTo(expected);
 	}
 }

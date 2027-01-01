@@ -45,6 +45,7 @@ import java.util.function.Supplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -546,6 +547,51 @@ class GroupServiceTests {
 			groupService.deleteGroupImage(GROUP_ID, ACTOR_ID);
 
 			verify(imageStorage).deleteImage("photo");
+		}
+	}
+
+	@Nested
+	class CreatePlaceholder {
+		private static final GroupDetails DETAILS = new GroupDetails(GROUP, REVISION, Instant.EPOCH);
+
+		/** Runs the repository operation with a fixed timestamp. */
+		@BeforeEach
+		void setUp() {
+			when(clock.instant()).thenReturn(Instant.EPOCH);
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(DETAILS));
+			doAnswer(call -> {
+				Runnable operation = call.getArgument(0);
+				operation.run();
+				return null;
+			}).when(atomicExecutor).executeAtomically(org.mockito.ArgumentMatchers.any(Runnable.class));
+		}
+
+		/** The response, group and activity share the same generated participant ID. */
+		@Test
+		void addsParticipantWithActivity() {
+			GroupSummaryItem.MemberSummary result = groupService.createPlaceholder(GROUP_ID, ACTOR_ID, "Sam");
+
+			assertThat(result.placeholder()).isTrue();
+			assertThat(result.active()).isTrue();
+			assertThat(result.image()).isEmpty();
+			assertThat(result.name()).isEqualTo("Sam");
+			verify(groupRepository).updateGroup(GROUP.addPlaceholder(result.participantId(), "Sam"), Instant.EPOCH, REVISION);
+			ArgumentCaptor<Activity.ParticipantAdded> activity = ArgumentCaptor.forClass(Activity.ParticipantAdded.class);
+			verify(activityRepository).createActivity(eq(GROUP_ID), activity.capture());
+			assertThat(activity.getValue().participantId()).isEqualTo(result.participantId());
+			assertThat(activity.getValue().name()).isEqualTo("Sam");
+			assertThat(activity.getValue().metadata().actorId()).isEqualTo(ACTOR_ID);
+			assertThat(activity.getValue().metadata().createdAt()).isEqualTo(Instant.EPOCH);
+		}
+
+		/** A nonmember cannot add a participant or write activity. */
+		@Test
+		void rejectsNonmember() {
+			assertThatThrownBy(() -> groupService.createPlaceholder(GROUP_ID, OTHER_ID, "Sam"))
+					.isInstanceOf(ForbiddenException.class);
+			verify(groupRepository).getGroup(GROUP_ID);
+			verifyNoMoreInteractions(groupRepository);
+			verifyNoInteractions(activityRepository);
 		}
 	}
 }

@@ -43,6 +43,30 @@ public record Group(UUID groupId, String name, Optional<String> description, Cur
 	}
 
 	/**
+	 * Adds an active placeholder with a zero balance and preserves existing debts.
+	 *
+	 * @param participantId new participant identifier
+	 * @param name display name stored with this membership
+	 * @return the group including the new participant
+	 * @throws IllegalArgumentException if the identifier already belongs to a participant
+	 */
+	public Group addPlaceholder(UUID participantId, String name) {
+		if (members.containsKey(participantId)) {
+			throw new IllegalArgumentException("Participant already exists");
+		}
+		Member placeholder = Member.builder()
+				.active(true)
+				.placeholderName(Optional.of(name))
+				.build();
+		Balances updatedBalances = new Balances(balances.netMinor().newWithKeyValue(participantId, 0L),
+				balances.obligations());
+		return toBuilder()
+				.members(members.newWithKeyValue(participantId, placeholder))
+				.balances(updatedBalances)
+				.build();
+	}
+
+	/**
 	 * Calculates suggested payments without modifying stored balances.
 	 *
 	 * @return pairwise debts or payments between net debtors and creditors when simplification is enabled
