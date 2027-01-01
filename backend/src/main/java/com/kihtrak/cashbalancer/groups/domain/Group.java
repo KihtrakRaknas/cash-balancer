@@ -79,6 +79,18 @@ public record Group(UUID groupId, String name, Optional<String> description, Cur
 	}
 
 	/**
+	 * Checks both payment directions under the group's current simplification setting.
+	 * A zero net balance may still involve payments between separate pairs.
+	 *
+	 * @param participantId participant whose obligations are being checked
+	 * @return true if the participant must send or receive a payment
+	 */
+	public boolean participantHasOutstandingPayments(UUID participantId) {
+		return paymentObligations().anySatisfy(payment ->
+				payment.from().equals(participantId) || payment.to().equals(participantId));
+	}
+
+	/**
 	 * Checks the payments under the current setting, including those involving placeholders.
 	 *
 	 * @return true if a former participant would have to send or receive money

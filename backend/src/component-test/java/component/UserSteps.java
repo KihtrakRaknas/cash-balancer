@@ -595,4 +595,31 @@ class UserSteps {
 		Participant expected = new Participant(createdPlaceholder.getParticipantId(), name, true, true);
 		response.expectBody(Participant.class).isEqualTo(expected);
 	}
+
+	/** Removes the participant returned by the preceding placeholder creation request. */
+	@When("I remove the new placeholder")
+	void removeCreatedPlaceholder() {
+		createdPlaceholder = response.expectStatus().isCreated().expectBody(Participant.class).returnResult().getResponseBody();
+		removeParticipant(createdPlaceholder.getParticipantId());
+	}
+
+	/** Attempts to remove the registered group creator through the placeholder endpoint. */
+	@When("I try to remove my linked membership as a placeholder")
+	void removeLinkedMember() {
+		createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
+		removeParticipant(userId);
+	}
+
+	/** Requests removal of a participant absent from the group. */
+	@When("I try to remove a missing placeholder")
+	void removeMissingParticipant() {
+		createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
+		removeParticipant(UUID.randomUUID());
+	}
+
+	private void removeParticipant(UUID participantId) {
+		response = client.delete().uri("/api/v1/groups/{groupId}/members/{participantId}",
+						createdGroup.getGroupId(), participantId)
+				.headers(headers -> headers.setBearerAuth("first")).exchange();
+	}
 }

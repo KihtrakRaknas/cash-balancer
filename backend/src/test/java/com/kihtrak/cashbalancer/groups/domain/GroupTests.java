@@ -88,6 +88,33 @@ class GroupTests {
 	}
 
 	@Nested
+	class ParticipantHasOutstandingPayments {
+		/** A debtor still has an outgoing payment. */
+		@Test
+		void detectsOutgoingPayment() {
+			assertThat(GROUP.participantHasOutstandingPayments(ALICE)).isTrue();
+		}
+
+		/** A creditor still has an incoming payment. */
+		@Test
+		void detectsIncomingPayment() {
+			assertThat(GROUP.participantHasOutstandingPayments(GUEST)).isTrue();
+		}
+
+		/** Without simplification the intermediary owes and is owed money despite a zero net balance. */
+		@Test
+		void detectsOffsettingDebts() {
+			assertThat(group(false, CHAIN).participantHasOutstandingPayments(BOB)).isTrue();
+		}
+
+		/** Simplification removes the intermediary from the payment chain. */
+		@Test
+		void allowsSettledIntermediary() {
+			assertThat(GROUP.participantHasOutstandingPayments(BOB)).isFalse();
+		}
+	}
+
+	@Nested
 	class PaymentObligations {
 
 		/** Simplification skips the intermediate member with a zero balance. */

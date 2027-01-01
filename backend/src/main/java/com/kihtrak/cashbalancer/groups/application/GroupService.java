@@ -311,6 +311,46 @@ public class GroupService {
 		return buildPlaceholderSummary(participantId, name);
 	}
 
+	/**
+	 * Ends a placeholder's membership while retaining its ID and display name for history.
+	 * The membership change and removal activity commit together.
+	 *
+	 * @param groupId group containing the placeholder
+	 * @param participantId placeholder to remove
+	 * @param userId active account requesting removal
+	 * @throws RecordNotFoundException if the group or active participant does not exist
+	 * @throws ForbiddenException if the requester is not an active member
+	 * @throws NotPlaceholderException if the participant is linked to an account
+	 * @throws OutstandingPaymentsException if the placeholder must send or receive a payment
+	 * @throws ReadFailureException if the group cannot be read
+	 * @throws WriteFailureException if the group and activity cannot be committed
+	 */
+	public void removePlaceholder(UUID groupId, UUID participantId, UUID userId) {
+		Instant removedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+		ActivityMetadata metadata = new ActivityMetadata(UUID.randomUUID(), userId, removedAt);
+		try {
+			atomicExecutor.executeAtomically(() -> {
+				GroupDetails details = getGroupForMemberOrThrow(groupId, userId);
+				Group group = details.group();
+				Group.Member placeholder = getActivePlaceholderOrThrow(group, participantId);
+				if (group.participantHasOutstandingPayments(participantId)) {
+					throw new OutstandingPaymentsException();
+				}
+
+				Group.Member removed = placeholder.toBuilder().active(false).build();
+				Group updated = group.toBuilder()
+						.members(group.members().newWithKeyValue(participantId, removed))
+						.build();
+				Activity.ParticipantRemoved activity = new Activity.ParticipantRemoved(
+						metadata, participantId, placeholder.placeholderName().get());
+				groupRepository.updateGroup(updated, removedAt, details.revision());
+				activityRepository.createActivity(groupId, activity);
+			});
+		} catch (StaleRevisionException failure) {
+			throw new WriteFailureException("Group changed during placeholder removal", failure);
+		}
+	}
+
 	/** Former participants are retained for history and cannot be edited as current members. */
 	private Group.Member getActivePlaceholderOrThrow(Group group, UUID participantId) {
 		Group.Member participant = group.members().get(participantId);

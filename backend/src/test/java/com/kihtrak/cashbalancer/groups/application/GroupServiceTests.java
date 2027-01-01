@@ -674,4 +674,75 @@ class GroupServiceTests {
 			verifyNoInteractions(activityRepository);
 		}
 	}
+
+	@Nested
+	class RemovePlaceholder {
+		private static final Group WITH_GUEST = GROUP.addPlaceholder(GUEST_ID, "Guest");
+		private static final GroupDetails DETAILS = new GroupDetails(WITH_GUEST, REVISION, Instant.EPOCH);
+		private static final Group.Member REMOVED = WITH_GUEST.members().get(GUEST_ID).toBuilder().active(false).build();
+		private static final Group EXPECTED_GROUP = WITH_GUEST.toBuilder()
+				.members(WITH_GUEST.members().newWithKeyValue(GUEST_ID, REMOVED))
+				.build();
+
+		/** Runs the atomic callback at a known activity time. */
+		@BeforeEach
+		void setUp() {
+			when(clock.instant()).thenReturn(Instant.EPOCH);
+			doAnswer(call -> {
+				Runnable operation = call.getArgument(0);
+				operation.run();
+				return null;
+			}).when(atomicExecutor).executeAtomically(org.mockito.ArgumentMatchers.any(Runnable.class));
+		}
+
+		/** The inactive membership and removal activity retain the original ID and name. */
+		@Test
+		void retainsHistoricalIdentity() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(DETAILS));
+
+			groupService.removePlaceholder(GROUP_ID, GUEST_ID, ACTOR_ID);
+
+			verify(groupRepository).updateGroup(EXPECTED_GROUP, Instant.EPOCH, REVISION);
+			ArgumentCaptor<Activity.ParticipantRemoved> activity = ArgumentCaptor.forClass(Activity.ParticipantRemoved.class);
+			verify(activityRepository).createActivity(eq(GROUP_ID), activity.capture());
+			assertThat(activity.getValue().participantId()).isEqualTo(GUEST_ID);
+			assertThat(activity.getValue().name()).isEqualTo("Guest");
+			assertThat(activity.getValue().metadata().actorId()).isEqualTo(ACTOR_ID);
+			assertThat(activity.getValue().metadata().createdAt()).isEqualTo(Instant.EPOCH);
+		}
+
+		/** An outstanding payment prevents both the membership write and the activity entry. */
+		@Test
+		void rejectsOutstandingPayments() {
+			Group unsettled = WITH_GUEST.toBuilder()
+					.balances(new Group.Balances(Maps.immutable.of(ACTOR_ID, -42L, GUEST_ID, 42L),
+							Lists.immutable.of(new Group.Obligation(ACTOR_ID, GUEST_ID, 42L))))
+					.build();
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(new GroupDetails(unsettled, REVISION, Instant.EPOCH)));
+
+			assertThatThrownBy(() -> groupService.removePlaceholder(GROUP_ID, GUEST_ID, ACTOR_ID))
+					.isInstanceOf(OutstandingPaymentsException.class);
+			verify(groupRepository).getGroup(GROUP_ID);
+			verifyNoMoreInteractions(groupRepository);
+			verifyNoInteractions(activityRepository);
+		}
+
+		/** Only active account members can remove a placeholder. */
+		@Test
+		void rejectsNonmember() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(DETAILS));
+			assertThatThrownBy(() -> groupService.removePlaceholder(GROUP_ID, GUEST_ID, OTHER_ID))
+					.isInstanceOf(ForbiddenException.class);
+			verifyNoInteractions(activityRepository);
+		}
+
+		/** Repeating removal cannot produce duplicate activity. */
+		@Test
+		void rejectsRemovedPlaceholder() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(new GroupDetails(EXPECTED_GROUP, REVISION, Instant.EPOCH)));
+			assertThatThrownBy(() -> groupService.removePlaceholder(GROUP_ID, GUEST_ID, ACTOR_ID))
+					.isInstanceOf(RecordNotFoundException.class);
+			verifyNoInteractions(activityRepository);
+		}
+	}
 }

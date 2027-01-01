@@ -19,6 +19,7 @@ import com.kihtrak.cashbalancer.groups.application.GroupService;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem.MemberSummary;
 import com.kihtrak.cashbalancer.groups.application.InactiveMemberObligationException;
 import com.kihtrak.cashbalancer.groups.application.NotPlaceholderException;
+import com.kihtrak.cashbalancer.groups.application.OutstandingPaymentsException;
 import com.kihtrak.cashbalancer.groups.application.UnsupportedCurrencyException;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
@@ -83,6 +84,11 @@ class GroupController implements GroupsApi {
 	@ExceptionHandler(RecordNotFoundException.class)
 	private ResponseEntity<Error> groupResourceNotFound() {
 		return ResponseEntity.status(404).body(new Error("NOT_FOUND", "Group or participant not found"));
+	}
+
+	@ExceptionHandler(OutstandingPaymentsException.class)
+	private ResponseEntity<Error> outstandingPayments() {
+		return ResponseEntity.status(409).body(new Error("CONFLICT", "Participant has outstanding payments"));
 	}
 
 	@ExceptionHandler(NotPlaceholderException.class)
@@ -182,7 +188,8 @@ class GroupController implements GroupsApi {
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Void> removePlaceholder(UUID groupId, UUID participantId, UUID userId) {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+		groupService.removePlaceholder(groupId, participantId, userId);
+		return ResponseEntity.noContent().build();
 	}
 
 	/** {@inheritDoc} */

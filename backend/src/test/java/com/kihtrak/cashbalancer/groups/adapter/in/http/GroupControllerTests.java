@@ -169,4 +169,14 @@ class GroupControllerTests {
 
 		assertThat(response).isEqualTo(ResponseEntity.ok(expected));
 	}
+
+	/** Removing the requested participant returns an empty 204. */
+	@Test
+	void removesPlaceholder() {
+		ResponseEntity<Void> response = groupController.removePlaceholder(GROUP_ID, PARTICIPANT_ID, USER_ID);
+
+		verify(groupService).removePlaceholder(GROUP_ID, PARTICIPANT_ID, USER_ID);
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+		assertThat(response.getBody()).isNull();
+	}
 }
