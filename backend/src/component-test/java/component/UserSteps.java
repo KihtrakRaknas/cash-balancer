@@ -35,6 +35,7 @@ class UserSteps {
 	private RestTestClient.ResponseSpec response;
 	private UUID userId;
 	private Group createdGroup;
+	private Participant createdPlaceholder;
 
 	UserSteps(@LocalServerPort int port) {
 		// Observe the first response, including 429, without automatic retries.
@@ -550,5 +551,48 @@ class UserSteps {
 		assertThat(group.getMembers()).contains(participant);
 		assertThat(group.getBalances()).filteredOn(balance -> balance.getParticipantId().equals(participant.getParticipantId()))
 				.singleElement().satisfies(balance -> assertThat(balance.getAmountMinor()).isZero());
+	}
+
+	/**
+	 * Edits the participant returned by the preceding placeholder creation request.
+	 *
+	 * @param patch JSON merge patch
+	 */
+	@When("I rename the new placeholder with {string}")
+	void renameCreatedPlaceholder(String patch) {
+		createdPlaceholder = response.expectStatus().isCreated().expectBody(Participant.class).returnResult().getResponseBody();
+		renameParticipant(createdPlaceholder.getParticipantId(), patch);
+	}
+
+	/** Attempts to rename the registered group creator through the placeholder endpoint. */
+	@When("I try to rename my linked membership as a placeholder")
+	void renameLinkedMember() {
+		createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
+		renameParticipant(userId, "{\"name\":\"Sam\"}");
+	}
+
+	/** Attempts to rename a participant missing from the new group. */
+	@When("I try to rename a missing placeholder")
+	void renameMissingParticipant() {
+		createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
+		renameParticipant(UUID.randomUUID(), "{\"name\":\"Sam\"}");
+	}
+
+	private void renameParticipant(UUID participantId, String patch) {
+		response = client.patch().uri("/api/v1/groups/{groupId}/members/{participantId}",
+						createdGroup.getGroupId(), participantId)
+				.headers(headers -> headers.setBearerAuth("first"))
+				.contentType(MediaType.parseMediaType("application/merge-patch+json")).body(patch).exchange();
+	}
+
+	/**
+	 * Confirms only the display name changed.
+	 *
+	 * @param name expected display name
+	 */
+	@Then("the same placeholder is returned with the name {string}")
+	void renamedPlaceholder(String name) {
+		Participant expected = new Participant(createdPlaceholder.getParticipantId(), name, true, true);
+		response.expectBody(Participant.class).isEqualTo(expected);
 	}
 }

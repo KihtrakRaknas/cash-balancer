@@ -267,6 +267,64 @@ public class GroupService {
 		} catch (StaleRevisionException failure) {
 			throw new WriteFailureException("Group changed during placeholder creation", failure);
 		}
+		return buildPlaceholderSummary(participantId, name);
+	}
+
+	/**
+	 * Renames an active placeholder and records the previous and replacement names together.
+	 * A repeated name leaves the revision and history unchanged.
+	 *
+	 * @param groupId group containing the placeholder
+	 * @param participantId placeholder to rename
+	 * @param userId active account requesting the rename
+	 * @param name replacement display name
+	 * @return the active placeholder with its current display name
+	 * @throws RecordNotFoundException if the group or active participant does not exist
+	 * @throws ForbiddenException if the requester is not an active member
+	 * @throws NotPlaceholderException if the participant is linked to an account
+	 * @throws ReadFailureException if the group cannot be read
+	 * @throws WriteFailureException if the group and activity cannot be committed
+	 */
+	public MemberSummary renamePlaceholder(UUID groupId, UUID participantId, UUID userId, String name) {
+		Instant renamedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+		ActivityMetadata metadata = new ActivityMetadata(UUID.randomUUID(), userId, renamedAt);
+		Optional<String> newName = Optional.of(name);
+		try {
+			atomicExecutor.executeAtomically(() -> {
+				GroupDetails details = getGroupForMemberOrThrow(groupId, userId);
+				Group group = details.group();
+				Group.Member placeholder = getActivePlaceholderOrThrow(group, participantId);
+				if (placeholder.placeholderName().equals(newName)) {
+					return;
+				}
+				Group.Member renamed = placeholder.toBuilder().placeholderName(newName).build();
+				Group updated = group.toBuilder()
+						.members(group.members().newWithKeyValue(participantId, renamed))
+						.build();
+				Change<String> nameChange = new Change<>(placeholder.placeholderName(), newName);
+				groupRepository.updateGroup(updated, renamedAt, details.revision());
+				activityRepository.createActivity(groupId, new Activity.ParticipantRenamed(metadata, participantId, nameChange));
+			});
+		} catch (StaleRevisionException failure) {
+			throw new WriteFailureException("Group changed during placeholder rename", failure);
+		}
+		return buildPlaceholderSummary(participantId, name);
+	}
+
+	/** Former participants are retained for history and cannot be edited as current members. */
+	private Group.Member getActivePlaceholderOrThrow(Group group, UUID participantId) {
+		Group.Member participant = group.members().get(participantId);
+		if (participant == null || !participant.active()) {
+			throw new RecordNotFoundException("Participant not found");
+		}
+		if (!participant.isPlaceholder()) {
+			throw new NotPlaceholderException();
+		}
+		return participant;
+	}
+
+	/** Placeholder names belong to the group and have no linked profile image. */
+	private MemberSummary buildPlaceholderSummary(UUID participantId, String name) {
 		return MemberSummary.builder()
 				.participantId(participantId)
 				.name(name)

@@ -6,6 +6,7 @@ import com.kihtrak.cashbalancer.generated.model.GroupSummary;
 import com.kihtrak.cashbalancer.generated.model.GroupUpdate;
 import com.kihtrak.cashbalancer.generated.model.Participant;
 import com.kihtrak.cashbalancer.generated.model.PlaceholderCreate;
+import com.kihtrak.cashbalancer.generated.model.RenamePlaceholder;
 import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem;
@@ -33,6 +34,7 @@ class GroupControllerTests {
 
 	private static final UUID GROUP_ID = UUID.randomUUID();
 	private static final UUID USER_ID = UUID.randomUUID();
+	private static final UUID PARTICIPANT_ID = UUID.randomUUID();
 
 	@Mock
 	private GroupService groupService;
@@ -153,5 +155,18 @@ class GroupControllerTests {
 
 		assertThat(response.getStatusCode().value()).isEqualTo(201);
 		assertThat(response.getBody()).isEqualTo(expected);
+	}
+
+	/** The rename returns the converted participant with status 200. */
+	@Test
+	void renamesPlaceholder() {
+		Participant expected = new Participant(PARTICIPANT_ID, "Sam", true, true);
+		when(groupService.renamePlaceholder(GROUP_ID, PARTICIPANT_ID, USER_ID, "Sam")).thenReturn(memberSummary);
+		when(memberSummaryToParticipantConverter.convert(memberSummary)).thenReturn(expected);
+
+		ResponseEntity<Participant> response = groupController.renamePlaceholder(
+				GROUP_ID, PARTICIPANT_ID, new RenamePlaceholder("Sam"), USER_ID);
+
+		assertThat(response).isEqualTo(ResponseEntity.ok(expected));
 	}
 }

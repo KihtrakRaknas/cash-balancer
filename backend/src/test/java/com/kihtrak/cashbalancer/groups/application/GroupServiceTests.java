@@ -594,4 +594,84 @@ class GroupServiceTests {
 			verifyNoInteractions(activityRepository);
 		}
 	}
+
+	@Nested
+	class RenamePlaceholder {
+		private static final Group WITH_GUEST = GROUP.addPlaceholder(GUEST_ID, "Guest");
+		private static final GroupDetails DETAILS = new GroupDetails(WITH_GUEST, REVISION, Instant.EPOCH);
+		private static final Group EXPECTED_GROUP = GROUP.addPlaceholder(GUEST_ID, "Sam");
+
+		/** Runs the atomic callback with a fixed activity time. */
+		@BeforeEach
+		void setUp() {
+			when(clock.instant()).thenReturn(Instant.EPOCH);
+			doAnswer(call -> {
+				Runnable operation = call.getArgument(0);
+				operation.run();
+				return null;
+			}).when(atomicExecutor).executeAtomically(org.mockito.ArgumentMatchers.any(Runnable.class));
+		}
+
+		/** The group and its history record the rename under the original participant ID. */
+		@Test
+		void recordsNameChange() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(DETAILS));
+
+			GroupSummaryItem.MemberSummary result = groupService.renamePlaceholder(GROUP_ID, GUEST_ID, ACTOR_ID, "Sam");
+
+			assertThat(result.participantId()).isEqualTo(GUEST_ID);
+			assertThat(result.name()).isEqualTo("Sam");
+			verify(groupRepository).updateGroup(EXPECTED_GROUP, Instant.EPOCH, REVISION);
+			ArgumentCaptor<Activity.ParticipantRenamed> activity = ArgumentCaptor.forClass(Activity.ParticipantRenamed.class);
+			verify(activityRepository).createActivity(eq(GROUP_ID), activity.capture());
+			assertThat(activity.getValue().participantId()).isEqualTo(GUEST_ID);
+			assertThat(activity.getValue().name()).isEqualTo(new Change<>(Optional.of("Guest"), Optional.of("Sam")));
+			assertThat(activity.getValue().metadata().actorId()).isEqualTo(ACTOR_ID);
+			assertThat(activity.getValue().metadata().createdAt()).isEqualTo(Instant.EPOCH);
+		}
+
+		/** Repeating a name returns the participant without advancing the revision or history. */
+		@Test
+		void skipsUnchangedName() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(DETAILS));
+
+			GroupSummaryItem.MemberSummary result = groupService.renamePlaceholder(GROUP_ID, GUEST_ID, ACTOR_ID, "Guest");
+
+			assertThat(result.name()).isEqualTo("Guest");
+			verify(groupRepository).getGroup(GROUP_ID);
+			verifyNoMoreInteractions(groupRepository);
+			verifyNoInteractions(activityRepository);
+		}
+
+		/** Group membership is checked before looking up the target. */
+		@Test
+		void rejectsNonmember() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(DETAILS));
+			assertThatThrownBy(() -> groupService.renamePlaceholder(GROUP_ID, ACTOR_ID, OTHER_ID, "Sam"))
+					.isInstanceOf(ForbiddenException.class);
+			verifyNoInteractions(activityRepository);
+		}
+
+		/** Linked participants keep their profile names. */
+		@Test
+		void rejectsLinkedAccount() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(DETAILS));
+			assertThatThrownBy(() -> groupService.renamePlaceholder(GROUP_ID, ACTOR_ID, ACTOR_ID, "Sam"))
+					.isInstanceOf(NotPlaceholderException.class);
+			verifyNoInteractions(activityRepository);
+		}
+
+		/** A removed placeholder keeps its historical display name. */
+		@Test
+		void rejectsRemovedPlaceholder() {
+			Group.Member removed = WITH_GUEST.members().get(GUEST_ID).toBuilder().active(false).build();
+			Group group = WITH_GUEST.toBuilder()
+					.members(WITH_GUEST.members().newWithKeyValue(GUEST_ID, removed))
+					.build();
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(new GroupDetails(group, REVISION, Instant.EPOCH)));
+			assertThatThrownBy(() -> groupService.renamePlaceholder(GROUP_ID, GUEST_ID, ACTOR_ID, "Sam"))
+					.isInstanceOf(RecordNotFoundException.class);
+			verifyNoInteractions(activityRepository);
+		}
+	}
 }

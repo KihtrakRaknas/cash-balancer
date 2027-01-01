@@ -18,6 +18,7 @@ import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem.MemberSummary;
 import com.kihtrak.cashbalancer.groups.application.InactiveMemberObligationException;
+import com.kihtrak.cashbalancer.groups.application.NotPlaceholderException;
 import com.kihtrak.cashbalancer.groups.application.UnsupportedCurrencyException;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
@@ -80,8 +81,13 @@ class GroupController implements GroupsApi {
 	}
 
 	@ExceptionHandler(RecordNotFoundException.class)
-	private ResponseEntity<Error> groupNotFound() {
-		return ResponseEntity.status(404).body(new Error("NOT_FOUND", "Group not found"));
+	private ResponseEntity<Error> groupResourceNotFound() {
+		return ResponseEntity.status(404).body(new Error("NOT_FOUND", "Group or participant not found"));
+	}
+
+	@ExceptionHandler(NotPlaceholderException.class)
+	private ResponseEntity<Error> notPlaceholder() {
+		return ResponseEntity.status(409).body(new Error("CONFLICT", "Participant is linked to an account"));
 	}
 
 	@ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class,
@@ -183,7 +189,8 @@ class GroupController implements GroupsApi {
 	@Override
 	public ResponseEntity<Participant> renamePlaceholder(
 			UUID groupId, UUID participantId, RenamePlaceholder renamePlaceholder, UUID userId) {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+		MemberSummary member = groupService.renamePlaceholder(groupId, participantId, userId, renamePlaceholder.getName());
+		return ResponseEntity.ok(memberSummaryToParticipantConverter.convert(member));
 	}
 
 	/** {@inheritDoc} */
