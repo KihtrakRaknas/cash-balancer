@@ -123,4 +123,14 @@ class GroupControllerTests {
 		assertThat(response.getStatusCode().value()).isEqualTo(204);
 		assertThat(response.getBody()).isNull();
 	}
+
+	/** Removal targets the authenticated member's group and returns an empty 204. */
+	@Test
+	void deleteGroupImageReturnsNoContent() {
+		ResponseEntity<Void> response = groupController.deleteGroupImage(GROUP_ID, USER_ID);
+
+		verify(groupService).deleteGroupImage(GROUP_ID, USER_ID);
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+		assertThat(response.getBody()).isNull();
+	}
 }

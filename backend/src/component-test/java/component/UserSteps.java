@@ -330,10 +330,33 @@ class UserSteps {
 	 */
 	@When("I upload {string} as the group image")
 	void uploadGroupImage(String kind) throws IOException {
+		uploadImage(groupImagePath(), kind);
+	}
+
+	/** Removes the image from the group created in this scenario. */
+	@When("I delete the group image")
+	void deleteGroupImage() {
+		response = client.delete().uri(groupImagePath())
+				.headers(headers -> headers.setBearerAuth("first")).exchange();
+	}
+
+	/**
+	 * Requests image deletion for a specific group.
+	 *
+	 * @param groupId group identifier from the request path
+	 */
+	@When("I delete the image for group {string}")
+	void deleteGroupImageById(String groupId) {
+		response = client.delete().uri("/api/v1/groups/{groupId}/image", groupId)
+				.headers(headers -> headers.setBearerAuth("first")).exchange();
+	}
+
+	/** Retains the group ID across successive image requests. */
+	private String groupImagePath() {
 		if (createdGroup == null) {
 			createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
 		}
-		uploadImage("/api/v1/groups/" + createdGroup.getGroupId() + "/image", kind);
+		return "/api/v1/groups/" + createdGroup.getGroupId() + "/image";
 	}
 
 	/** Retrieves the group after the upload has completed. */

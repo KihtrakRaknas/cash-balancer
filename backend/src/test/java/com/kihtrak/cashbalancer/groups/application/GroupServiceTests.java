@@ -467,4 +467,85 @@ class GroupServiceTests {
 			verifyNoMoreInteractions(imageStorage);
 		}
 	}
+
+	@Nested
+	class DeleteGroupImage {
+		private static final GroupDetails WITH_IMAGE = new GroupDetails(TRIP, REVISION, Instant.EPOCH);
+		private static final GroupDetails WITHOUT_IMAGE = new GroupDetails(GROUP, REVISION, Instant.EPOCH);
+		private static final Group EXPECTED_GROUP = TRIP.toBuilder().imageKey(Optional.empty()).build();
+
+		/** Storage cleanup must wait for the transaction callback to finish. */
+		@BeforeEach
+		void setUp() {
+			when(clock.instant()).thenReturn(Instant.EPOCH);
+			when(atomicExecutor.executeAtomically(org.mockito.ArgumentMatchers.<Supplier<Optional<String>>>any()))
+					.thenAnswer(call -> {
+						Supplier<Optional<String>> operation = call.getArgument(0);
+						Optional<String> previous = operation.get();
+						verifyNoInteractions(imageStorage);
+						return previous;
+					});
+		}
+
+		/** Removal saves the cleared key and activity before deleting the previous image. */
+		@Test
+		void removesExistingImage() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(WITH_IMAGE));
+
+			groupService.deleteGroupImage(GROUP_ID, ACTOR_ID);
+
+			verify(groupRepository).updateGroup(EXPECTED_GROUP, Instant.EPOCH, REVISION);
+			ArgumentCaptor<Activity.GroupImageRemoved> activity = ArgumentCaptor.forClass(Activity.GroupImageRemoved.class);
+			verify(activityRepository).createActivity(eq(GROUP_ID), activity.capture());
+			assertThat(activity.getValue().groupId()).isEqualTo(GROUP_ID);
+			assertThat(activity.getValue().metadata().actorId()).isEqualTo(ACTOR_ID);
+			assertThat(activity.getValue().metadata().createdAt()).isEqualTo(Instant.EPOCH);
+			verify(imageStorage).deleteImage("photo");
+		}
+
+		/** Repeated removal leaves the revision and activity history unchanged. */
+		@Test
+		void skipsMissingImage() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(WITHOUT_IMAGE));
+
+			groupService.deleteGroupImage(GROUP_ID, ACTOR_ID);
+
+			verify(groupRepository).getGroup(GROUP_ID);
+			verifyNoMoreInteractions(groupRepository);
+			verifyNoInteractions(activityRepository, imageStorage);
+		}
+
+		/** Membership is required even when the group has no image. */
+		@Test
+		void rejectsNonmember() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(WITHOUT_IMAGE));
+
+			assertThatThrownBy(() -> groupService.deleteGroupImage(GROUP_ID, OTHER_ID))
+					.isInstanceOf(ForbiddenException.class);
+			verifyNoInteractions(activityRepository, imageStorage);
+		}
+
+		/** A failed database write leaves the stored object available. */
+		@Test
+		void retainsImageOnWriteFailure() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(WITH_IMAGE));
+			doThrow(new WriteFailureException("Timeout", new IOException())).when(groupRepository)
+					.updateGroup(EXPECTED_GROUP, Instant.EPOCH, REVISION);
+
+			assertThatThrownBy(() -> groupService.deleteGroupImage(GROUP_ID, ACTOR_ID))
+					.isInstanceOf(WriteFailureException.class);
+			verifyNoInteractions(imageStorage);
+		}
+
+		/** A cleanup failure does not turn a committed removal into a failed request. */
+		@Test
+		void toleratesCleanupFailure() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(WITH_IMAGE));
+			doThrow(new WriteFailureException("Unavailable", new IOException())).when(imageStorage).deleteImage("photo");
+
+			groupService.deleteGroupImage(GROUP_ID, ACTOR_ID);
+
+			verify(imageStorage).deleteImage("photo");
+		}
+	}
 }

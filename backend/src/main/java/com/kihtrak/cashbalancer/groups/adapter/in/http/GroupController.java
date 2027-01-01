@@ -121,7 +121,8 @@ class GroupController implements GroupsApi {
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Void> deleteGroupImage(UUID groupId, UUID userId) {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+		groupService.deleteGroupImage(groupId, userId);
+		return ResponseEntity.noContent().build();
 	}
 
 	/** {@inheritDoc} */

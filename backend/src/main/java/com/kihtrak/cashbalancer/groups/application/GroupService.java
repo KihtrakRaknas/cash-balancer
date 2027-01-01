@@ -258,32 +258,57 @@ public class GroupService {
 		getGroupForMemberOrThrow(groupId, userId);
 		byte[] jpeg = imageService.sanitizeJpeg(input);
 		String key = imageStorage.uploadJpegImage(ImageType.GROUP, jpeg);
+		changeGroupImage(groupId, userId, Optional.of(key));
+	}
+
+	/**
+	 * Removes the group image and records its removal. An absent image leaves the group unchanged.
+	 * Storage cleanup is best effort after the database commit.
+	 *
+	 * @param groupId group whose image should be removed
+	 * @param userId active member requesting removal
+	 * @throws RecordNotFoundException if the group does not exist
+	 * @throws ForbiddenException if the account is not an active member
+	 * @throws ReadFailureException if the group cannot be read
+	 * @throws WriteFailureException if the commit cannot be confirmed
+	 */
+	public void deleteGroupImage(UUID groupId, UUID userId) {
+		changeGroupImage(groupId, userId, Optional.empty());
+	}
+
+	/** Commits the image reference and its activity together before removing any superseded object. */
+	private void changeGroupImage(UUID groupId, UUID userId, Optional<String> newKey) {
 		Instant updatedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
 		ActivityMetadata metadata = new ActivityMetadata(UUID.randomUUID(), userId, updatedAt);
-		Activity.GroupImageUpdated activity = new Activity.GroupImageUpdated(metadata, groupId);
+		Activity activity = newKey.isPresent()
+				? new Activity.GroupImageUpdated(metadata, groupId)
+				: new Activity.GroupImageRemoved(metadata, groupId);
 		Optional<String> previous;
 		try {
 			previous = atomicExecutor.executeAtomically(() -> {
 				// Membership and the previous image may have changed during the upload.
 				GroupDetails details = getGroupForMemberOrThrow(groupId, userId);
-				Group updated = details.group().toBuilder().imageKey(Optional.of(key)).build();
+				if (details.group().imageKey().equals(newKey)) {
+					return Optional.empty();
+				}
+				Group updated = details.group().toBuilder().imageKey(newKey).build();
 				groupRepository.updateGroup(updated, updatedAt, details.revision());
 				activityRepository.createActivity(groupId, activity);
 				return details.group().imageKey();
 			});
 		} catch (StaleRevisionException failure) {
 			// This revision was read within the same transaction, never supplied by the client.
-			deleteUnusedGroupImage(key);
+			newKey.ifPresent(this::deleteUnusedGroupImage);
 			throw new WriteFailureException("Group image update lost its revision", failure);
 		} catch (RecordNotFoundException | ForbiddenException | ReadFailureException | DuplicateRecordException failure) {
 			// Only discard a new upload after a definite rejection. A timed-out commit may still reference it.
-			deleteUnusedGroupImage(key);
+			newKey.ifPresent(this::deleteUnusedGroupImage);
 			throw failure;
 		}
 		previous.ifPresent(this::deleteUnusedGroupImage);
 	}
 
-	/** Cleanup failure cannot undo a committed replacement or obscure the original rejection. */
+	/** Cleanup failure cannot undo a committed image change or obscure the original rejection. */
 	private void deleteUnusedGroupImage(String key) {
 		try {
 			imageStorage.deleteImage(key);
