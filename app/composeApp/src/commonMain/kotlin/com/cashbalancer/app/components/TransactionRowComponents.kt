@@ -97,12 +97,14 @@ fun TransactionSummaryRow(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (showStatusPills && tx.isReceipt) {
-                            val (pillText, pillTone) = when {
-                                !tx.resolved -> "Unresolved" to PillTone.AMBER
-                                needsMyReview -> "Needs review" to PillTone.AMBER
-                                else -> "Resolved" to PillTone.GREEN
+                            val pillLabel = when {
+                                !tx.resolved -> "${tx.unassignedCount} unassigned"
+                                needsMyReview -> "Needs review"
+                                else -> null
                             }
-                            StatusPill(text = pillText, tone = pillTone)
+                            if (pillLabel != null) {
+                                StatusPill(text = pillLabel, tone = PillTone.AMBER)
+                            }
                         }
                     }
                     Spacer(Modifier.height(2.dp))
@@ -172,7 +174,7 @@ fun TransactionSummaryRow(
                 group.participantById(tx.fromParticipantId)?.firstName ?: "Member"
             }
             val toName = if (tx.toParticipantId == currentUserId) {
-                "You"
+                "you"
             } else {
                 group.participantById(tx.toParticipantId)?.firstName ?: "Member"
             }

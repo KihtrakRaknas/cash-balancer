@@ -501,13 +501,14 @@ fun EditReceiptItemSheet(state: AppStateHolder) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Split ${quantity}x into separate items (~$eachApprox ea.)",
+                            text = "Split into $quantity items (~$eachApprox ea.)",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = CBColors.Action,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
                         Text(
-                            text = "Unroll \u203a",
+                            text = "Split \u203a",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = CBColors.Action,

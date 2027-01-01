@@ -377,12 +377,10 @@ fun AppSettingsScreen(state: AppStateHolder) {
             }
 
             Text(
-                text = "ACCOUNT & NOTIFICATIONS",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.7.sp,
-                color = CBColors.AvatarGreen,
-                modifier = Modifier.padding(horizontal = 2.dp),
+                text = "Account & Notifications",
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = CBColors.Ink,
             )
 
             CreamCard(contentPadding = 15.dp) {

@@ -54,6 +54,7 @@ import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.CurrencyPicker
 import com.cashbalancer.app.components.CurrencyPickerStyle
 import com.cashbalancer.app.components.DashedDivider
+import com.cashbalancer.app.components.GroupArtworkAvatar
 import com.cashbalancer.app.components.InfoBanner
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.PersonAvatar
@@ -374,11 +375,16 @@ fun ReceiptChooseGroupScreen(state: AppStateHolder) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(11.dp),
                             ) {
-                                AvatarStack(others.ifEmpty { group.activeMembers }, size = 33.dp)
+                                val artwork = group.artwork
+                                if (artwork != null) {
+                                    GroupArtworkAvatar(preset = artwork, size = 36.dp)
+                                } else {
+                                    AvatarStack(others.ifEmpty { group.activeMembers }, size = 33.dp)
+                                }
                                 Column {
                                     Text(group.name, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                                    val meta = "${group.activeMembers.size} people" +
-                                        if (group.myBalanceMinor == 0L) " \u00b7 settled" else ""
+                                    val memberCount = group.activeMembers.size
+                                    val meta = "$memberCount ${if (memberCount == 1) "person" else "people"}"
                                     Text(meta, fontSize = 12.sp, color = CBColors.TextSubtle)
                                 }
                             }

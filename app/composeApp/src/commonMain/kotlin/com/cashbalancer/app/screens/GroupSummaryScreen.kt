@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.CircleIconButton
 import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.DashedDivider
+import com.cashbalancer.app.components.GroupArtworkAvatar
 import com.cashbalancer.app.components.LiquidGlassPill
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.PersonAvatar
@@ -124,9 +125,13 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        if (group.artwork != null) {
+                            GroupArtworkAvatar(preset = group.artwork, size = 40.dp)
+                            Spacer(Modifier.height(6.dp))
+                        }
                         Text(
                             text = group.name,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             color = CBColors.TextMuted,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -307,12 +312,10 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                 }
 
                 Text(
-                    text = "ACTIVITY",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.7.sp,
-                    color = CBColors.AvatarGreen,
-                    modifier = Modifier.padding(horizontal = 2.dp),
+                    text = "Activity",
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CBColors.Ink,
                 )
 
                 CreamCard(contentPadding = 15.dp) {

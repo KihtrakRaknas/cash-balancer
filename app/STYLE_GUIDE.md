@@ -103,7 +103,7 @@ These come directly from the global UI alignment audit:
 All onboarding printer motion lives in `components/ReceiptPrinterMotion.kt`:
 
 - **Reuse `ReceiptPrinterController` and `commitAndRipReceipt(...)`** — never create parallel animation state inside a screen.
-- **Forward printing:** Use `ThermalPaperFeedEasing` (`CubicBezierEasing(0.42f, 0.04f, 0.62f, 0.88f)` with 5 subtle stepper micro-pulses) so the paper starts slowly, accelerates modestly, and stays deliberately readable, paired with the sweeping print head and click-stop settle.
+- **Forward printing:** Use `ThermalPaperFeedEasing` (`CubicBezierEasing(0.36f, 0.04f, 0.32f, 1.0f)`) so the paper feeds smoothly out of the anchored black slot without shake or jitter, paired with the sweeping print head.
 - **Rip-out (4-beat sequence):**
   1. Detach lift + emerald dashed cutter flash
   2. Brief hold

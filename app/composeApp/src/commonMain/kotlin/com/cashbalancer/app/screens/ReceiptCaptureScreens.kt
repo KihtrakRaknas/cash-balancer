@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CropFree
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,14 +80,14 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top bar
-            Row(
+            // Top bar with dead-centered sample pill regardless of left/right button width
+            Box(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                contentAlignment = Alignment.Center,
             ) {
                 Surface(
                     modifier = Modifier
+                        .align(Alignment.CenterStart)
                         .clip(CircleShape)
                         .clickable { state.popBack() },
                     shape = CircleShape,
@@ -104,23 +105,39 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                 // Tapping cycles receipt sample in the viewfinder so different receipts can be tested cleanly
                 Surface(
                     modifier = Modifier
+                        .align(Alignment.Center)
                         .clip(CircleShape)
                         .clickable { state.cycleScannerSample() },
                     shape = CircleShape,
                     color = CBColors.Action.copy(alpha = 0.45f),
                     border = BorderStroke(1.dp, Color(0xFF8BE8B5).copy(alpha = 0.45f)),
                 ) {
-                    Text(
-                        text = "Sample: ${sample.merchantTitle} \u21bb",
-                        color = Color(0xFFDDFCE9),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = "Sample: ${sample.merchantTitle}",
+                            color = Color(0xFFDDFCE9),
+                            fontSize = 12.sp,
+                            lineHeight = 13.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Switch sample receipt",
+                            tint = Color(0xFFDDFCE9),
+                            modifier = Modifier.size(13.5.dp),
+                        )
+                    }
                 }
 
                 Surface(
                     modifier = Modifier
+                        .align(Alignment.CenterEnd)
                         .size(36.dp)
                         .clip(CircleShape)
                         .clickable { flashOn = !flashOn },

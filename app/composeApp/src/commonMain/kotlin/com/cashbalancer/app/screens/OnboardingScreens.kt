@@ -164,208 +164,199 @@ fun OnboardingPrinterScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 14.dp)
+                .padding(bottom = 56.dp),
         ) {
-            Column(
+            // Viewport for the emerging receipt paper. Its bottom extends 3.dp into the 6.dp-thick
+            // horizontal black printer slot bar (drawn right on top below) so the ivory paper
+            // emerges directly out of the black line with zero mint gap or visible bottom border.
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = 56.dp),
-                verticalArrangement = Arrangement.Bottom,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // Viewport strictly above the fixed black printer slot (reaches y = 0 at the very top of screen).
-                // Clips top (y = 0) and bottom (printer slot mouth) while leaving generous horizontal margin
-                // so paper drop shadows and subtle tear-off tilt are never side-clipped.
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp)
-                        .drawWithContent {
-                            clipRect(
-                                left = -120f,
-                                top = 0f,
-                                right = size.width + 120f,
-                                bottom = size.height,
-                            ) {
-                                this@drawWithContent.drawContent()
-                            }
-                        },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    val viewportHeightDp = maxHeight
-                    val viewportHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-
-                    // Target height for follow-up sections so each subsequent print pushes the previous
-                    // section upward until only its faded bottom button sits in the ~104.dp header region
-                    // above the dashed zigzag perforation. Welcome uses its cohesive natural receipt height.
-                    val followUpBodyMinHeight: Dp = (viewportHeightDp - 115.dp).coerceIn(480.dp, 665.dp)
-
-                    val paperShape = remember(printer.isTearingOff) {
-                        SerratedReceiptShape(
-                            toothCount = 15,
-                            toothHeight = 10.dp,
-                            bottomRadius = 0.dp,
-                            bottomSerrated = printer.isTearingOff,
-                        )
-                    }
-
-                    // Single continuous ivory receipt paper holding ALL printed sections stacked vertically.
-                    // `unbounded = true` allows the 2- or 3-section paper strip to exceed viewportHeight
-                    // while anchoring its bottom edge flush inside the black printer slot.
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .wrapContentHeight(align = Alignment.Bottom, unbounded = true),
-                    ) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer {
-                                    val lastIdx = sections.lastIndex
-                                    val activeBlockPx = measuredBlockHeightsPx[lastIdx]
-                                        .takeIf { it > 0 }
-                                        ?.toFloat()
-                                        ?: (viewportHeightPx * 0.85f)
-                                    // During the single composition frame before LaunchedEffect resets tear/feed state,
-                                    // suppress stale tear offsets: stay hidden after a Back rip-off (no flash of the
-                                    // previous screen), and hold the prior section steady on forward prints (no blink).
-                                    if (isTransitioningStep) {
-                                        alpha = if (printer.isTearingOff) 0f else 1f
-                                        translationX = 0f
-                                        translationY = if (printer.isTearingOff) viewportHeightPx else activeBlockPx
-                                        rotationZ = 0f
-                                        return@graphicsLayer
-                                    }
-                                    alpha = 1f
-                                    val feedTranslateY = effectiveFeedFraction * activeBlockPx
-                                    // Explicit rip-off: snap 28dp upward off cutter bar to expose serrated bottom,
-                                    // then peel diagonally upward clear of the viewport.
-                                    val detachLiftPx = -printer.detachProgress.value * 28.dp.toPx()
-                                    val flightY = -printer.tearFlightProgress.value * (viewportHeightPx * 1.18f)
-                                    val flightX = printer.tearFlightProgress.value * 22.dp.toPx()
-                                    val jitterX = receiptRollerJitterPx(
-                                        feedDirection = activeDirection,
-                                        effectiveFeedFraction = effectiveFeedFraction,
-                                        maxAmplitudePx = 0.55.dp.toPx(),
-                                    )
-                                    val liftScale = 1f + 0.02f * printer.detachProgress.value
-
-                                    translationX = flightX + jitterX
-                                    translationY = feedTranslateY + detachLiftPx + flightY
-                                    scaleX = liftScale
-                                    scaleY = liftScale
-                                    transformOrigin = TransformOrigin(0.28f, 0.85f)
-                                    rotationZ = if (printer.isTearingOff) {
-                                        1.2f * printer.detachProgress.value + 7.5f * printer.tearFlightProgress.value
-                                    } else {
-                                        0f
-                                    }
-                                },
-                            shape = paperShape,
-                            color = CBColors.Canvas,
-                            border = BorderStroke(1.dp, CBColors.CardBorder),
-                            shadowElevation = if (printer.isTearingOff) (3f + 10f * printer.detachProgress.value).dp else 3.dp,
+                    .padding(start = 6.dp, end = 6.dp, bottom = 3.dp)
+                    .drawWithContent {
+                        clipRect(
+                            left = -120f,
+                            top = 0f,
+                            right = size.width + 120f,
+                            bottom = size.height,
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                sections.forEachIndexed { idx, step ->
-                                    key(step, state.onboardingTearCounter) {
-                                        val isCurrent = idx == sections.lastIndex
-                                        val stepsBehind = sections.lastIndex - idx
+                            this@drawWithContent.drawContent()
+                        }
+                    },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                val viewportHeightDp = maxHeight
+                val viewportHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
-                                        // During paper feed (effectiveFeedFraction: 1f -> 0f), the section
-                                        // directly above the newly printing one starts at 100% opacity and
-                                        // smoothly fades its upper body out while its bottom button settles
-                                        // into the faded non-interactive tail above the zigzag perforation.
-                                        val upperBodyAlpha = when {
-                                            isCurrent -> 1f
-                                            stepsBehind == 1 -> effectiveFeedFraction.coerceIn(0f, 1f)
-                                            else -> 0f
-                                        }
-                                        val tailFadeProgress = when {
-                                            isCurrent -> 0f
-                                            stepsBehind == 1 -> (1f - effectiveFeedFraction).coerceIn(0f, 1f)
-                                            else -> 1f
-                                        }
+                // Target height for follow-up sections so each subsequent print pushes the previous
+                // section upward until only its faded bottom button sits in the ~104.dp header region
+                // above the dashed zigzag perforation. Welcome uses its cohesive natural receipt height.
+                val followUpBodyMinHeight: Dp = (viewportHeightDp - 115.dp).coerceIn(480.dp, 665.dp)
 
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .layout { measurable, incomingConstraints ->
-                                                    val placeable = measurable.measure(incomingConstraints)
-                                                    if (idx < measuredBlockHeightsPx.size) {
-                                                        measuredBlockHeightsPx[idx] = placeable.height
-                                                    }
-                                                    layout(placeable.width, placeable.height) {
-                                                        placeable.placeRelative(0, 0)
-                                                    }
+                val paperShape = remember(printer.isTearingOff) {
+                    SerratedReceiptShape(
+                        toothCount = 15,
+                        toothHeight = 10.dp,
+                        bottomRadius = 0.dp,
+                        bottomSerrated = printer.isTearingOff,
+                    )
+                }
+
+                // Single continuous ivory receipt paper holding ALL printed sections stacked vertically.
+                // `unbounded = true` allows the 2- or 3-section paper strip to exceed viewportHeight
+                // while anchoring its bottom edge flush inside the black printer slot.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .wrapContentHeight(align = Alignment.Bottom, unbounded = true),
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val lastIdx = sections.lastIndex
+                                val activeBlockPx = measuredBlockHeightsPx[lastIdx]
+                                    .takeIf { it > 0 }
+                                    ?.toFloat()
+                                    ?: (viewportHeightPx * 0.85f)
+                                // During the single composition frame before LaunchedEffect resets tear/feed state,
+                                // suppress stale tear offsets: stay hidden after a Back rip-off (no flash of the
+                                // previous screen), and hold the prior section steady on forward prints (no blink).
+                                if (isTransitioningStep) {
+                                    alpha = if (printer.isTearingOff) 0f else 1f
+                                    translationX = 0f
+                                    translationY = if (printer.isTearingOff) viewportHeightPx else activeBlockPx
+                                    rotationZ = 0f
+                                    return@graphicsLayer
+                                }
+                                alpha = 1f
+                                val feedTranslateY = effectiveFeedFraction * activeBlockPx
+                                // Explicit rip-off: lift 40dp upward off cutter bar to expose serrated bottom,
+                                // then peel diagonally upward clear of the viewport.
+                                val detachLiftPx = -printer.detachProgress.value * 40.dp.toPx()
+                                val flightY = -printer.tearFlightProgress.value * (viewportHeightPx * 1.18f)
+                                val flightX = printer.tearFlightProgress.value * 22.dp.toPx()
+                                val liftScale = 1f + 0.015f * printer.detachProgress.value
+
+                                translationX = flightX
+                                translationY = feedTranslateY + detachLiftPx + flightY
+                                scaleX = liftScale
+                                scaleY = liftScale
+                                transformOrigin = TransformOrigin(0.28f, 0.85f)
+                                rotationZ = if (printer.isTearingOff) {
+                                    1.2f * printer.detachProgress.value + 7.5f * printer.tearFlightProgress.value
+                                } else {
+                                    0f
+                                }
+                            },
+                        shape = paperShape,
+                        color = CBColors.Canvas,
+                        border = BorderStroke(1.dp, CBColors.CardBorder),
+                        shadowElevation = if (printer.isTearingOff) (3f + 2f * printer.detachProgress.value).dp else 3.dp,
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            sections.forEachIndexed { idx, step ->
+                                key(step, state.onboardingTearCounter) {
+                                    val isCurrent = idx == sections.lastIndex
+                                    val stepsBehind = sections.lastIndex - idx
+
+                                    // During paper feed (effectiveFeedFraction: 1f -> 0f), the section
+                                    // directly above the newly printing one starts at 100% opacity and
+                                    // smoothly fades its upper body out while its bottom button settles
+                                    // into the faded non-interactive tail above the zigzag perforation.
+                                    val upperBodyAlpha = when {
+                                        isCurrent -> 1f
+                                        stepsBehind == 1 -> effectiveFeedFraction.coerceIn(0f, 1f)
+                                        else -> 0f
+                                    }
+                                    val tailFadeProgress = when {
+                                        isCurrent -> 0f
+                                        stepsBehind == 1 -> (1f - effectiveFeedFraction).coerceIn(0f, 1f)
+                                        else -> 1f
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .layout { measurable, incomingConstraints ->
+                                                val placeable = measurable.measure(incomingConstraints)
+                                                if (idx < measuredBlockHeightsPx.size) {
+                                                    measuredBlockHeightsPx[idx] = placeable.height
                                                 }
-                                                .then(
-                                                    if (!isCurrent) Modifier.clearAndSetSemantics {}
-                                                    else Modifier
-                                                ),
-                                        ) {
-                                            if (idx > 0) {
-                                                ZigzagPerforationDivider(
-                                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                                )
+                                                layout(placeable.width, placeable.height) {
+                                                    placeable.placeRelative(0, 0)
+                                                }
                                             }
+                                            .then(
+                                                if (!isCurrent) Modifier.clearAndSetSemantics {}
+                                                else Modifier
+                                            ),
+                                    ) {
+                                        if (idx > 0) {
+                                            ZigzagPerforationDivider(
+                                                modifier = Modifier.padding(horizontal = 8.dp)
+                                            )
+                                        }
 
-                                            val canAct = isCurrent && !printer.isActionLocked && effectiveFeedFraction < 0.08f
-                                            when (step) {
-                                                OnboardingStep.WELCOME -> WelcomeStripSection(
-                                                    state = state,
-                                                    isCurrentSection = isCurrent,
-                                                    canAct = canAct,
-                                                    upperBodyAlpha = upperBodyAlpha,
-                                                    tailFadeProgress = tailFadeProgress,
-                                                )
-                                                OnboardingStep.VERIFY_PHONE -> VerifyPhoneStripSection(
-                                                    state = state,
-                                                    phoneDisplay = onboarding.phoneDisplay,
-                                                    phoneE164 = onboarding.phoneE164,
-                                                    minSectionHeight = followUpBodyMinHeight,
-                                                    isCurrentSection = isCurrent,
-                                                    canAct = canAct,
-                                                    upperBodyAlpha = upperBodyAlpha,
-                                                    tailFadeProgress = tailFadeProgress,
-                                                    onBackTear = ::runRipBackToPrevious,
-                                                    onSignedInTearExit = ::runRipAndFinishToDashboard,
-                                                )
-                                                OnboardingStep.REGISTRATION -> RegistrationStripSection(
-                                                    state = state,
-                                                    minSectionHeight = followUpBodyMinHeight,
-                                                    isCurrentSection = isCurrent,
-                                                    canAct = canAct,
-                                                    upperBodyAlpha = upperBodyAlpha,
-                                                    tailFadeProgress = tailFadeProgress,
-                                                    onBackTear = ::runRipBackToPrevious,
-                                                    onRegisteredTearExit = ::runRipAndFinishToDashboard,
-                                                )
-                                            }
+                                        val canAct = isCurrent && !printer.isActionLocked && effectiveFeedFraction < 0.08f
+                                        when (step) {
+                                            OnboardingStep.WELCOME -> WelcomeStripSection(
+                                                state = state,
+                                                isCurrentSection = isCurrent,
+                                                canAct = canAct,
+                                                upperBodyAlpha = upperBodyAlpha,
+                                                tailFadeProgress = tailFadeProgress,
+                                            )
+                                            OnboardingStep.VERIFY_PHONE -> VerifyPhoneStripSection(
+                                                state = state,
+                                                phoneDisplay = onboarding.phoneDisplay,
+                                                phoneE164 = onboarding.phoneE164,
+                                                minSectionHeight = followUpBodyMinHeight,
+                                                isCurrentSection = isCurrent,
+                                                canAct = canAct,
+                                                upperBodyAlpha = upperBodyAlpha,
+                                                tailFadeProgress = tailFadeProgress,
+                                                onBackTear = ::runRipBackToPrevious,
+                                                onSignedInTearExit = ::runRipAndFinishToDashboard,
+                                            )
+                                            OnboardingStep.REGISTRATION -> RegistrationStripSection(
+                                                state = state,
+                                                minSectionHeight = followUpBodyMinHeight,
+                                                isCurrentSection = isCurrent,
+                                                canAct = canAct,
+                                                upperBodyAlpha = upperBodyAlpha,
+                                                tailFadeProgress = tailFadeProgress,
+                                                onBackTear = ::runRipBackToPrevious,
+                                                onRegisteredTearExit = ::runRipAndFinishToDashboard,
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
-
-                    ReceiptPrinterSlotMouthOverlay(
-                        feedDirection = activeDirection,
-                        isTearingOff = printer.isTearingOff,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
                 }
 
-                ReceiptPrinterSlotBar(
+                // Contact shadow resting flush on top of the 6.dp black bar (which overlaps bottom 3.dp of this box)
+                ReceiptPrinterSlotMouthOverlay(
                     feedDirection = activeDirection,
-                    effectiveFeedFraction = effectiveFeedFraction,
-                    printHeadPos = printer.printHeadPos.value,
-                    printSettlePulse = printer.printSettlePulse.value,
-                    cutterFlash = printer.cutterFlash.value,
-                    slotExitProgress = printer.slotExitProgress.value,
+                    isTearingOff = printer.isTearingOff,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 3.dp),
                 )
             }
+
+            ReceiptPrinterSlotBar(
+                feedDirection = activeDirection,
+                effectiveFeedFraction = effectiveFeedFraction,
+                printHeadPos = printer.printHeadPos.value,
+                printSettlePulse = printer.printSettlePulse.value,
+                cutterFlash = printer.cutterFlash.value,
+                slotExitProgress = printer.slotExitProgress.value,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }
@@ -423,7 +414,7 @@ private fun WelcomeStripSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 34.dp, bottom = 22.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 34.dp, bottom = 25.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Branding header + form group
@@ -578,7 +569,7 @@ private fun VerifyPhoneStripSection(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = minSectionHeight)
-            .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 22.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 25.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -820,7 +811,7 @@ private fun RegistrationStripSection(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = minSectionHeight)
-            .padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 22.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 25.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {

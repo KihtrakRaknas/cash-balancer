@@ -176,11 +176,12 @@ fun ActivityFeedScreen(state: AppStateHolder) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Needs Attention", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                    StatusPill(
-                        text = "${needsAttention.size} open",
-                        tone = if (needsAttention.isNotEmpty()) PillTone.AMBER else PillTone.GREEN,
-                    )
+                    val headerTitle = if (needsAttention.isNotEmpty()) {
+                        "Needs Attention (${needsAttention.size})"
+                    } else {
+                        "Needs Attention"
+                    }
+                    Text(headerTitle, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
                 }
 
                 Column(
@@ -201,15 +202,28 @@ fun ActivityFeedScreen(state: AppStateHolder) {
                             val uid = state.currentUserId
                             needsAttention.forEachIndexed { idx, (group, exp) ->
                                 if (idx > 0) DashedDivider(verticalPadding = 10.dp)
-                                val payerName = if (exp.primaryPayerId == uid) {
-                                    "You"
-                                } else {
-                                    group.participantById(exp.primaryPayerId)?.firstName ?: "Member"
-                                }
                                 val needsMyReview = uid in exp.participantIds && uid !in exp.reviewedBy
                                 val waitingNames = exp.participantIds
                                     .filter { it !in exp.reviewedBy && it != uid }
                                     .map { group.participantById(it)?.firstName ?: "Member" }
+                                val statusLine = when {
+                                    exp.unassignedCount > 0 ->
+                                        "${exp.unassignedCount} unassigned ${if (exp.unassignedCount == 1) "item" else "items"}"
+                                    needsMyReview -> "Needs your review"
+                                    waitingNames.isNotEmpty() -> "Waiting on ${waitingNames.joinToString(" & ")}"
+                                    else -> "${exp.reviewedCount}/${exp.participantIds.size} reviewed"
+                                }
+                                val showDistinctGroup = selectedGroup == null &&
+                                    !group.name.equals(exp.title, ignoreCase = true)
+                                val metaLine = buildString {
+                                    if (showDistinctGroup) {
+                                        append(group.name)
+                                        append(" \u00b7 ")
+                                    }
+                                    append(AllocationEngine.formatMinor(exp.totalMinor, group.currency))
+                                    append(" \u00b7 ")
+                                    append(exp.occurredAt)
+                                }
 
                                 Row(
                                     modifier = Modifier
@@ -220,54 +234,30 @@ fun ActivityFeedScreen(state: AppStateHolder) {
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = exp.title,
-                                                fontSize = 14.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = CBColors.Ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
-                                            )
-                                            StatusPill(
-                                                text = if (!exp.resolved) "Unresolved" else "Needs review",
-                                                tone = PillTone.AMBER,
-                                            )
-                                        }
-                                        Spacer(Modifier.height(2.dp))
-                                        val showDistinctGroup = selectedGroup == null &&
-                                            !group.name.equals(exp.title, ignoreCase = true)
-                                        if (showDistinctGroup) {
-                                            Text(
-                                                text = "${group.name} \u00b7 ${exp.occurredAt}",
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = CBColors.TextMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        val metaLine = buildAnnotatedString {
-                                            append("$payerName paid ${AllocationEngine.formatMinor(exp.totalMinor, group.currency)} \u00b7 ")
-                                            if (needsMyReview) {
-                                                withStyle(SpanStyle(color = CBColors.AmberText, fontWeight = FontWeight.SemiBold)) {
-                                                    append("Your review needed")
-                                                }
-                                            } else if (waitingNames.isNotEmpty()) {
-                                                append("Waiting on ${waitingNames.joinToString(" & ")}")
-                                            } else {
-                                                append("${exp.reviewedCount}/${exp.participantIds.size} reviewed")
-                                            }
-                                        }
+                                    Column(
+                                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = exp.title,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CBColors.Ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                         Text(
                                             text = metaLine,
                                             fontSize = 12.sp,
-                                            color = CBColors.TextSubtle,
+                                            color = CBColors.TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = statusLine,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (needsMyReview || exp.unassignedCount > 0) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (needsMyReview || exp.unassignedCount > 0) CBColors.AmberText else CBColors.TextSubtle,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )

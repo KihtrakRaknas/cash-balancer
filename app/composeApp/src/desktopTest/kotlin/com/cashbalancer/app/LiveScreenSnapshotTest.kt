@@ -110,10 +110,15 @@ class LiveScreenSnapshotTest {
                 }
             }
             backRipScene.render(nanoTime = 0L)
+            backRipScene.render(nanoTime = 30_000_000L)
+            backRipScene.render(nanoTime = 60_000_000L)
             backRipScene.render(nanoTime = 1_350_000_000L)
+            backRipScene.render(nanoTime = 1_360_000_000L)
             triggerBackRip.value = true
             backRipScene.render(nanoTime = 1_370_000_000L)
             backRipScene.render(nanoTime = 1_390_000_000L)
+            backRipScene.render(nanoTime = 1_410_000_000L)
+            backRipScene.render(nanoTime = 1_520_000_000L)
             val backRip = backRipScene.render(nanoTime = 1_750_000_000L) // Detached above anchored slot
             File(outputDir, "02c_back_rip_slot_stays.png")
                 .writeBytes(backRip.encodeToData(EncodedImageFormat.PNG)!!.bytes)
@@ -141,14 +146,22 @@ class LiveScreenSnapshotTest {
                 }
             }
             ripScene.render(nanoTime = 0L)
+            ripScene.render(nanoTime = 30_000_000L)
+            ripScene.render(nanoTime = 60_000_000L)
             ripScene.render(nanoTime = 1_350_000_000L)
+            ripScene.render(nanoTime = 1_360_000_000L)
             triggerRip.value = true
             ripScene.render(nanoTime = 1_370_000_000L) // LaunchedEffect starts ripOffAndComplete
             ripScene.render(nanoTime = 1_390_000_000L)
+            ripScene.render(nanoTime = 1_410_000_000L)
+            ripScene.render(nanoTime = 1_520_000_000L)
             val ripDetach = ripScene.render(nanoTime = 1_750_000_000L) // Beat 2: serrated bottom detached above slot
             File(outputDir, "03b_rip_detach.png")
                 .writeBytes(ripDetach.encodeToData(EncodedImageFormat.PNG)!!.bytes)
-            val ripFlight = ripScene.render(nanoTime = 2_350_000_000L) // Beat 3: slow-to-faster diagonal tear-away
+            Thread.sleep(130) // Allow 110ms Beat-2 pause coroutine delay to resume
+            ripScene.render(nanoTime = 1_780_000_000L)
+            ripScene.render(nanoTime = 1_800_000_000L)
+            val ripFlight = ripScene.render(nanoTime = 2_120_000_000L) // Beat 3: slow-to-faster diagonal tear-away
             File(outputDir, "03c_rip_flight.png")
                 .writeBytes(ripFlight.encodeToData(EncodedImageFormat.PNG)!!.bytes)
         } finally {

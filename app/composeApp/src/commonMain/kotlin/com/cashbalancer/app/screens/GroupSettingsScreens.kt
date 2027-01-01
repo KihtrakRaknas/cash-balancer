@@ -103,7 +103,7 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Top bar using shared CenteredNavBar + PillBackButton for consistent back navigation
             CenteredNavBar(
@@ -116,11 +116,11 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                GroupArtworkAvatar(preset = artwork, size = 116.dp)
+                GroupArtworkAvatar(preset = artwork, size = 104.dp)
                 Text(
                     text = group.name,
                     fontSize = 27.sp,
@@ -160,7 +160,7 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                     }
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CBColors.TextSubtle)
                 }
-                HorizontalDivider(color = CBColors.CardBorder.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 13.dp))
+                DashedDivider(verticalPadding = 0.dp, modifier = Modifier.padding(horizontal = 13.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -187,16 +187,14 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
             }
 
             Text(
-                text = "SETTLING UP",
-                fontSize = 12.sp,
+                text = "Settling Up",
+                fontSize = 15.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
-                color = CBColors.TextMuted,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                color = CBColors.Ink,
             )
 
             // Simplify payments card
-            CreamCard(contentPadding = 16.dp) {
+            CreamCard(contentPadding = 15.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -204,7 +202,7 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                 ) {
                     Text(
                         text = "Simplify payments",
-                        fontSize = 16.5.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = CBColors.Ink,
                     )
@@ -221,28 +219,28 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                 }
                 Text(
                     text = "Reduce the number of payments between group members. Everyone\u2019s net balance stays the same.",
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.5.sp,
                     color = CBColors.TextMuted,
                 )
 
-                DashedDivider(verticalPadding = 13.dp)
+                DashedDivider(verticalPadding = 10.dp)
 
-                Text("Example", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                Spacer(Modifier.height(7.dp))
-                Text("Off \u00b7 2 payments", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = CBColors.TextSubtle)
+                Text("Example", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
                 Spacer(Modifier.height(5.dp))
+                Text("Off \u00b7 2 payments", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = CBColors.TextSubtle)
+                Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Alex pays Sam", fontSize = 14.sp, color = CBColors.Ink)
-                    Text("$20", fontSize = 14.sp, color = CBColors.Ink)
+                    Text("Alex pays Sam", fontSize = 13.5.sp, color = CBColors.Ink)
+                    Text("$20", fontSize = 13.5.sp, color = CBColors.Ink)
                 }
-                HorizontalDivider(color = CBColors.CardBorder.copy(alpha = 0.55f), modifier = Modifier.padding(vertical = 6.dp))
+                DashedDivider(verticalPadding = 5.dp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Sam pays Jo", fontSize = 14.sp, color = CBColors.Ink)
-                    Text("$20", fontSize = 14.sp, color = CBColors.Ink)
+                    Text("Sam pays Jo", fontSize = 13.5.sp, color = CBColors.Ink)
+                    Text("$20", fontSize = 13.5.sp, color = CBColors.Ink)
                 }
 
-                Spacer(Modifier.height(11.dp))
+                Spacer(Modifier.height(9.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -253,29 +251,22 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                     ),
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
                             text = "On \u00b7 1 payment",
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = CBColors.Action,
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Alex pays Jo", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                            Text("$20", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
+                            Text("Alex pays Jo", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
+                            Text("$20", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
                         }
                     }
                 }
             }
-
-            Text(
-                text = "This setting applies to everyone in this group.",
-                fontSize = 12.sp,
-                color = CBColors.TextSubtle,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
 
             // Archive / Unarchive action (`PUT/DELETE /groups/{groupId}/members/me/archive`)
             CreamCard(

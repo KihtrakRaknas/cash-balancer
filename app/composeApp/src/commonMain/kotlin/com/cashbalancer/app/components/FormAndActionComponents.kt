@@ -1,6 +1,7 @@
 package com.cashbalancer.app.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,9 +46,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -324,7 +330,7 @@ fun SecondaryOutlineButton(
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(50.dp),
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
         border = BorderStroke(1.5.dp, if (enabled) CBColors.Action else CBColors.InputBorder),
@@ -336,7 +342,7 @@ fun SecondaryOutlineButton(
     ) {
         Text(
             text = text,
-            fontSize = 14.5.sp,
+            fontSize = 15.sp,
             lineHeight = 16.sp,
             maxLines = 1,
             softWrap = false,
@@ -356,7 +362,7 @@ fun DangerOutlineButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(47.dp),
+            .height(50.dp),
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
         border = BorderStroke(1.3.dp, CBColors.RedBorder),
@@ -367,7 +373,7 @@ fun DangerOutlineButton(
     ) {
         Text(
             text = text,
-            fontSize = 14.5.sp,
+            fontSize = 15.sp,
             lineHeight = 16.sp,
             maxLines = 1,
             softWrap = false,
@@ -563,19 +569,113 @@ fun AmountSummaryRow(
 }
 
 data class CountryDialOption(
-    val flag: String,
+    val isoCode: String,
     val code: String,
     val label: String,
 )
 
 val CountryDialOptions = listOf(
-    CountryDialOption("\uD83C\uDDFA\uD83C\uDDF8", "+1", "United States (+1)"),
-    CountryDialOption("\uD83C\uDDE8\uD83C\uDDE6", "+1", "Canada (+1)"),
-    CountryDialOption("\uD83C\uDDEC\uD83C\uDDE7", "+44", "United Kingdom (+44)"),
-    CountryDialOption("\uD83C\uDDEB\uD83C\uDDF7", "+33", "France (+33)"),
-    CountryDialOption("\uD83C\uDDE6\uD83C\uDDFA", "+61", "Australia (+61)"),
-    CountryDialOption("\uD83C\uDDEF\uD83C\uDDF5", "+81", "Japan (+81)"),
+    CountryDialOption("US", "+1", "United States (+1)"),
+    CountryDialOption("CA", "+1", "Canada (+1)"),
+    CountryDialOption("GB", "+44", "United Kingdom (+44)"),
+    CountryDialOption("FR", "+33", "France (+33)"),
+    CountryDialOption("AU", "+61", "Australia (+61)"),
+    CountryDialOption("JP", "+81", "Japan (+81)"),
 )
+
+/**
+ * Vector country flag icon (20x14.dp) so flags render identically across Desktop, iOS, Android,
+ * and web previews without relying on platform color-emoji fonts.
+ */
+@Composable
+fun CountryFlagBadge(
+    isoCode: String,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(2.5.dp)
+    Canvas(
+        modifier = modifier
+            .size(width = 20.dp, height = 14.dp)
+            .clip(shape)
+            .border(0.5.dp, Color(0x26061D13), shape),
+    ) {
+        val w = size.width
+        val h = size.height
+        when (isoCode.uppercase()) {
+            "US" -> {
+                drawRect(Color.White)
+                val stripeH = h / 7f
+                for (i in 0 until 7) {
+                    if (i % 2 == 0) {
+                        drawRect(
+                            color = Color(0xFFD0313D),
+                            topLeft = Offset(0f, i * stripeH),
+                            size = Size(w, stripeH),
+                        )
+                    }
+                }
+                drawRect(
+                    color = Color(0xFF1F3A7D),
+                    topLeft = Offset(0f, 0f),
+                    size = Size(w * 0.45f, stripeH * 4f),
+                )
+            }
+            "CA" -> {
+                drawRect(Color.White)
+                drawRect(Color(0xFFD8262C), topLeft = Offset(0f, 0f), size = Size(w * 0.26f, h))
+                drawRect(Color(0xFFD8262C), topLeft = Offset(w * 0.74f, 0f), size = Size(w * 0.26f, h))
+                val leaf = Path().apply {
+                    moveTo(w * 0.50f, h * 0.22f)
+                    lineTo(w * 0.61f, h * 0.52f)
+                    lineTo(w * 0.53f, h * 0.52f)
+                    lineTo(w * 0.53f, h * 0.76f)
+                    lineTo(w * 0.47f, h * 0.76f)
+                    lineTo(w * 0.47f, h * 0.52f)
+                    lineTo(w * 0.39f, h * 0.52f)
+                    close()
+                }
+                drawPath(leaf, Color(0xFFD8262C))
+            }
+            "GB" -> {
+                drawRect(Color(0xFF1A3A7A))
+                drawLine(Color.White, Offset(0f, 0f), Offset(w, h), strokeWidth = h * 0.22f)
+                drawLine(Color.White, Offset(w, 0f), Offset(0f, h), strokeWidth = h * 0.22f)
+                drawLine(Color(0xFFC8102E), Offset(0f, 0f), Offset(w, h), strokeWidth = h * 0.10f)
+                drawLine(Color(0xFFC8102E), Offset(w, 0f), Offset(0f, h), strokeWidth = h * 0.10f)
+                drawRect(Color.White, topLeft = Offset(w * 0.38f, 0f), size = Size(w * 0.24f, h))
+                drawRect(Color.White, topLeft = Offset(0f, h * 0.35f), size = Size(w, h * 0.30f))
+                drawRect(Color(0xFFC8102E), topLeft = Offset(w * 0.43f, 0f), size = Size(w * 0.14f, h))
+                drawRect(Color(0xFFC8102E), topLeft = Offset(0f, h * 0.41f), size = Size(w, h * 0.18f))
+            }
+            "FR" -> {
+                val third = w / 3f
+                drawRect(Color(0xFF1B3F8B), topLeft = Offset(0f, 0f), size = Size(third, h))
+                drawRect(Color.White, topLeft = Offset(third, 0f), size = Size(third, h))
+                drawRect(Color(0xFFD82934), topLeft = Offset(third * 2f, 0f), size = Size(third, h))
+            }
+            "AU" -> {
+                drawRect(Color(0xFF15367A))
+                // Mini canton cross
+                drawRect(Color.White, topLeft = Offset(w * 0.18f, 0f), size = Size(w * 0.10f, h * 0.50f))
+                drawRect(Color.White, topLeft = Offset(0f, h * 0.19f), size = Size(w * 0.46f, h * 0.12f))
+                drawRect(Color(0xFFC8102E), topLeft = Offset(w * 0.20f, 0f), size = Size(w * 0.06f, h * 0.50f))
+                drawRect(Color(0xFFC8102E), topLeft = Offset(0f, h * 0.22f), size = Size(w * 0.46f, h * 0.06f))
+                drawCircle(Color.White, radius = h * 0.10f, center = Offset(w * 0.23f, h * 0.74f))
+                drawCircle(Color.White, radius = h * 0.06f, center = Offset(w * 0.74f, h * 0.30f))
+                drawCircle(Color.White, radius = h * 0.06f, center = Offset(w * 0.84f, h * 0.50f))
+                drawCircle(Color.White, radius = h * 0.06f, center = Offset(w * 0.72f, h * 0.72f))
+            }
+            "JP" -> {
+                drawRect(Color.White)
+                drawCircle(Color(0xFFBC002D), radius = h * 0.28f, center = Offset(w * 0.50f, h * 0.50f))
+            }
+            else -> {
+                drawRect(CBColors.MintTint)
+                drawRect(CBColors.Action, style = Stroke(width = 1.dp.toPx()))
+            }
+        }
+    }
+}
 
 /**
  * Shared flag + country dial code prefix picker used inside phone number `CBTextField`s.
@@ -595,9 +695,9 @@ fun CountryDialPicker(
                 .then(if (enabled) Modifier.clickable { menuExpanded = true } else Modifier)
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(text = selectedDial.flag, fontSize = 16.sp)
+            CountryFlagBadge(isoCode = selectedDial.isoCode)
             Text(
                 text = selectedDial.code,
                 fontSize = 15.sp,
@@ -610,7 +710,7 @@ fun CountryDialPicker(
                 tint = CBColors.Ink,
                 modifier = Modifier.size(16.dp),
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(2.dp))
             Box(
                 modifier = Modifier
                     .width(1.dp)
@@ -625,7 +725,8 @@ fun CountryDialPicker(
         ) {
             CountryDialOptions.forEachIndexed { idx, opt ->
                 DropdownMenuItem(
-                    text = { Text("${opt.flag}  ${opt.label}", color = CBColors.Ink) },
+                    leadingIcon = { CountryFlagBadge(isoCode = opt.isoCode) },
+                    text = { Text(opt.label, color = CBColors.Ink) },
                     onClick = {
                         onSelectIndex(idx)
                         menuExpanded = false

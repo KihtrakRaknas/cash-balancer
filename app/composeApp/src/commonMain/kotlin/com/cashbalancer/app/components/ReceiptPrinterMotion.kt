@@ -46,18 +46,10 @@ enum class ReceiptFeedDirection {
 }
 
 /**
- * Stepped thermal-printer paper feed curve: starts slowly as the rollers engage, accelerates
- * modestly through the body, and keeps a realistic capped max speed with subtle stepper pulses.
+ * Smooth thermal-printer paper feed curve: starts deliberately as the rollers engage, feeds at
+ * a steady pace through the body, and glides cleanly to a stop without jitter or vibration.
  */
-val ThermalPaperFeedEasing: Easing = Easing { raw ->
-    val t = raw.coerceIn(0f, 1f)
-    if (t <= 0f || t >= 1f) return@Easing t
-    val base = CubicBezierEasing(0.42f, 0.04f, 0.62f, 0.88f).transform(t)
-    // 5 tactile micro-steps that taper out gently as the paper locks at the perforation line
-    val pulseEnvelope = sin(t * PI).toFloat() * (1f - t * 0.55f)
-    val microStep = sin(t * PI * 10.0).toFloat() * 0.014f * pulseEnvelope
-    (base + microStep).coerceIn(0f, 1f)
-}
+val ThermalPaperFeedEasing: Easing = CubicBezierEasing(0.36f, 0.04f, 0.32f, 1.0f)
 
 // Gentle, deliberate detach off the cutter bar (no abrupt snap).
 private val PaperDetachSnapEasing = CubicBezierEasing(0.42f, 0.0f, 0.58f, 1.0f)
@@ -143,15 +135,17 @@ class ReceiptPrinterController(
         onPrepared()
 
         startPrintHeadSweep()
-        feedAnim.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(durationMillis = 1150, easing = ThermalPaperFeedEasing),
-        )
-        stopPrintHeadSweep()
-        feedDirection = ReceiptFeedDirection.IDLE
-        // Crisp mechanical stop-click on the slot bar as the perforation locks into place
-        printSettlePulse.animateTo(1f, tween(durationMillis = 55, easing = FastOutSlowInEasing))
-        printSettlePulse.animateTo(0f, tween(durationMillis = 110, easing = FastOutSlowInEasing))
+        try {
+            feedAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 1150, easing = ThermalPaperFeedEasing),
+            )
+        } finally {
+            stopPrintHeadSweep()
+            if (!isTearingOff) {
+                feedDirection = ReceiptFeedDirection.IDLE
+            }
+        }
     }
 
     /**
@@ -170,6 +164,9 @@ class ReceiptPrinterController(
         feedDirection = ReceiptFeedDirection.IDLE
         isTearingOff = true
         scope.launch {
+            if (feedAnim.value > 0.001f) {
+                feedAnim.snapTo(0f)
+            }
             // Beat 1: deliberate lift off cutter bar revealing serrated bottom edge + snip flash
             launch {
                 cutterFlash.animateTo(1f, tween(durationMillis = 110, easing = FastOutSlowInEasing))
@@ -235,17 +232,14 @@ fun commitAndRipReceipt(
 }
 
 /**
- * Computes subtle mechanical roller micro-jitter applied horizontally to paper while feeding.
+ * Horizontal roller jitter (disabled so paper feeds straight and rock-steady out of the slot).
  */
+@Suppress("UNUSED_PARAMETER")
 fun receiptRollerJitterPx(
     feedDirection: ReceiptFeedDirection,
     effectiveFeedFraction: Float,
     maxAmplitudePx: Float,
-): Float {
-    if (feedDirection == ReceiptFeedDirection.IDLE) return 0f
-    if (effectiveFeedFraction <= 0.01f || effectiveFeedFraction >= 0.99f) return 0f
-    return (sin(effectiveFeedFraction * PI * 20.0) * maxAmplitudePx).toFloat()
-}
+): Float = 0f
 
 /**
  * Shared slot-mouth overlay positioned immediately above the black printer bar:
@@ -282,14 +276,14 @@ fun ReceiptPrinterSlotMouthOverlay(
 }
 
 /**
- * Fixed black thermal printer slot bar with:
- * - subtle stepper hum while feeding
+ * Fixed black thermal printer slot bar:
+ * - stays rock-solid anchored during paper feed and tear-off (zero hum/settle/recoil shake)
  * - sweeping emerald thermal print-head glint while actively printing forward
- * - crisp click-stop recoil when forward printing finishes
- * - cutter-bar recoil + dashed tear-line flash on rip-off
+ * - dashed tear-line flash along the cutter edge on rip-off
  * - optional downward slide-out on completion.
  */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun ReceiptPrinterSlotBar(
     feedDirection: ReceiptFeedDirection,
     effectiveFeedFraction: Float,
@@ -305,28 +299,21 @@ fun ReceiptPrinterSlotBar(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(9.dp)
+            .height(10.dp)
             .offset {
-                val humPx = if (isMoving) {
-                    (sin(effectiveFeedFraction * PI * 18.0) * 0.9.dp.toPx()).roundToInt()
-                } else {
-                    0
-                }
-                val settlePx = (printSettlePulse * 1.8.dp.toPx()).roundToInt()
-                val recoilPx = (cutterFlash * 3.5.dp.toPx()).roundToInt()
                 val exitPx = (slotExitProgress * 150.dp.toPx()).roundToInt()
-                IntOffset(0, humPx + settlePx + recoilPx + exitPx)
+                IntOffset(0, exitPx)
             }
     ) {
-        val slotH = 5.5.dp.toPx()
+        val slotH = 6.dp.toPx()
         val y = size.height - slotH
 
         // Subtle dashed snip flash right along the cutter edge as the paper rips free
         if (cutterFlash > 0.02f) {
             drawLine(
                 color = CBColors.Action.copy(alpha = (cutterFlash * 0.85f).coerceIn(0f, 1f)),
-                start = Offset(10.dp.toPx(), -3.dp.toPx()),
-                end = Offset(size.width - 10.dp.toPx(), -3.dp.toPx()),
+                start = Offset(10.dp.toPx(), y - 2.5.dp.toPx()),
+                end = Offset(size.width - 10.dp.toPx(), y - 2.5.dp.toPx()),
                 strokeWidth = 1.6.dp.toPx(),
                 cap = StrokeCap.Round,
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),

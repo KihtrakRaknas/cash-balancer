@@ -475,7 +475,8 @@ fun TransactionDetailScreen(
 
                         Spacer(Modifier.height(10.dp))
 
-                        tx.participantIds.forEachIndexed { idx, pid ->
+                        val orderedShareIds = tx.participantIds.sortedByDescending { it == uid }
+                        orderedShareIds.forEachIndexed { idx, pid ->
                             if (idx > 0) Spacer(Modifier.height(10.dp))
                             val person = group.participantById(pid)
                             val isMe = pid == uid

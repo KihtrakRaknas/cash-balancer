@@ -548,7 +548,8 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
 
                 Spacer(Modifier.height(8.dp))
 
-                expense.participantIds.forEachIndexed { idx, pid ->
+                val orderedParticipantIds = expense.participantIds.sortedByDescending { it == uid }
+                orderedParticipantIds.forEachIndexed { idx, pid ->
                     if (idx > 0) DashedDivider(verticalPadding = 10.dp)
                     val person = group.participantById(pid)
                     val totalShare = breakdown.totalShareMinor[pid] ?: 0L
