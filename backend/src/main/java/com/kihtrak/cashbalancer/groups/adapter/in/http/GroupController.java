@@ -22,6 +22,8 @@ import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
 import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.jackson.JacksonMixin;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -32,6 +34,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,12 +43,15 @@ import java.util.UUID;
 @RestController
 class GroupController implements GroupsApi {
 
+	private final HttpServletRequest httpServletRequest;
 	private final GroupService groupService;
 	private final GroupSummaryItemToGroupSummaryConverter groupSummaryItemToGroupSummaryConverter;
 	private final GroupOverviewToGroupConverter groupOverviewToGroupConverter;
 
-	GroupController(GroupService groupService, GroupOverviewToGroupConverter groupOverviewToGroupConverter,
+	GroupController(HttpServletRequest httpServletRequest, GroupService groupService,
+			GroupOverviewToGroupConverter groupOverviewToGroupConverter,
 			GroupSummaryItemToGroupSummaryConverter groupSummaryItemToGroupSummaryConverter) {
+		this.httpServletRequest = httpServletRequest;
 		this.groupService = groupService;
 		this.groupOverviewToGroupConverter = groupOverviewToGroupConverter;
 		this.groupSummaryItemToGroupSummaryConverter = groupSummaryItemToGroupSummaryConverter;
@@ -147,7 +154,17 @@ class GroupController implements GroupsApi {
 	/** {@inheritDoc} */
 	@Override
 	public ResponseEntity<Void> putGroupImage(UUID groupId, MultipartFile image, UUID userId) {
-		return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+		try {
+			if (httpServletRequest.getParts().size() != 1) {
+				throw new IllegalArgumentException("Expected one image");
+			}
+			try (InputStream input = image.getInputStream()) {
+				groupService.updateGroupImage(groupId, userId, input);
+			}
+			return ResponseEntity.noContent().build();
+		} catch (IOException | ServletException failure) {
+			throw new IllegalArgumentException("Cannot read upload", failure);
+		}
 	}
 
 	/** {@inheritDoc} */

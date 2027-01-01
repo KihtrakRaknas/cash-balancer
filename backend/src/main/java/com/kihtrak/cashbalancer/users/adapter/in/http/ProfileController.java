@@ -5,7 +5,6 @@ import com.kihtrak.cashbalancer.generated.model.Error;
 import com.kihtrak.cashbalancer.generated.model.Profile;
 import com.kihtrak.cashbalancer.generated.model.ProfileUpdate;
 import com.kihtrak.cashbalancer.shared.adapter.in.http.RegistrationRequiredAdvice;
-import com.kihtrak.cashbalancer.shared.application.ImageService;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.PersistenceException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
@@ -20,7 +19,6 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,12 +79,7 @@ class ProfileController implements ProfilesApi {
 		return ResponseEntity.noContent().build();
 	}
 
-	@ExceptionHandler(ImageService.InvalidImageException.class)
-	private ResponseEntity<Error> invalidImage() {
-		return ResponseEntity.status(422).body(new Error("VALIDATION_ERROR", "Invalid JPEG image"));
-	}
-
-	@ExceptionHandler({MissingServletRequestPartException.class, MethodArgumentNotValidException.class,
+	@ExceptionHandler({MethodArgumentNotValidException.class,
 			HttpMessageNotReadableException.class, IllegalArgumentException.class})
 	private ResponseEntity<Error> invalidRequest() {
 		return ResponseEntity.badRequest().body(new Error("INVALID_REQUEST", "Invalid profile update"));

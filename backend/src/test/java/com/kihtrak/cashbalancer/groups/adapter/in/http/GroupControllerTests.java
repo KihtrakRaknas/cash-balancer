@@ -7,18 +7,23 @@ import com.kihtrak.cashbalancer.generated.model.GroupUpdate;
 import com.kihtrak.cashbalancer.groups.application.GroupOverview;
 import com.kihtrak.cashbalancer.groups.application.GroupService;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockPart;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -41,6 +46,12 @@ class GroupControllerTests {
 
 	@Mock
 	private GroupOverview groupOverview;
+
+	@Mock
+	private HttpServletRequest httpServletRequest;
+
+	@Mock
+	private MultipartFile image;
 
 	@InjectMocks
 	private GroupController groupController;
@@ -97,5 +108,19 @@ class GroupControllerTests {
 		ResponseEntity<Group> response = groupController.updateGroup(GROUP_ID, patch, USER_ID);
 
 		assertThat(response).isEqualTo(ResponseEntity.ok(expected));
+	}
+
+	/** The upload targets the authenticated member's group and returns an empty 204. */
+	@Test
+	void putGroupImageReturnsNoContent() throws Exception {
+		InputStream input = InputStream.nullInputStream();
+		when(httpServletRequest.getParts()).thenReturn(List.of(new MockPart("image", new byte[0])));
+		when(image.getInputStream()).thenReturn(input);
+
+		ResponseEntity<Void> response = groupController.putGroupImage(GROUP_ID, image, USER_ID);
+
+		verify(groupService).updateGroupImage(GROUP_ID, USER_ID, input);
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+		assertThat(response.getBody()).isNull();
 	}
 }

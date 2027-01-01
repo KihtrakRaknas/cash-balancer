@@ -7,9 +7,13 @@ import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.Grou
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.shared.application.ImageDownload;
+import com.kihtrak.cashbalancer.shared.application.ImageService;
+import com.kihtrak.cashbalancer.shared.application.ImageType;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
 import com.kihtrak.cashbalancer.shared.application.exception.RecordNotFoundException;
+import com.kihtrak.cashbalancer.shared.application.exception.StaleRevisionException;
+import com.kihtrak.cashbalancer.shared.application.exception.WriteFailureException;
 import com.kihtrak.cashbalancer.shared.application.port.out.AtomicExecutor;
 import com.kihtrak.cashbalancer.shared.application.port.out.ImageStorage;
 import com.kihtrak.cashbalancer.transactions.application.port.out.TransactionRepository;
@@ -26,6 +30,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
@@ -39,6 +45,7 @@ import java.util.function.Supplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -95,6 +102,9 @@ class GroupServiceTests {
 
 	@Mock
 	private TransactionRepository transactionRepository;
+
+	@Mock
+	private ImageService imageService;
 
 	@Mock
 	private ImageStorage imageStorage;
@@ -363,6 +373,98 @@ class GroupServiceTests {
 			assertThatThrownBy(() -> groupService.updateGroup(GROUP_ID, ACTOR_ID, Optional.empty(),
 					Optional.empty(), Optional.of(false))).isInstanceOf(InactiveMemberObligationException.class);
 			verifyNoInteractions(activityRepository);
+		}
+	}
+
+	@Nested
+	class UpdateGroupImage {
+		private static final String NEW_KEY = "groups/new.jpg";
+		private static final GroupDetails ORIGINAL = new GroupDetails(GROUP, REVISION, Instant.EPOCH);
+		private static final GroupDetails REPLACED = new GroupDetails(TRIP, REVISION + 1, Instant.EPOCH);
+		private final InputStream input = InputStream.nullInputStream();
+		private final byte[] jpeg = new byte[4];
+
+		/** Sets up a successful upload followed by an atomic repository operation. */
+		private void prepareUpload() throws IOException {
+			when(imageService.sanitizeJpeg(input)).thenReturn(jpeg);
+			when(imageStorage.uploadJpegImage(ImageType.GROUP, jpeg)).thenReturn(NEW_KEY);
+			when(clock.instant()).thenReturn(Instant.EPOCH);
+			when(atomicExecutor.executeAtomically(org.mockito.ArgumentMatchers.<Supplier<Optional<String>>>any()))
+					.thenAnswer(call -> {
+						Supplier<Optional<String>> operation = call.getArgument(0);
+						return operation.get();
+					});
+		}
+
+		/** Replacement uses the latest revision and deletes the image actually superseded by the commit. */
+		@Test
+		void replacesCurrentImage() throws IOException {
+			prepareUpload();
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(ORIGINAL)).thenReturn(Optional.of(REPLACED));
+
+			groupService.updateGroupImage(GROUP_ID, ACTOR_ID, input);
+
+			verify(groupRepository).updateGroup(TRIP.toBuilder().imageKey(Optional.of(NEW_KEY)).build(),
+					Instant.EPOCH, REPLACED.revision());
+			ArgumentCaptor<Activity.GroupImageUpdated> activity = ArgumentCaptor.forClass(Activity.GroupImageUpdated.class);
+			verify(activityRepository).createActivity(eq(GROUP_ID), activity.capture());
+			assertThat(activity.getValue().groupId()).isEqualTo(GROUP_ID);
+			assertThat(activity.getValue().metadata().actorId()).isEqualTo(ACTOR_ID);
+			assertThat(activity.getValue().metadata().createdAt()).isEqualTo(Instant.EPOCH);
+			verify(imageStorage).deleteImage("photo");
+		}
+
+		/** Nonmembers cannot create storage objects. */
+		@Test
+		void deniesNonmembersBeforeUpload() {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(ORIGINAL));
+			assertThatThrownBy(() -> groupService.updateGroupImage(GROUP_ID, OTHER_ID, input))
+					.isInstanceOf(ForbiddenException.class);
+			verifyNoInteractions(imageService, imageStorage, atomicExecutor);
+		}
+
+		/** A group deleted during upload leaves no new object or activity behind. */
+		@Test
+		void discardsRejectedImage() throws IOException {
+			prepareUpload();
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(ORIGINAL)).thenReturn(Optional.empty());
+			assertThatThrownBy(() -> groupService.updateGroupImage(GROUP_ID, ACTOR_ID, input))
+					.isInstanceOf(RecordNotFoundException.class);
+			verify(imageStorage).deleteImage(NEW_KEY);
+			verifyNoInteractions(activityRepository);
+		}
+
+		/** A rejected internal revision discards the upload without deleting the active image. */
+		@Test
+		void discardsImageOnStaleRevision() throws IOException {
+			prepareUpload();
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(REPLACED));
+			Group updated = TRIP.toBuilder().imageKey(Optional.of(NEW_KEY)).build();
+			doThrow(new StaleRevisionException("Changed")).when(groupRepository)
+					.updateGroup(updated, Instant.EPOCH, REPLACED.revision());
+
+			assertThatThrownBy(() -> groupService.updateGroupImage(GROUP_ID, ACTOR_ID, input))
+					.isInstanceOf(WriteFailureException.class).hasCauseInstanceOf(StaleRevisionException.class);
+			verify(imageStorage).uploadJpegImage(ImageType.GROUP, jpeg);
+			verify(imageStorage).deleteImage(NEW_KEY);
+			verifyNoMoreInteractions(imageStorage);
+			verifyNoInteractions(activityRepository);
+		}
+
+		/** An uncertain database commit may reference either image. */
+		@Test
+		void retainsImagesWhenCommitIsUncertain() throws IOException {
+			when(groupRepository.getGroup(GROUP_ID)).thenReturn(Optional.of(REPLACED));
+			when(imageService.sanitizeJpeg(input)).thenReturn(jpeg);
+			when(imageStorage.uploadJpegImage(ImageType.GROUP, jpeg)).thenReturn(NEW_KEY);
+			when(clock.instant()).thenReturn(Instant.EPOCH);
+			when(atomicExecutor.executeAtomically(org.mockito.ArgumentMatchers.<Supplier<Optional<String>>>any()))
+					.thenThrow(new WriteFailureException("Timeout", new IOException()));
+
+			assertThatThrownBy(() -> groupService.updateGroupImage(GROUP_ID, ACTOR_ID, input))
+					.isInstanceOf(WriteFailureException.class);
+			verify(imageStorage).uploadJpegImage(ImageType.GROUP, jpeg);
+			verifyNoMoreInteractions(imageStorage);
 		}
 	}
 }

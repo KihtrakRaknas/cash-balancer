@@ -319,6 +319,31 @@ class UserSteps {
 	 */
 	@When("I upload {string} as my profile image")
 	void uploadProfileImage(String kind) throws IOException {
+		uploadImage("/api/v1/users/me/image", kind);
+	}
+
+	/**
+	 * Uploads a file to the group created in this scenario.
+	 *
+	 * @param kind upload fixture
+	 * @throws IOException if the test JPEG cannot be created
+	 */
+	@When("I upload {string} as the group image")
+	void uploadGroupImage(String kind) throws IOException {
+		if (createdGroup == null) {
+			createdGroup = response.expectStatus().isCreated().expectBody(Group.class).returnResult().getResponseBody();
+		}
+		uploadImage("/api/v1/groups/" + createdGroup.getGroupId() + "/image", kind);
+	}
+
+	/** Retrieves the group after the upload has completed. */
+	@When("I retrieve the group after uploading its image")
+	void retrieveGroupAfterUpload() {
+		getGroup(createdGroup.getGroupId().toString());
+		response.expectStatus().isOk();
+	}
+
+	private void uploadImage(String path, String kind) throws IOException {
 		LinkedMultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "jpeg", output);
@@ -334,7 +359,7 @@ class UserSteps {
 		if (kind.equals("two images")) {
 			body.add(field, new MockMultipartFile(field, "second.jpg", "image/jpeg", bytes).getResource());
 		}
-		response = client.put().uri("/api/v1/users/me/image")
+		response = client.put().uri(path)
 				.headers(headers -> headers.setBearerAuth("first"))
 				.contentType(MediaType.MULTIPART_FORM_DATA).body(body).exchange();
 	}
@@ -368,7 +393,8 @@ class UserSteps {
 	}
 	/** Checks that the link uses HTTPS and expires in the future. */
 	@Then("my profile includes a temporary image URL")
-	void profileIncludesImageDownload() {
+	@Then("the group includes a temporary image URL")
+	void includesImageDownload() {
 		response.expectBody()
 				.jsonPath("$.imageUrl").value(String.class, url -> assertThat(url).startsWith("https://"))
 				.jsonPath("$.imageUrlExpiresAt").value(String.class, expiry ->

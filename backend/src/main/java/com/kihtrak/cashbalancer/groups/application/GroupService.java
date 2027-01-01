@@ -5,10 +5,12 @@ import com.kihtrak.cashbalancer.activity.domain.Activity;
 import com.kihtrak.cashbalancer.activity.domain.ActivityMetadata;
 import com.kihtrak.cashbalancer.activity.domain.Change;
 import com.kihtrak.cashbalancer.groups.application.GroupSummaryItem.MemberSummary;
-import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository.GroupDetails;
+import com.kihtrak.cashbalancer.groups.application.port.out.GroupRepository;
 import com.kihtrak.cashbalancer.groups.domain.Group;
 import com.kihtrak.cashbalancer.shared.application.ImageDownload;
+import com.kihtrak.cashbalancer.shared.application.ImageService;
+import com.kihtrak.cashbalancer.shared.application.ImageType;
 import com.kihtrak.cashbalancer.shared.application.exception.DuplicateRecordException;
 import com.kihtrak.cashbalancer.shared.application.exception.ForbiddenException;
 import com.kihtrak.cashbalancer.shared.application.exception.ReadFailureException;
@@ -24,8 +26,12 @@ import com.kihtrak.cashbalancer.users.domain.UserProfile;
 import org.eclipse.collections.api.factory.Maps;
 import org.eclipse.collections.api.list.MutableList;
 import org.eclipse.collections.impl.factory.Lists;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -41,6 +47,9 @@ import java.util.UUID;
 @Service
 public class GroupService {
 
+	private static final Logger LOGGER = LoggerFactory.getLogger(GroupService.class);
+
+	private final ImageService imageService;
 	private final AtomicExecutor atomicExecutor;
 	private final GroupRepository groupRepository;
 	private final ActivityRepository activityRepository;
@@ -51,7 +60,8 @@ public class GroupService {
 
 	public GroupService(AtomicExecutor atomicExecutor, GroupRepository groupRepository,
 			ActivityRepository activityRepository, TransactionRepository transactionRepository,
-			ImageStorage imageStorage, UserRepository userRepository, Clock clock) {
+			ImageStorage imageStorage, ImageService imageService, UserRepository userRepository, Clock clock) {
+		this.imageService = imageService;
 		this.atomicExecutor = atomicExecutor;
 		this.groupRepository = groupRepository;
 		this.activityRepository = activityRepository;
@@ -228,6 +238,58 @@ public class GroupService {
 			activityRepository.createActivity(groupId, activity);
 			return overview;
 		});
+	}
+
+	/**
+	 * Replaces the group image and records the change in group history.
+	 *
+	 * @param groupId group whose image is changing
+	 * @param userId active member making the change
+	 * @param input JPEG stream owned by the caller
+	 * @throws RecordNotFoundException if the group no longer exists
+	 * @throws ForbiddenException if the account is not an active member
+	 * @throws ImageService.InvalidImageException if the JPEG is invalid
+	 * @throws ImageService.ImageTooLargeException if the upload exceeds the byte limit
+	 * @throws IOException if the upload cannot be read
+	 * @throws ReadFailureException if the group cannot be read
+	 * @throws WriteFailureException if the upload or database commit cannot be confirmed
+	 */
+	public void updateGroupImage(UUID groupId, UUID userId, InputStream input) throws IOException {
+		getGroupForMemberOrThrow(groupId, userId);
+		byte[] jpeg = imageService.sanitizeJpeg(input);
+		String key = imageStorage.uploadJpegImage(ImageType.GROUP, jpeg);
+		Instant updatedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+		ActivityMetadata metadata = new ActivityMetadata(UUID.randomUUID(), userId, updatedAt);
+		Activity.GroupImageUpdated activity = new Activity.GroupImageUpdated(metadata, groupId);
+		Optional<String> previous;
+		try {
+			previous = atomicExecutor.executeAtomically(() -> {
+				// Membership and the previous image may have changed during the upload.
+				GroupDetails details = getGroupForMemberOrThrow(groupId, userId);
+				Group updated = details.group().toBuilder().imageKey(Optional.of(key)).build();
+				groupRepository.updateGroup(updated, updatedAt, details.revision());
+				activityRepository.createActivity(groupId, activity);
+				return details.group().imageKey();
+			});
+		} catch (StaleRevisionException failure) {
+			// This revision was read within the same transaction, never supplied by the client.
+			deleteUnusedGroupImage(key);
+			throw new WriteFailureException("Group image update lost its revision", failure);
+		} catch (RecordNotFoundException | ForbiddenException | ReadFailureException | DuplicateRecordException failure) {
+			// Only discard a new upload after a definite rejection. A timed-out commit may still reference it.
+			deleteUnusedGroupImage(key);
+			throw failure;
+		}
+		previous.ifPresent(this::deleteUnusedGroupImage);
+	}
+
+	/** Cleanup failure cannot undo a committed replacement or obscure the original rejection. */
+	private void deleteUnusedGroupImage(String key) {
+		try {
+			imageStorage.deleteImage(key);
+		} catch (WriteFailureException failure) {
+			LOGGER.warn("Failed to delete unused group image {}", key, failure);
+		}
 	}
 
 	/** Excludes ISO special codes that have no monetary minor units, such as XXX. */
