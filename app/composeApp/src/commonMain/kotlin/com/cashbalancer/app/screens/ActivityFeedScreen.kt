@@ -287,12 +287,6 @@ fun ActivityFeedScreen(state: AppStateHolder) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Recent Activity", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                    Text(
-                        text = "${recentResolved.size} ${if (recentResolved.size == 1) "entry" else "entries"}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = CBColors.TextSubtle,
-                    )
                 }
 
                 Column(

@@ -431,7 +431,7 @@ class MockCashBalancerApi : CashBalancerApi {
                 actorId = aliceId,
                 action = "transactionCreated",
                 summary = "Alice added Party Snacks",
-                detail = "Resolved \u00b7 4/4 reviewed",
+                detail = null,
                 amountMinor = 7500L,
                 transactionId = snacksTxId,
                 createdAt = "Dec 20",

@@ -239,13 +239,13 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${participants.size} of ${boundGroup.activeMembers.size} people on this receipt",
+                            text = "${participants.size} of ${boundGroup.activeMembers.size} included",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = CBColors.Ink,
                         )
                         ActionChevronLink(
-                            text = "Edit people",
+                            text = "Edit",
                             fontSizeSp = 12.5f,
                             iconSize = 15.dp,
                         )
@@ -312,11 +312,7 @@ fun ReceiptAssignScreen(state: AppStateHolder) {
                             )
                             if (uid in draft.participantIds) {
                                 Text(
-                                    text = if (!isEditingSaved && hasUnclaimedItems) {
-                                        "Your assigned share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}"
-                                    } else {
-                                        "Your current share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}"
-                                    },
+                                    text = "Your share: ${AllocationEngine.formatMinor(myPreviewShare, groupCurrency)}",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = CBColors.Action,
@@ -540,10 +536,6 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                         fontWeight = FontWeight.Bold,
                         color = CBColors.Ink,
                     )
-                    StatusPill(
-                        text = if (expense.resolved) "Resolved" else "Unresolved",
-                        tone = if (expense.resolved) PillTone.GREEN else PillTone.AMBER,
-                    )
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -563,7 +555,7 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                         unclaimedShare > 0L && adjShare != 0L ->
                             "${AllocationEngine.formatMinor(unclaimedShare, group.currency)} unassigned + ${AllocationEngine.formatMinor(adjShare, group.currency)} tax/tip"
                         unclaimedShare > 0L ->
-                            "Includes ${AllocationEngine.formatMinor(unclaimedShare, group.currency)} unassigned"
+                            "${AllocationEngine.formatMinor(unclaimedShare, group.currency)} unassigned"
                         adjShare != 0L ->
                             "${AllocationEngine.formatMinor(claimedShare, group.currency)} items + ${AllocationEngine.formatMinor(adjShare, group.currency)} tax/tip"
                         else -> "Assigned items"
@@ -656,10 +648,9 @@ fun ReceiptConfirmationScreen(state: AppStateHolder) {
                 ) {
                     val footerLabel = if (expense.itemizationMode == ItemizationMode.ALLOCATED) {
                         val u = expense.unassignedCount
-                        val prefix = if (u == 0) "All items assigned" else "$u ${if (u == 1) "item" else "items"} unassigned"
-                        "$prefix \u00b7 ${expense.reviewedCount}/${expense.participantIds.size} reviewed"
+                        if (u == 0) "All items assigned" else "$u unassigned ${if (u == 1) "item" else "items"}"
                     } else {
-                        "Full bill split across ${expense.participantIds.size} people"
+                        "Split across ${expense.participantIds.size} people"
                     }
                     Text(footerLabel, fontSize = 12.sp, color = CBColors.TextSubtle)
                     Surface(

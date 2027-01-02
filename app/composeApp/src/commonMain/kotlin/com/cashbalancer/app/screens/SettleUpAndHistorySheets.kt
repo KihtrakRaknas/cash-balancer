@@ -118,7 +118,7 @@ fun SettleUpSheet(state: AppStateHolder) {
 
             SheetHeader(
                 title = if (editingSettle != null) "Edit Payment" else "Settle Up",
-                subtitle = if (editingSettle != null) "Update payment in ${group.name}" else "Record a payment in ${group.name}",
+                subtitle = group.name,
                 titleSizeSp = 21f,
                 closeButtonSize = 31.dp,
                 onClose = { state.dismissSettleUpSheet() },
@@ -324,23 +324,29 @@ private fun buildSettlementPreview(
         val currentOwedFromPayer = currentObligation.takeIf { it > 0L }
             ?: -(balancesMap[fromId] ?: 0L).coerceAtMost(0L)
         val afterOwed = currentOwedFromPayer - payMinor
-        val beforeLabel = AllocationEngine.formatMinor(currentOwedFromPayer, cur, showPlus = currentOwedFromPayer > 0L) +
-            if (currentOwedFromPayer > 0L) " owed to you" else ""
-        val afterLabel = when {
-            afterOwed == 0L -> "${AllocationEngine.formatMinor(0L, cur)} settled"
-            afterOwed > 0L -> "${AllocationEngine.formatMinor(afterOwed, cur, showPlus = true)} owed to you"
-            else -> "${AllocationEngine.formatMinor(afterOwed, cur)} you owe"
-        }
         return SettlementPreviewInfo(
             isWarning = afterOwed < 0L || currentOwedFromPayer == 0L,
             message = buildAnnotatedString {
-                if (afterOwed < 0L) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Overpayment: ") }
+                when {
+                    afterOwed == 0L -> {
+                        append("$payerName will be ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("settled up") }
+                        append(" with you.")
+                    }
+                    afterOwed > 0L -> {
+                        append("After this: $payerName owes you ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                            append(AllocationEngine.formatMinor(afterOwed, cur))
+                        }
+                    }
+                    else -> {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Overpayment: ") }
+                        append("you\u2019ll owe $payerName ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                            append(AllocationEngine.formatMinor(-afterOwed, cur))
+                        }
+                    }
                 }
-                append("$payerName\u2019s balance will go from ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(beforeLabel) }
-                append(" to ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$afterLabel.") }
             },
         )
     } else if (fromId == uid) {
@@ -360,26 +366,28 @@ private fun buildSettlementPreview(
         }
         val myBefore = (balancesMap[uid] ?: 0L) - priorSameDirectionMinor
         val myAfter = myBefore + payMinor
-        val beforeLabel = when {
-            myBefore < 0L -> "${AllocationEngine.formatMinor(myBefore, cur)} you owe"
-            myBefore > 0L -> "${AllocationEngine.formatMinor(myBefore, cur, showPlus = true)} owed to you"
-            else -> "${AllocationEngine.formatMinor(0L, cur)} settled"
-        }
-        val afterLabel = when {
-            myAfter == 0L -> "${AllocationEngine.formatMinor(0L, cur)} settled"
-            myAfter < 0L -> "${AllocationEngine.formatMinor(myAfter, cur)} you owe"
-            else -> "${AllocationEngine.formatMinor(myAfter, cur, showPlus = true)} owed to you"
-        }
         return SettlementPreviewInfo(
             isWarning = isWarning,
             message = buildAnnotatedString {
-                if (myBefore >= 0L || myAfter > 0L) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Note: ") }
+                when {
+                    myAfter == 0L -> {
+                        append("You\u2019ll be ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("settled up") }
+                        append(" in ${group.name}.")
+                    }
+                    myAfter < 0L -> {
+                        append("After this: you owe ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                            append(AllocationEngine.formatMinor(-myAfter, cur))
+                        }
+                    }
+                    else -> {
+                        append("After this: you\u2019re owed ")
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                            append(AllocationEngine.formatMinor(myAfter, cur))
+                        }
+                    }
                 }
-                append("Your group balance will go from ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(beforeLabel) }
-                append(" to ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$afterLabel.") }
             },
         )
     } else {

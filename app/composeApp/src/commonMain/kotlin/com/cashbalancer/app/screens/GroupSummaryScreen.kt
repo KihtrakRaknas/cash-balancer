@@ -181,7 +181,6 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                                                     personName = person.name,
                                                     initials = person.initials,
                                                     avatarColor = person.avatarColor,
-                                                    subtitle = "You owe ${person.firstName}",
                                                     formattedAmount = AllocationEngine.formatMinor(-ob.amountMinor, group.currency),
                                                     positive = false,
                                                     actionLabel = "Settle up",
@@ -200,7 +199,6 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                                             personName = person.name,
                                             initials = person.initials,
                                             avatarColor = person.avatarColor,
-                                            subtitle = "${person.firstName} owes you",
                                             formattedAmount = AllocationEngine.formatMinor(ob.amountMinor, group.currency, showPlus = true),
                                             positive = true,
                                             actionLabel = "Record payment",
@@ -214,7 +212,7 @@ fun GroupSummaryScreen(state: AppStateHolder, groupId: String) {
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            text = "Who owes you \u00b7 tap to settle",
+                                            text = "Who owes you",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = CBColors.TextMuted,
@@ -430,7 +428,6 @@ private fun SingleObligationCard(
     personName: String,
     initials: String,
     avatarColor: Color,
-    subtitle: String,
     formattedAmount: String,
     positive: Boolean,
     actionLabel: String,
@@ -458,8 +455,9 @@ private fun SingleObligationCard(
                 Column {
                     Text(personName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
                     Text(
-                        text = "$subtitle \u00b7 $actionLabel \u203a",
-                        fontSize = 11.5.sp,
+                        text = "$actionLabel \u203a",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         color = if (positive) CBColors.Action else CBColors.TextSubtle,
                     )
                 }

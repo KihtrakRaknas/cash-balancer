@@ -742,7 +742,7 @@ private fun InlineManualItemEditor(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (parsedMinor > 0L) "" else "Enter a price",
+                    text = "",
                     fontSize = 11.5.sp,
                     color = CBColors.TextSubtle,
                 )

@@ -111,13 +111,13 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
 
             ScreenTitleHeader(
                 title = "Who\u2019s splitting this?",
-                subtitle = "Add everyone on this bill so you can split items and track who owes what.",
+                subtitle = "Add everyone splitting this bill.",
             )
 
             CBTextField(
                 value = draft.newGroupName,
                 onValueChange = { state.receiptDraft = draft.copy(groupId = "", newGroupName = it.take(50)) },
-                label = "Group name (optional)",
+                label = "Group name",
                 placeholder = draft.title,
                 containerColor = CBColors.Canvas,
             )
@@ -240,15 +240,18 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
                                     fontWeight = FontWeight.Bold,
                                     color = CBColors.Ink,
                                 )
-                                Text(
-                                    text = when {
-                                        isMe -> "Cash Balancer account"
-                                        person.placeholder -> "Invite via link"
-                                        else -> "From contacts"
-                                    },
-                                    fontSize = 12.sp,
-                                    color = CBColors.TextSubtle,
-                                )
+                                val personSub = when {
+                                    isMe -> null
+                                    person.placeholder -> "Invite via link"
+                                    else -> "From contacts"
+                                }
+                                if (personSub != null) {
+                                    Text(
+                                        text = personSub,
+                                        fontSize = 12.sp,
+                                        color = CBColors.TextSubtle,
+                                    )
+                                }
                             }
                         }
                         Row(
@@ -289,7 +292,7 @@ fun ReceiptCreateGroupScreen(state: AppStateHolder) {
 
         BottomDock {
             PrimaryButton(
-                text = if (canProceedToAssign) "Next: Assign Items ($totalPeopleCount people) \u2192" else "Add someone to split with",
+                text = if (canProceedToAssign) "Next: Assign Items ($totalPeopleCount) \u2192" else "Next: Assign Items \u2192",
                 enabled = canProceedToAssign,
                 onClick = {
                     val finalPeople = if (pendingTypedName != null) {
@@ -352,7 +355,7 @@ fun ReceiptChooseGroupScreen(state: AppStateHolder) {
 
             ScreenTitleHeader(
                 title = "Which group?",
-                subtitle = "Pick an existing group or start a new one for this bill.",
+                subtitle = "Pick a group or start a new one.",
             )
 
             CreamCard(contentPadding = 15.dp) {
@@ -488,7 +491,6 @@ fun EditParticipantsSheet(state: AppStateHolder) {
         if (draft != null && group != null) {
             SheetHeader(
                 title = "Who\u2019s on this bill?",
-                subtitle = "Uncheck anyone who wasn\u2019t part of this split.",
                 onClose = { state.showEditParticipantsSheet = false },
             )
 
@@ -548,7 +550,7 @@ fun EditParticipantsSheet(state: AppStateHolder) {
             }
 
             PrimaryButton(
-                text = "Apply (${draft.participantIds.size} of ${group.activeMembers.size} people)",
+                text = "Apply (${draft.participantIds.size})",
                 onClick = { state.showEditParticipantsSheet = false },
             )
         }

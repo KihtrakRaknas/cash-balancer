@@ -218,7 +218,7 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                     )
                 }
                 Text(
-                    text = "Reduce the number of payments between group members. Everyone\u2019s net balance stays the same.",
+                    text = "Fewer payments, same total.",
                     fontSize = 12.5.sp,
                     lineHeight = 17.5.sp,
                     color = CBColors.TextMuted,
@@ -295,8 +295,13 @@ fun GroupSettingsScreen(state: AppStateHolder, groupId: String) {
                                 fontWeight = FontWeight.SemiBold,
                                 color = CBColors.Ink,
                             )
+                            val isSettled = group.myBalanceMinor == 0L
                             Text(
-                                text = if (group.archived) "Move back to active groups" else "Available when your balance is settled",
+                                text = when {
+                                    group.archived -> "Move back to active groups"
+                                    isSettled -> "Hide from active groups"
+                                    else -> "Settle balance to archive"
+                                },
                                 fontSize = 11.5.sp,
                                 color = CBColors.TextSubtle,
                             )
@@ -360,9 +365,9 @@ fun EditGroupDetailsScreen(state: AppStateHolder, groupId: String) {
                     CBTextField(
                         value = description,
                         onValueChange = { description = it.take(500) },
-                        label = "Description (optional)",
+                        label = "Description",
                         placeholder = "Cabin rental, groceries & boat gas",
-                        helperText = "Group currency: ${group.currency}",
+                        helperText = "Currency: ${group.currency}",
                     )
                 }
             }
@@ -430,7 +435,7 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Text(
-                                            text = member.name + if (member.participantId == uid) " (you)" else "",
+                                            text = member.name,
                                             fontSize = 14.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = CBColors.Ink,
@@ -596,7 +601,7 @@ fun GroupMembersScreen(state: AppStateHolder, groupId: String) {
                 onClick = { confirmLeaveGroup = true },
             )
             Text(
-                text = "Your balance must be ${AllocationEngine.formatMinor(0L, group.currency)} before leaving this group.",
+                text = "Settle your balance to leave.",
                 fontSize = 12.sp,
                 color = CBColors.TextSubtle,
                 textAlign = TextAlign.Center,
@@ -742,7 +747,7 @@ fun InvitationLinkSheet(state: AppStateHolder) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "When $personName accepts, all their items and balances in ${group?.name ?: "this group"} transfer to their account automatically.",
+                        text = "Items and balances transfer when $personName joins.",
                         fontSize = 12.5.sp,
                         lineHeight = 17.5.sp,
                         color = CBColors.TextMuted,

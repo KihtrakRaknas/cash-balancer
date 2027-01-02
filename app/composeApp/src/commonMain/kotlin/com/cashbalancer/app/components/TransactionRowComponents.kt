@@ -66,7 +66,7 @@ fun TransactionSummaryRow(
                     "$payerName paid $totalFormatted$foreignBadge for $targetName"
                 }
                 tx.isReceipt -> {
-                    "$payerName paid $totalFormatted$foreignBadge \u00b7 ${tx.reviewedCount}/${tx.participantIds.size} reviewed"
+                    "$payerName paid $totalFormatted$foreignBadge"
                 }
                 else -> {
                     "$payerName paid $totalFormatted$foreignBadge \u00b7 ${tx.participantIds.size} people"

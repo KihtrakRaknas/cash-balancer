@@ -294,7 +294,6 @@ fun CreateGroupModal(state: AppStateHolder) {
         val effectivePeopleCount = chosenParticipants.size + if (pendingTypedGuest != null) 1 else 0
         val canCreate = groupName.isNotBlank() || effectivePeopleCount > 0
         val buttonLabel = when {
-            !canCreate -> "Enter a name or pick people"
             effectivePeopleCount == 0 -> "Create Group"
             else -> "Create Group (${effectivePeopleCount + 1} people)"
         }
@@ -365,7 +364,7 @@ fun AppSettingsScreen(state: AppStateHolder) {
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(profile.name, fontSize = 16.5.sp, fontWeight = FontWeight.Bold, color = CBColors.Ink)
-                        Text("${profile.displayUsername} \u00b7 Profile & avatar", fontSize = 12.5.sp, color = CBColors.TextSubtle)
+                        Text(profile.displayUsername, fontSize = 12.5.sp, color = CBColors.TextSubtle)
                     }
                     Text(
                         text = "Edit",
@@ -535,7 +534,7 @@ fun EditProfileSheet(state: AppStateHolder) {
                 ?: if (liveAvail == false) "Username @$trimmedUser is already taken." else null
             val resolvedHelper = when {
                 resolvedError != null -> null
-                isUnchangedUsername -> "Current username"
+                isUnchangedUsername -> null
                 liveAvail == true -> "\u2713 @$trimmedUser is available"
                 else -> "3\u201330 lowercase letters, numbers, or _"
             }

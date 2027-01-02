@@ -347,6 +347,9 @@ class AppStateHolder(
         }
     }
 
+    fun cameFromGroup(groupId: String): Boolean =
+        (backStack.lastOrNull() as? Screen.GroupSummary)?.groupId == groupId
+
     fun navigateTo(screen: Screen, pushBackStack: Boolean = true) {
         if (pushBackStack) {
             backStack.add(currentScreen)

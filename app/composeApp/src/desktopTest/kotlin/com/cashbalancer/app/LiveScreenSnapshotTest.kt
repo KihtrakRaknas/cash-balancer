@@ -284,6 +284,12 @@ class LiveScreenSnapshotTest {
         sDetail.navigateTo(Screen.TransactionDetail(bistroGroup.groupId, bistroTx.transactionId))
         renderScreenToPng("18_reopened_receipt_detail", sDetail)
 
+        // 18e. Receipt Detail opened from GroupSummary (must NOT duplicate group name breadcrumb)
+        val sDetailFromGroup = signedInAliceState()
+        sDetailFromGroup.navigateTo(Screen.GroupSummary(bistroGroup.groupId))
+        sDetailFromGroup.navigateTo(Screen.TransactionDetail(bistroGroup.groupId, bistroTx.transactionId))
+        renderScreenToPng("18e_receipt_detail_from_group", sDetailFromGroup)
+
         // 18b. Receipt Detail — Needs your review (Bob opening Bistro Dinner)
         val sDetailBob = AppStateHolder()
         sDetailBob.requestOnboardingCode("+1", "(555) 201-0008")

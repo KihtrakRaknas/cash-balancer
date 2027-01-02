@@ -158,24 +158,22 @@ fun TransactionDetailScreen(
                     }
 
                     // Group context breadcrumb + Title + optional Photo button
+                    val showGroupBreadcrumb = !state.cameFromGroup(group.groupId)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            val groupLinkLabel = if (group.name.equals(tx.title, ignoreCase = true)) {
-                                "Group: ${group.name}"
-                            } else {
-                                group.name
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            if (showGroupBreadcrumb) {
+                                ActionChevronLink(
+                                    text = group.name,
+                                    onClick = { state.navigateTo(Screen.GroupSummary(group.groupId)) },
+                                    fontSizeSp = 12.5f,
+                                    iconSize = 14.dp,
+                                )
+                                Spacer(Modifier.height(2.dp))
                             }
-                            ActionChevronLink(
-                                text = groupLinkLabel,
-                                onClick = { state.navigateTo(Screen.GroupSummary(group.groupId)) },
-                                fontSizeSp = 12.5f,
-                                iconSize = 14.dp,
-                            )
-                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = tx.title,
                                 fontSize = 26.sp,
@@ -187,7 +185,6 @@ fun TransactionDetailScreen(
                             val subtitle = when {
                                 needsMyReview -> "$payerLabel paid $totalText \u00b7 Needs your review"
                                 isAllocated && waitingNames.isNotEmpty() -> "$payerLabel paid $totalText \u00b7 Waiting on ${waitingNames.joinToString(" & ")}"
-                                isAllocated -> "$payerLabel paid $totalText \u00b7 All reviewed \u00b7 ${tx.occurredAt}"
                                 else -> "$payerLabel paid $totalText \u00b7 ${tx.occurredAt}"
                             }
                             Text(
@@ -261,15 +258,10 @@ fun TransactionDetailScreen(
                                     )
                                     Column {
                                         Text(
-                                            text = if (payerIsMe) "You (${payerPerson?.name ?: "You"})" else payerPerson?.name ?: "Member",
+                                            text = if (payerIsMe) "You" else payerPerson?.name ?: "Member",
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = CBColors.Ink,
-                                        )
-                                        Text(
-                                            text = "Paid full expense \u00b7 ${tx.occurredAt}",
-                                            fontSize = 11.5.sp,
-                                            color = CBColors.TextSubtle,
                                         )
                                     }
                                 }
@@ -490,11 +482,11 @@ fun TransactionDetailScreen(
                             val breakdownLine = when {
                                 !isAllocated -> null
                                 unclaimedPart > 0L ->
-                                    "Includes ${AllocationEngine.formatMinor(unclaimedPart, group.currency)} unassigned"
+                                    "${AllocationEngine.formatMinor(unclaimedPart, group.currency)} unassigned"
                                 adjPart > 0L ->
-                                    "Includes ${AllocationEngine.formatMinor(adjPart, group.currency)} tax/tip"
+                                    "${AllocationEngine.formatMinor(adjPart, group.currency)} tax/tip"
                                 adjPart < 0L ->
-                                    "Includes ${AllocationEngine.formatMinor(adjPart, group.currency)} discount"
+                                    "${AllocationEngine.formatMinor(adjPart, group.currency)} discount"
                                 else -> null
                             }
 
@@ -699,7 +691,7 @@ fun TransactionDetailScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            StatusPill("Settlement Payment", PillTone.GREEN)
+                            StatusPill("Payment", PillTone.GREEN)
                             Text(
                                 text = AllocationEngine.formatMinor(tx.totalMinor, group.currency),
                                 fontFamily = MonoFamily,

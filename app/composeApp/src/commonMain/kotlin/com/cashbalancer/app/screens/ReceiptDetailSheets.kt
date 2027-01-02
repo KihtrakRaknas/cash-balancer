@@ -290,7 +290,7 @@ fun ShareReceiptSheet(state: AppStateHolder) {
             }
 
             Text(
-                text = "Participants can view this receipt, assign their items, and mark their share reviewed.",
+                text = "Anyone with this link can view and assign items.",
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
                 color = CBColors.TextSubtle,
@@ -436,8 +436,8 @@ fun EditReceiptItemSheet(state: AppStateHolder) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column {
-                    Text("Quantity on line", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = CBColors.Ink)
-                    Text("Increase to split a multi-item line", fontSize = 11.5.sp, color = CBColors.TextSubtle)
+                    Text("Quantity", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = CBColors.Ink)
+                    Text("Split a multi-item line", fontSize = 11.5.sp, color = CBColors.TextSubtle)
                 }
                 Row(
                     modifier = Modifier
@@ -598,19 +598,18 @@ fun ReceiptPhotoPreviewSheet(state: AppStateHolder) {
                 onClose = { state.showReceiptImagePreviewForTitle = null },
             )
             if (realPhotoBitmap != null) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 460.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF101613),
-                    border = BorderStroke(1.dp, CBColors.CardBorder),
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Image(
                         bitmap = realPhotoBitmap,
                         contentDescription = "Receipt photo",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .heightIn(max = 460.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, CBColors.CardBorder, RoundedCornerShape(14.dp)),
                     )
                 }
             } else {

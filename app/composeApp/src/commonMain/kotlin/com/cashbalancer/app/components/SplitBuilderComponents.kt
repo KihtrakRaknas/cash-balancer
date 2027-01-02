@@ -543,7 +543,7 @@ fun ItemAssignmentCard(
                 val each = item.amountMinor / assignedPeople.size
                 "${assignedPeople.joinToString(" & ", transform = nameFor)} \u00b7 ${AllocationEngine.formatMinor(each, currency)} each"
             }
-            else -> "Unassigned \u00b7 shared until assigned"
+            else -> "Unassigned"
         }
         Text(
             text = caption,
