@@ -2,6 +2,8 @@ package com.cashbalancer.app.model
 
 import androidx.compose.ui.graphics.Color
 import com.cashbalancer.app.math.AllocationEngine
+import com.cashbalancer.app.scanner.BoundingRegion
+import com.cashbalancer.app.scanner.ReceiptExtractionMeta
 import com.cashbalancer.app.scanner.ReceiptImageSource
 import com.cashbalancer.app.theme.CBColors
 
@@ -287,6 +289,7 @@ data class ExpenseItem(
     val rawOcrLine: String? = null,
     val rawOcrPrice: String? = null,
     val needsCheck: Boolean = false,
+    val cropRegion: BoundingRegion? = null,
 ) {
     val isAssigned: Boolean
         get() = ratios.values.any { it > 0L }
@@ -460,6 +463,7 @@ data class ReceiptDraft(
     val hasReceiptImage: Boolean = true,
     val receiptImageBytes: ByteArray? = null,
     val receiptImageSource: ReceiptImageSource? = null,
+    val extractionMeta: ReceiptExtractionMeta? = null,
 ) {
     val itemsSubtotalMinor: Long
         get() = items.sumOf { it.amountMinor }

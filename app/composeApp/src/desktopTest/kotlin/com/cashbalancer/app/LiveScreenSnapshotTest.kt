@@ -476,9 +476,9 @@ class LiveScreenSnapshotTest {
             source = com.cashbalancer.app.scanner.ReceiptImageSource.GALLERY,
         ).getOrThrow()
         assertTrue(normalized.jpegBytes.size <= com.cashbalancer.app.scanner.ReceiptImageSpec.MAX_RECEIPT_JPEG_BYTES)
-        val (normW, normH) = com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(normalized.jpegBytes).getOrThrow()
-        assertTrue(normW in 1..1600 && normH in 1..1600)
-        assertTrue(normH > normW) // Portrait aspect preserved
+        val normDims = com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(normalized.jpegBytes).getOrThrow()
+        assertTrue(normDims.widthPx in 1..1600 && normDims.heightPx in 1..1600)
+        assertTrue(normDims.heightPx > normDims.widthPx) // Portrait aspect preserved
 
         // 2. Sideways 800x400 JPEG with EXIF Orientation = 6 (90 CW) rotates pixels upright to 400x800 and strips EXIF
         val sideways = java.awt.image.BufferedImage(800, 400, java.awt.image.BufferedImage.TYPE_INT_RGB)
@@ -515,5 +515,25 @@ class LiveScreenSnapshotTest {
 
         sRealScan.showReceiptImagePreviewForTitle = "Receipt"
         renderScreenToPng("23b_receipt_real_photo_preview", sRealScan)
+
+        // 4. Render Step 1 with simulated Tier 2 extraction + inline zoomed crop strip + missing-item banner
+        val tier2PreviewRes = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            """
+            TRADER JOE'S
+            ORGANIC ITEM 1   12.49
+            ORGANIC ITEM 2   12.49
+            SUBTOTAL   24.98
+            TOTAL   29.98
+            """.trimIndent(),
+            lowConfidenceLines = setOf(2),
+        )
+        val sTier2 = signedInAliceState()
+        sTier2.startScannedReceiptDraft(
+            preselectedGroupId = null,
+            manualBlank = false,
+            capturedImage = normalized,
+            pipelineResult = tier2PreviewRes,
+        )
+        renderScreenToPng("13c_receipt_tier2_crop_and_gap", sTier2)
     }
 }

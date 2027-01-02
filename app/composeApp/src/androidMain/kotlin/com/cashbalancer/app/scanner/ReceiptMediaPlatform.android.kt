@@ -491,8 +491,8 @@ internal object AndroidReceiptImageNormalizer {
             val qualities = listOf(84, 74, 64, 54, 44, 35)
 
             for (maxDim in maxDims) {
-                val (dstW, dstH) = ReceiptImageSpec.computeTargetDimensions(upright.width, upright.height, maxDim)
-                val scaled = renderOpaqueWhiteBitmap(upright, dstW, dstH)
+                val target = ReceiptImageSpec.computeTargetDimensions(upright.width, upright.height, maxDim)
+                val scaled = renderOpaqueWhiteBitmap(upright, target.widthPx, target.heightPx)
                 try {
                     for (quality in qualities) {
                         val baos = ByteArrayOutputStream(131_072)
@@ -503,8 +503,8 @@ internal object AndroidReceiptImageNormalizer {
                             if (dims != null) {
                                 return@runCatching CapturedReceiptImage(
                                     jpegBytes = stripped,
-                                    widthPx = dims.first,
-                                    heightPx = dims.second,
+                                    widthPx = dims.widthPx,
+                                    heightPx = dims.heightPx,
                                     source = source,
                                 )
                             }

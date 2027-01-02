@@ -9,6 +9,14 @@ enum class ReceiptImageSource {
 }
 
 /**
+ * Pixel dimensions `(widthPx, heightPx)` returned by JPEG header parsing and resizing helpers.
+ */
+data class ImageDimensions(
+    val widthPx: Int,
+    val heightPx: Int,
+)
+
+/**
  * Normalized, upright, metadata-stripped JPEG ready for on-device preview/OCR and
  * `PUT /api/v1/groups/{groupId}/transactions/{transactionId}/image` upload.
  */
@@ -53,9 +61,9 @@ object ReceiptImageSpec {
 
     /**
      * Validates that [bytes] satisfy the backend's `ImageService.sanitizeJpeg` / `validateJpeg` contract.
-     * Returns `(widthPx, heightPx)` on success, or the matching [ApiError] (`413` or `422`) on failure.
+     * Returns [ImageDimensions] on success, or the matching [ApiError] (`413` or `422`) on failure.
      */
-    fun validateBackendJpeg(bytes: ByteArray): Result<Pair<Int, Int>> {
+    fun validateBackendJpeg(bytes: ByteArray): Result<ImageDimensions> {
         if (bytes.size > MAX_RECEIPT_JPEG_BYTES) {
             return Result.failure(ApiError(413, "IMAGE_TOO_LARGE", "Image exceeds 500000 bytes"))
         }
@@ -68,7 +76,7 @@ object ReceiptImageSpec {
             return Result.failure(ApiError(422, "VALIDATION_ERROR", "Invalid JPEG image"))
         }
         val dims = readJpegDimensions(bytes)
-        if (dims == null || dims.first <= 0 || dims.second <= 0) {
+        if (dims == null || dims.widthPx <= 0 || dims.heightPx <= 0) {
             return Result.failure(ApiError(422, "VALIDATION_ERROR", "Invalid JPEG image"))
         }
         return Result.success(dims)
@@ -157,9 +165,9 @@ object ReceiptImageSpec {
     }
 
     /**
-     * Reads `(widthPx, heightPx)` from the JPEG Start-Of-Frame (`SOFn`) segment without decoding pixels.
+     * Reads [ImageDimensions] from the JPEG Start-Of-Frame (`SOFn`) segment without decoding pixels.
      */
-    fun readJpegDimensions(bytes: ByteArray): Pair<Int, Int>? {
+    fun readJpegDimensions(bytes: ByteArray): ImageDimensions? {
         if (bytes.size < 4 ||
             (bytes[0].toInt() and 0xFF) != 0xFF ||
             (bytes[1].toInt() and 0xFF) != 0xD8
@@ -189,7 +197,7 @@ object ReceiptImageSpec {
                 if (segLen < 7) return null
                 val height = ((bytes[pos + 3].toInt() and 0xFF) shl 8) or (bytes[pos + 4].toInt() and 0xFF)
                 val width = ((bytes[pos + 5].toInt() and 0xFF) shl 8) or (bytes[pos + 6].toInt() and 0xFF)
-                return width to height
+                return ImageDimensions(widthPx = width, heightPx = height)
             }
             pos += segLen
         }
@@ -263,15 +271,15 @@ object ReceiptImageSpec {
         return 1
     }
 
-    fun computeTargetDimensions(srcWidth: Int, srcHeight: Int, maxDimension: Int): Pair<Int, Int> {
+    fun computeTargetDimensions(srcWidth: Int, srcHeight: Int, maxDimension: Int): ImageDimensions {
         val safeW = srcWidth.coerceAtLeast(1)
         val safeH = srcHeight.coerceAtLeast(1)
         val longest = maxOf(safeW, safeH)
-        if (longest <= maxDimension) return safeW to safeH
+        if (longest <= maxDimension) return ImageDimensions(widthPx = safeW, heightPx = safeH)
         val scale = maxDimension.toDouble() / longest.toDouble()
         val dstW = (safeW * scale).toInt().coerceAtLeast(1)
         val dstH = (safeH * scale).toInt().coerceAtLeast(1)
-        return dstW to dstH
+        return ImageDimensions(widthPx = dstW, heightPx = dstH)
     }
 
     fun formatByteSize(bytes: Int): String = when {

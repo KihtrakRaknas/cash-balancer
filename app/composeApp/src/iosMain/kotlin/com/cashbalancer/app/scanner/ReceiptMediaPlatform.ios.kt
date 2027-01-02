@@ -441,17 +441,20 @@ internal object IosReceiptImageNormalizer {
         uiImage: UIImage,
         source: ReceiptImageSource,
     ): Result<CapturedReceiptImage> = runCatching {
-        val (rawW, rawH) = uiImage.size.useContents {
+        val rawDims = uiImage.size.useContents {
             val scale = uiImage.scale.coerceAtLeast(1.0)
-            (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
+            ImageDimensions(
+                widthPx = (width * scale).toInt().coerceAtLeast(1),
+                heightPx = (height * scale).toInt().coerceAtLeast(1),
+            )
         }
 
         val maxDims = listOf(1600, 1360, 1120, 900, 720, 600)
         val qualities = listOf(0.84, 0.74, 0.64, 0.54, 0.44, 0.35)
 
         for (maxDim in maxDims) {
-            val (dstW, dstH) = ReceiptImageSpec.computeTargetDimensions(rawW, rawH, maxDim)
-            val uprightImage = renderUprightImage(uiImage, dstW, dstH) ?: continue
+            val target = ReceiptImageSpec.computeTargetDimensions(rawDims.widthPx, rawDims.heightPx, maxDim)
+            val uprightImage = renderUprightImage(uiImage, target.widthPx, target.heightPx) ?: continue
             for (quality in qualities) {
                 val nsData = UIImageJPEGRepresentation(uprightImage, quality) ?: continue
                 if (nsData.length.toInt() > ReceiptImageSpec.MAX_RECEIPT_JPEG_BYTES + 32_768) continue
@@ -461,8 +464,8 @@ internal object IosReceiptImageNormalizer {
                     if (dims != null) {
                         return@runCatching CapturedReceiptImage(
                             jpegBytes = stripped,
-                            widthPx = dims.first,
-                            heightPx = dims.second,
+                            widthPx = dims.widthPx,
+                            heightPx = dims.heightPx,
                             source = source,
                         )
                     }

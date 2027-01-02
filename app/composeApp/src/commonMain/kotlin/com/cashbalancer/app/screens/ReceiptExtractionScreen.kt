@@ -34,12 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashbalancer.app.components.AmountSummaryRow
@@ -53,6 +53,7 @@ import com.cashbalancer.app.components.DashedDivider
 import com.cashbalancer.app.components.MintScreenContainer
 import com.cashbalancer.app.components.PillTone
 import com.cashbalancer.app.components.PrimaryButton
+import com.cashbalancer.app.components.ReceiptRowCropStrip
 import com.cashbalancer.app.components.SerratedReceiptCard
 import com.cashbalancer.app.components.SheetHeader
 import com.cashbalancer.app.components.StatusPill
@@ -66,7 +67,6 @@ import com.cashbalancer.app.scanner.decodeJpegToImageBitmap
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
-import com.cashbalancer.app.theme.ReceiptMonoFamily
 /** Step 1 of 3: review extracted receipt items, sales tax, tip, and optional discount. */
 
 /**
@@ -82,8 +82,15 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
     val draftThumbBitmap = remember(draft.receiptImageBytes) {
         draft.receiptImageBytes?.let(::decodeJpegToImageBitmap)
     }
-    val hasCustomCapturedPhoto =
-        draft.receiptImageBytes != null && draft.receiptImageSource != ReceiptImageSource.SAMPLE
+    val meta = draft.extractionMeta
+    val needsManualFallback = meta?.extractionTierUsed == 3 ||
+        (meta == null && draft.receiptImageBytes != null && draft.receiptImageSource != ReceiptImageSource.SAMPLE)
+    val scannedTotal = meta?.scannedTotalMinor
+    val liveDeltaMinor = if (scannedTotal != null) {
+        draft.billTotalInReceiptCurrencyMinor - scannedTotal
+    } else {
+        0L
+    }
 
     MintScreenContainer {
         Column(
@@ -123,6 +130,8 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = CBColors.Action,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.clickable { editingTitleInline = false },
                                 )
                             },
@@ -135,23 +144,26 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                         ) {
                             Text(
                                 text = draft.title,
-                                fontSize = 26.sp,
+                                fontSize = if (draft.receiptImageBytes != null) 23.sp else 26.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-0.5).sp,
                                 color = CBColors.Ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = "Rename receipt",
                                 tint = CBColors.TextDisabled,
-                                modifier = Modifier.padding(top = 2.dp).size(17.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (hasCustomCapturedPhoto) {
-                            "Tap items to enter names and prices from your photo."
+                        text = if (needsManualFallback) {
+                            "No items found \u2014 tap items to add from your photo."
                         } else {
                             "Double-check items and totals."
                         },
@@ -256,10 +268,10 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                             }
                             Surface(
                                 shape = RoundedCornerShape(9.dp),
-                                color = if (item.needsCheck) Color(0xFFFFFAF0) else CBColors.Field,
+                                color = if (item.needsCheck) CBColors.AmberFieldBg else CBColors.Field,
                                 border = BorderStroke(
                                     1.2.dp,
-                                    if (item.needsCheck) Color(0xFFE6C687) else CBColors.InputBorder,
+                                    if (item.needsCheck) CBColors.AmberFieldBorder else CBColors.InputBorder,
                                 ),
                             ) {
                                 Text(
@@ -273,22 +285,19 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                             }
                         }
 
-                        if (item.rawOcrLine != null && item.needsCheck) {
+                        if (item.needsCheck && ((draft.receiptImageBytes != null && item.cropRegion != null) || item.rawOcrLine != null)) {
                             Spacer(Modifier.height(8.dp))
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(9.dp),
-                                color = CBColors.ThermalBottom,
-                                border = BorderStroke(1.dp, CBColors.ThermalBorder),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(item.rawOcrLine, fontFamily = ReceiptMonoFamily, fontSize = 12.sp, color = CBColors.ThermalText)
-                                    Text(item.rawOcrPrice.orEmpty(), fontFamily = ReceiptMonoFamily, fontSize = 12.sp, color = CBColors.ThermalText)
-                                }
-                            }
+                            ReceiptRowCropStrip(
+                                imageBytes = draft.receiptImageBytes,
+                                cropRegion = item.cropRegion,
+                                rawOcrLine = item.rawOcrLine,
+                                rawOcrPrice = item.rawOcrPrice,
+                                contentDescription = "Scanned line crop for ${item.title}",
+                                maxHeight = 72.dp,
+                                cornerRadius = 8.dp,
+                                horizontalPadding = 11.dp,
+                                verticalPadding = 7.dp,
+                            )
                         }
                     }
                 }
@@ -443,6 +452,121 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                         }
                     }
                 }
+                if (scannedTotal != null && liveDeltaMinor != 0L) {
+                    Spacer(Modifier.height(10.dp))
+                    val diffMinor = kotlin.math.abs(liveDeltaMinor)
+                    val diffText = AllocationEngine.formatMinor(diffMinor, billCurrency)
+                    val totalText = AllocationEngine.formatMinor(scannedTotal, billCurrency)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .then(
+                                if (liveDeltaMinor < 0L) {
+                                    Modifier.clickable {
+                                        state.addDraftItem("Missing item", diffMinor)
+                                    }
+                                } else Modifier
+                            ),
+                        shape = RoundedCornerShape(10.dp),
+                        color = CBColors.AmberBg,
+                        border = BorderStroke(1.dp, CBColors.AmberBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (liveDeltaMinor < 0L) {
+                                    "$diffText short of $totalText"
+                                } else {
+                                    "$diffText over $totalText"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CBColors.AmberText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
+                            if (liveDeltaMinor < 0L) {
+                                Text(
+                                    text = "+ Add $diffText",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CBColors.Action,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Compact quick-tip bar shown only when a blank/handwritten tip line was detected
+            if (meta?.handwrittenTipDetected == true && draft.tipMinor == 0L) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Tip:",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CBColors.TextMuted,
+                    )
+                    listOf(0 to "None", 18 to "18%", 20 to "20%").forEach { (pct, label) ->
+                        Surface(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (pct == 0) {
+                                        state.receiptDraft = draft.copy(
+                                            extractionMeta = meta.copy(handwrittenTipDetected = false),
+                                        )
+                                    } else {
+                                        state.receiptDraft = draft.copy(
+                                            tipMinor = computeTipMinor(draft.itemsSubtotalMinor, pct),
+                                        )
+                                    }
+                                },
+                            shape = CircleShape,
+                            color = CBColors.Canvas,
+                            border = BorderStroke(1.dp, CBColors.CardBorder),
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = CBColors.Ink,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { showChargesSheet = true },
+                        shape = CircleShape,
+                        color = CBColors.MintTint,
+                        border = BorderStroke(1.dp, CBColors.MintBorder),
+                    ) {
+                        Text(
+                            text = "Custom",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CBColors.Action,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
         }
 
@@ -514,4 +638,7 @@ internal fun EditReceiptChargesSheet(
         )
     }
 }
+
+private fun computeTipMinor(subtotalMinor: Long, percent: Int): Long =
+    (subtotalMinor * percent + 50L) / 100L
 

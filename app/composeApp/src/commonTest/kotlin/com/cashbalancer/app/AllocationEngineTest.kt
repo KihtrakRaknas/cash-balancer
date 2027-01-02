@@ -800,13 +800,13 @@ class AllocationEngineTest {
         val validJpegWithExif = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + exifApp1 + commentSeg + sof0 + sosAndEoi
 
         assertEquals(6, com.cashbalancer.app.scanner.ReceiptImageSpec.readJpegExifOrientation(validJpegWithExif))
-        assertEquals(640 to 960, com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(validJpegWithExif).getOrThrow())
+        assertEquals(com.cashbalancer.app.scanner.ImageDimensions(640, 960), com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(validJpegWithExif).getOrThrow())
 
         // Stripping metadata removes EXIF/COM while preserving SOI, SOF dimensions, and EOI
         val stripped = com.cashbalancer.app.scanner.ReceiptImageSpec.stripJpegMetadataSegments(validJpegWithExif)
         assertTrue(stripped.size < validJpegWithExif.size)
         assertEquals(1, com.cashbalancer.app.scanner.ReceiptImageSpec.readJpegExifOrientation(stripped))
-        assertEquals(640 to 960, com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(stripped).getOrThrow())
+        assertEquals(com.cashbalancer.app.scanner.ImageDimensions(640, 960), com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(stripped).getOrThrow())
 
         // Rejects oversized (> 500,000 bytes) with 413 IMAGE_TOO_LARGE and non-JPEG / missing EOI with 422 VALIDATION_ERROR
         val oversized = ByteArray(500_001) { 0xFF.toByte() }
@@ -873,5 +873,177 @@ class AllocationEngineTest {
         assertTrue(state.currentUserId in afterDelete.reviewedBy)
         assertEquals(null, state.downloadReceiptImageBytes(oldUrl))
         assertTrue(state.activityForGroup(savedGroupId).any { it.action == "transactionImageRemoved" && it.transactionId == savedTxId })
+    }
+
+    @Test
+    fun tier2ReceiptFallbackPipelineHandlesCouponsTrapsPassesAndOpenApiMapping() {
+        // 1. Grocery + multi-line qty + inline coupon + tax flags + 'YOU SAVED' trap
+        val groceryRes = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            """
+            TRADER JOE'S #114
+            401 BAY STREET, SAN FRANCISCO CA
+            TEL (415) 555-0192   12/23/2026 17:42
+            2 @ 3.49
+            ORG HASS AVOCADOS   6.98 F
+              MFR COUPON AVOCADO   -1.00
+            MANDARIN ORANGE CHICKEN   5.49 F
+            FROZEN NAAN   3.99 F
+            SHAMPOO BOTTLE   8.50 T
+            SUBTOTAL   23.96
+            CA TAX 8.5%   1.08
+            TOTAL   25.04
+            YOU SAVED   3.50
+            """.trimIndent()
+        )
+        assertEquals("TRADER JOE'S", groceryRes.draft.merchantName)
+        assertEquals("2026-12-23", groceryRes.draft.transactionDateIso)
+        assertEquals(2396L, groceryRes.draft.computedSubtotalCents)
+        assertEquals(2504L, groceryRes.draft.computedTotalCents)
+        assertEquals(0L, groceryRes.draft.reconciliationDeltaCents)
+        assertEquals(com.cashbalancer.app.scanner.ReconciliationState.VERIFIED, groceryRes.draft.reconciliationState)
+        assertEquals(4, groceryRes.draft.items.size)
+        assertEquals(598L, groceryRes.draft.items[0].amountCents)
+        assertEquals(2, groceryRes.draft.items[0].quantity)
+        assertEquals("F", groceryRes.draft.items[0].taxFlag)
+
+        // 2. Pass 1: Unlabeled subtotal double-count guard
+        val resP1 = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            "CORNER DELI\nTURKEY CLUB 12.00\nCHIPS 3.00\nITEMS SUM 15.00\nTAX 1.20\nTOTAL 16.20"
+        )
+        assertEquals(0L, resP1.draft.reconciliationDeltaCents)
+        assertEquals(1500L, resP1.draft.computedSubtotalCents)
+        assertTrue(resP1.repairs.any { "Pass 1" in it.passName })
+
+        // 3. Pass 1b: 100% comp line + duplicate summary Discount Total guard
+        val resP1b = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            """
+            DINER
+            PASTA   18.00
+              Comp % Item (100.00%)   -18.00
+            STEAK   30.00
+            SUBTOTAL   30.00
+            Discount Total   -18.00
+            TAX   2.40
+            TOTAL   32.40
+            """.trimIndent()
+        )
+        assertEquals(0L, resP1b.draft.reconciliationDeltaCents)
+        assertEquals(3240L, resP1b.draft.computedTotalCents)
+        assertTrue(resP1b.repairs.any { "Pass 1b" in it.passName })
+
+        // 4. Pass 2: Leaked tip-suggestion line when trap pre-filter is disabled
+        val resP2 = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            "CAFE\nPASTRY 10.00\n20% TIP 2.00\nSUBTOTAL 10.00\nTAX 0.80\nTOTAL 10.80",
+            config = com.cashbalancer.app.scanner.ReceiptPipelineConfig(enableTrapFilter = false),
+        )
+        assertEquals(0L, resP2.draft.reconciliationDeltaCents)
+        assertTrue(resP2.repairs.any { "Pass 2" in it.passName })
+
+        // 5. Pass 3: Inclusive modifier disambiguation
+        val resP3 = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            """
+            BISTRO
+            BURGER   16.00
+              + ADD BACON   2.00
+            FRIES   12.00
+            SUBTOTAL   28.00
+            TAX   3.54
+            TOTAL   31.54
+            """.trimIndent()
+        )
+        assertEquals(0L, resP3.draft.reconciliationDeltaCents)
+        assertEquals(2800L, resP3.draft.computedSubtotalCents)
+        assertTrue(resP3.repairs.any { "Pass 3" in it.passName })
+
+        // 6. Pass 4: Single-digit OCR confusion ($18.50 -> $13.50 on low-confidence line 2)
+        val resP4 = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            "BISTRO\nPASTA 18.50\nSALAD 9.00\nTAX 2.25\nTOTAL 24.75",
+            lowConfidenceLines = setOf(2),
+        )
+        assertEquals(0L, resP4.draft.reconciliationDeltaCents)
+        assertEquals(1350L, resP4.draft.items[0].amountCents)
+        assertTrue(resP4.repairs.any { "Pass 4" in it.passName })
+
+        // 7. Split tender gift-card protection + handwritten blank tip detection
+        val resHandwritten = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            """
+            STEAKHOUSE
+            RIBEYE   45.00
+            WINE   15.00
+            SUBTOTAL   60.00
+            TIP: ______
+            TOTAL: ______
+            """.trimIndent()
+        )
+        assertTrue(resHandwritten.draft.handwrittenTipDetected)
+        assertEquals(6000L, resHandwritten.draft.computedSubtotalCents)
+        assertEquals(com.cashbalancer.app.scanner.ReconciliationState.NEEDS_REVIEW, resHandwritten.draft.reconciliationState)
+
+        // 8. Multi-page K=12 shingle overlap stitcher drops duplicated items across pages
+        val page1 = listOf(
+            "COSTCO", "MILK 4.99", "EGGS 6.49", "BREAD 5.00", "CHEESE 8.99",
+        ).mapIndexed { idx, txt ->
+            com.cashbalancer.app.scanner.ScanlineRow(
+                lineId = "L${idx + 1}", lineNumber = idx + 1, pageIndex = 0, rawText = txt,
+                ySkewCorrected = idx * 0.1, xMin = 0.06, xMax = 0.92, confidence = 0.97,
+                bbox = com.cashbalancer.app.scanner.BoundingRegion(0, 0.06, idx * 0.1, 0.86, 0.05),
+            )
+        }
+        val page2 = listOf(
+            "BREAD 5.00", "CHEESE 8.99", "COFFEE 14.99", "TOTAL 40.46",
+        ).mapIndexed { idx, txt ->
+            com.cashbalancer.app.scanner.ScanlineRow(
+                lineId = "L${idx + 1}", lineNumber = idx + 1, pageIndex = 1, rawText = txt,
+                ySkewCorrected = idx * 0.1, xMin = 0.06, xMax = 0.92, confidence = 0.97,
+                bbox = com.cashbalancer.app.scanner.BoundingRegion(1, 0.06, idx * 0.1, 0.86, 0.05),
+            )
+        }
+        val cfg = com.cashbalancer.app.scanner.ReceiptPipelineConfig()
+        com.cashbalancer.app.scanner.ReceiptPreParser.preparseScanlines(page1, cfg)
+        com.cashbalancer.app.scanner.ReceiptPreParser.preparseScanlines(page2, cfg)
+        val stitchedResult = com.cashbalancer.app.scanner.ReceiptScanlineLayout.stitchMultipageScanlines(listOf(page1, page2))
+        assertEquals(2, stitchedResult.report.pagesProcessed)
+        assertEquals(2, stitchedResult.report.duplicatesRemoved)
+        assertEquals(7, stitchedResult.rows.size)
+
+        // 9. Fees map to explicit ExpenseItems so OpenAPI Adjustments {tax, tip, discount} stays cent-exact
+        val feeRes = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.runRawTextPipeline(
+            """
+            DELIVERY ORDER
+            BURRITO   14.00
+            SUBTOTAL   14.00
+            DELIVERY FEE   3.50
+            TAX   1.25
+            TIP   2.00
+            ORDER DISCOUNT   -1.00
+            TOTAL   19.75
+            """.trimIndent()
+        )
+        assertEquals(0L, feeRes.draft.reconciliationDeltaCents)
+        val mapped = com.cashbalancer.app.scanner.ReceiptFallbackPipeline.mapToExpenseFields(feeRes)
+        assertEquals(2, mapped.items.size) // Burrito + Delivery Fee
+        assertEquals(125L, mapped.taxMinor)
+        assertEquals(200L, mapped.tipMinor)
+        assertEquals(100L, mapped.discountMinor)
+        val reconstructedTotal = mapped.items.sumOf { it.amountMinor } + mapped.taxMinor + mapped.tipMinor - mapped.discountMinor
+        assertEquals(1975L, reconstructedTotal)
+
+        // Verify saving mapped draft into MockCashBalancerApi succeeds cleanly
+        val state = com.cashbalancer.app.state.AppStateHolder()
+        state.requestOnboardingCode("+1", "(555) 123-4567")
+        state.submitOnboardingCode("482190")
+        val group = state.activeGroups().first { it.name == "Bistro Dinner" }
+        state.startScannedReceiptDraft(
+            preselectedGroupId = group.groupId,
+            manualBlank = false,
+            pipelineResult = feeRes,
+        )
+        state.saveReceiptDraft()
+        val (gid, txId) = state.lastSavedReceiptContext!!
+        val saved = state.transactionById(gid, txId) as Transaction.Expense
+        assertEquals(1975L, saved.totalMinor)
+        assertEquals(125L, saved.adjustments.taxMinor)
+        assertEquals(200L, saved.adjustments.tipMinor)
+        assertEquals(100L, saved.adjustments.discountMinor)
     }
 }

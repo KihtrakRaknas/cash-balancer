@@ -1,12 +1,6 @@
 package com.cashbalancer.app.screens
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,15 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,29 +38,22 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cashbalancer.app.components.BottomDock
-import com.cashbalancer.app.components.CreamCard
 import com.cashbalancer.app.components.DashedDivider
-import com.cashbalancer.app.components.MintScreenContainer
-import com.cashbalancer.app.components.SecondaryOutlineButton
 import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.Screen
 import com.cashbalancer.app.scanner.CameraFeedState
 import com.cashbalancer.app.scanner.ReceiptCameraPreviewSurface
-import com.cashbalancer.app.scanner.ReceiptImageSpec
 import com.cashbalancer.app.scanner.ReceiptScannerConfig
-import com.cashbalancer.app.scanner.decodeJpegToImageBitmap
 import com.cashbalancer.app.scanner.rememberReceiptCameraSession
 import com.cashbalancer.app.scanner.rememberReceiptGalleryLauncher
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.ReceiptMonoFamily
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -111,7 +94,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0C1B13), Color(0xFF12241A), Color(0xFF08120C))
+                    listOf(CBColors.CameraBgTop, CBColors.CameraBgMid, CBColors.CameraBgBottom)
                 )
             )
     ) {
@@ -139,6 +122,8 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                         color = CBColors.White,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                     )
                 }
@@ -174,7 +159,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                                 .clickable { state.cycleScannerSample() },
                             shape = CircleShape,
                             color = CBColors.Action.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, Color(0xFF8BE8B5).copy(alpha = 0.45f)),
+                            border = BorderStroke(1.dp, CBColors.CameraAccentSoft.copy(alpha = 0.45f)),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
@@ -183,7 +168,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                             ) {
                                 Text(
                                     text = "Sample: ${sample.merchantTitle}",
-                                    color = Color(0xFFDDFCE9),
+                                    color = CBColors.CameraAccentTint,
                                     fontSize = 12.sp,
                                     lineHeight = 13.sp,
                                     maxLines = 1,
@@ -193,7 +178,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "Switch sample receipt",
-                                    tint = Color(0xFFDDFCE9),
+                                    tint = CBColors.CameraAccentTint,
                                     modifier = Modifier.size(13.5.dp),
                                 )
                             }
@@ -211,7 +196,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                     ) {
                         Text(
                             text = "Use sample",
-                            color = Color(0xFFDDFCE9),
+                            color = CBColors.CameraAccentTint,
                             fontSize = 12.sp,
                             lineHeight = 13.sp,
                             maxLines = 1,
@@ -292,9 +277,9 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(390.dp)
-                            .border(2.2.dp, Color(0xFF47E28F), RoundedCornerShape(18.dp)),
+                            .border(2.2.dp, CBColors.CameraAccent, RoundedCornerShape(18.dp)),
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFFFAF7F0),
+                        color = CBColors.ThermalPaper,
                     ) {
                         Column(
                             modifier = Modifier
@@ -307,7 +292,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                                 fontFamily = ReceiptMonoFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                color = Color(0xFF33302A),
+                                color = CBColors.CameraPreviewInk,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -318,7 +303,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                                         price = item.rawOcrPrice ?: AllocationEngine.formatMinorPlainInput(item.amountMinor),
                                     )
                                 }
-                                DashedDivider(color = Color(0xFFBEB7A9), verticalPadding = 5.dp)
+                                DashedDivider(color = CBColors.CameraPreviewDash, verticalPadding = 5.dp)
                                 ThermalPreviewLine(
                                     label = "TAX",
                                     price = AllocationEngine.formatMinorPlainInput(sample.taxMinor),
@@ -333,7 +318,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                                 text = "THANK YOU!",
                                 fontFamily = ReceiptMonoFamily,
                                 fontSize = 11.5.sp,
-                                color = Color(0xFF7B7569),
+                                color = CBColors.CameraPreviewMuted,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -342,11 +327,11 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                     Text(
                         text = "Hold steady \u00b7 Edges locked",
                         fontSize = 13.sp,
-                        color = Color(0xFFD5ECE0),
+                        color = CBColors.CameraCaption,
                     )
                 } else {
                     val borderColor = if (cameraSession.state == CameraFeedState.LIVE) {
-                        Color(0xFF47E28F)
+                        CBColors.CameraAccent
                     } else {
                         Color.White.copy(alpha = 0.28f)
                     }
@@ -355,7 +340,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                             .fillMaxWidth()
                             .height(390.dp)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF0A140E))
+                            .background(CBColors.CameraPreviewBg)
                             .border(2.2.dp, borderColor, RoundedCornerShape(18.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -374,7 +359,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     CircularProgressIndicator(
-                                        color = Color(0xFF47E28F),
+                                        color = CBColors.CameraAccent,
                                         strokeWidth = 2.4.dp,
                                         modifier = Modifier.size(28.dp),
                                     )
@@ -382,7 +367,7 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                                         text = "Starting camera\u2026",
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFD5ECE0),
+                                        color = CBColors.CameraCaption,
                                     )
                                 }
                             }
@@ -421,8 +406,10 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                     Text(
                         text = caption,
                         fontSize = 13.sp,
-                        color = Color(0xFFD5ECE0),
+                        color = CBColors.CameraCaption,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -458,6 +445,8 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                             color = CBColors.White,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -526,6 +515,8 @@ fun ReceiptCaptureScreen(state: AppStateHolder, preselectedGroupId: String?) {
                         color = CBColors.White,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
@@ -553,7 +544,7 @@ private fun CameraFallbackPrompt(
         Icon(
             imageVector = Icons.Rounded.CameraAlt,
             contentDescription = null,
-            tint = Color(0xFF8BE8B5),
+            tint = CBColors.CameraAccentSoft,
             modifier = Modifier.size(30.dp),
         )
         Text(
@@ -567,7 +558,7 @@ private fun CameraFallbackPrompt(
             text = subtitle,
             fontSize = 13.sp,
             lineHeight = 18.sp,
-            color = Color(0xFFBBD3C5),
+            color = CBColors.CameraSubtitle,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(4.dp))
@@ -583,6 +574,8 @@ private fun CameraFallbackPrompt(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = CBColors.White,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
@@ -590,7 +583,9 @@ private fun CameraFallbackPrompt(
             text = secondaryLabel,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF8BE8B5),
+            color = CBColors.CameraAccentSoft,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier
                 .clickable(onClick = onSecondary)
                 .padding(vertical = 4.dp),
@@ -609,182 +604,14 @@ private fun ThermalPreviewLine(label: String, price: String, bold: Boolean = fal
             fontFamily = ReceiptMonoFamily,
             fontSize = 13.sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            color = Color(0xFF39362F),
+            color = CBColors.CameraPreviewLine,
         )
         Text(
             text = price,
             fontFamily = ReceiptMonoFamily,
             fontSize = 13.sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            color = Color(0xFF39362F),
-        )
-    }
-}
-
-@Composable
-fun ReceiptProcessingScreen(state: AppStateHolder, preselectedGroupId: String?) {
-    val captured = remember { state.pendingCapturedReceiptImage }
-    val previewBitmap = remember(captured) {
-        captured?.jpegBytes?.let(::decodeJpegToImageBitmap)
-    }
-
-    var step by remember { mutableStateOf(0) }
-    val pulse by rememberInfiniteTransition(label = "scanPulse").animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
-        label = "pulseAlpha",
-    )
-
-    LaunchedEffect(Unit) {
-        delay(380)
-        step = 1
-        delay(440)
-        step = 2
-        delay(380)
-        state.startScannedReceiptDraft(
-            preselectedGroupId = preselectedGroupId,
-            manualBlank = false,
-            capturedImage = captured,
-        )
-    }
-
-    MintScreenContainer {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (previewBitmap != null && captured != null) {
-                Surface(
-                    modifier = Modifier
-                        .width(108.dp)
-                        .height(140.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = CBColors.Canvas,
-                    border = BorderStroke(2.dp, CBColors.Action),
-                    shadowElevation = 4.dp,
-                ) {
-                    Image(
-                        bitmap = previewBitmap,
-                        contentDescription = "Captured receipt preview",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "JPEG \u00b7 ${ReceiptImageSpec.formatByteSize(captured.jpegBytes.size)}",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CBColors.Action,
-                )
-            } else {
-                Surface(
-                    modifier = Modifier.size(72.dp),
-                    shape = CircleShape,
-                    color = CBColors.Canvas,
-                    border = BorderStroke(2.dp, CBColors.Action),
-                    shadowElevation = 4.dp,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.CropFree,
-                            contentDescription = null,
-                            tint = CBColors.Action,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .alpha(pulse),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Reading receipt\u2026",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = CBColors.Ink,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = "Preparing receipt photo on your device",
-                fontSize = 13.5.sp,
-                color = CBColors.TextMuted,
-            )
-            Spacer(Modifier.height(22.dp))
-
-            CreamCard(contentPadding = 16.dp) {
-                ProcessingStageRow("Enhancing scan", done = step >= 1, active = step == 0)
-                DashedDivider(verticalPadding = 11.dp)
-                ProcessingStageRow("Reading lines & prices", done = step >= 2, active = step == 1)
-                DashedDivider(verticalPadding = 11.dp)
-                ProcessingStageRow("Verifying totals", done = step >= 3, active = step == 2)
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "Your receipt photo is processed on this device.",
-                fontSize = 12.sp,
-                color = CBColors.TextSubtle,
-                textAlign = TextAlign.Center,
-            )
-        }
-
-        BottomDock {
-            SecondaryOutlineButton(
-                text = "Enter Manually Instead",
-                onClick = { state.startScannedReceiptDraft(preselectedGroupId, manualBlank = true) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProcessingStageRow(label: String, done: Boolean, active: Boolean) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (!done && !active) 0.55f else 1f),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-        ) {
-            if (done) {
-                Box(
-                    modifier = Modifier
-                        .size(23.dp)
-                        .clip(CircleShape)
-                        .background(CBColors.Action),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = CBColors.White, modifier = Modifier.size(14.dp))
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(23.dp)
-                        .clip(CircleShape)
-                        .background(if (active) CBColors.MintBanner else Color.Transparent)
-                        .border(2.dp, if (active) CBColors.Action else CBColors.InputBorder, CircleShape),
-                )
-            }
-            Text(label, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = CBColors.Ink)
-        }
-        Text(
-            text = when {
-                done -> "Done"
-                active -> "In progress"
-                else -> "Waiting"
-            },
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (done) CBColors.Action else CBColors.TextSubtle,
+            color = CBColors.CameraPreviewLine,
         )
     }
 }

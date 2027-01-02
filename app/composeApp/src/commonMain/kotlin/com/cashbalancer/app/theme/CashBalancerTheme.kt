@@ -32,12 +32,27 @@ object CBColors {
     val MintBottom = Color(0xFFCEF3DD)
     val Cream = Canvas
     val CreamInset = Color(0xFFF4F1E8)
+    val ThermalPaper = Color(0xFFFAF7F0)
     val ThermalTop = Color(0xFFEBE6DA)
     val ThermalBottom = Color(0xFFE5E0D3)
     val ThermalBorder = Color(0xFFD4CEC0)
     val ThermalText = Color(0xFF474239)
     val White = Color(0xFFFFFFFF)
     val PrinterSlot = Color(0xFF0B120E)
+
+    val CameraBgTop = Color(0xFF0C1B13)
+    val CameraBgMid = Color(0xFF12241A)
+    val CameraBgBottom = Color(0xFF08120C)
+    val CameraPreviewBg = Color(0xFF0A140E)
+    val CameraAccent = Color(0xFF47E28F)
+    val CameraAccentSoft = Color(0xFF8BE8B5)
+    val CameraAccentTint = Color(0xFFDDFCE9)
+    val CameraCaption = Color(0xFFD5ECE0)
+    val CameraSubtitle = Color(0xFFBBD3C5)
+    val CameraPreviewInk = Color(0xFF33302A)
+    val CameraPreviewLine = Color(0xFF39362F)
+    val CameraPreviewDash = Color(0xFFBEB7A9)
+    val CameraPreviewMuted = Color(0xFF7B7569)
 
     val Forest = Ink
     val Emerald = Action
@@ -58,6 +73,8 @@ object CBColors {
     val TextDisabled = Color(0xFF939C97)
 
     val AmberBg = Color(0xFFFEF1DA)
+    val AmberFieldBg = Color(0xFFFFFAF0)
+    val AmberFieldBorder = Color(0xFFE6C687)
     val AmberBorder = Color(0xFFF0D29B)
     val AmberText = Color(0xFF965E06)
     val AmberCardBorder = Color(0xFFECCA93)

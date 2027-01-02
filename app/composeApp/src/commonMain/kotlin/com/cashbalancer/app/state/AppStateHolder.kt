@@ -34,7 +34,9 @@ import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.model.VerificationOutcome
 import com.cashbalancer.app.model.formatE164ForDisplay
 import com.cashbalancer.app.scanner.CapturedReceiptImage
+import com.cashbalancer.app.scanner.ReceiptFallbackPipeline
 import com.cashbalancer.app.scanner.ReceiptImageSource
+import com.cashbalancer.app.scanner.ReceiptPipelineResult
 
 data class SettleUpPrefill(
     val groupId: String,
@@ -972,6 +974,7 @@ class AppStateHolder(
         preselectedGroupId: String?,
         manualBlank: Boolean = false,
         capturedImage: CapturedReceiptImage? = null,
+        pipelineResult: ReceiptPipelineResult? = null,
     ) {
         val effectiveImage = if (manualBlank) null else capturedImage
         pendingCapturedReceiptImage = null
@@ -988,9 +991,15 @@ class AppStateHolder(
         )
         val existingGroups = activeGroups()
         val boundGroup = preselectedGroupId?.let { groupById(it) } ?: existingGroups.firstOrNull()
+        val groupCurrency = boundGroup?.currency ?: "USD"
         val sample = currentScannerSample()
-        val isRealPhotoWithoutOcrYet =
-            effectiveImage != null && effectiveImage.source != ReceiptImageSource.SAMPLE
+        val mapped = if (!manualBlank && pipelineResult != null) {
+            ReceiptFallbackPipeline.mapToExpenseFields(pipelineResult)
+        } else {
+            null
+        }
+        val isRealPhotoWithoutOcr =
+            mapped == null && effectiveImage != null && effectiveImage.source != ReceiptImageSource.SAMPLE
 
         val items = when {
             manualBlank -> listOf(
@@ -1000,7 +1009,8 @@ class AppStateHolder(
                     amountMinor = 1500L,
                 )
             )
-            isRealPhotoWithoutOcrYet -> listOf(
+            mapped != null -> mapped.items
+            isRealPhotoWithoutOcr -> listOf(
                 ExpenseItem(
                     itemId = generateClientUuid(),
                     title = "Item 1",
@@ -1012,25 +1022,58 @@ class AppStateHolder(
         }
 
         val initialParticipants = boundGroup?.activeMemberIds ?: listOf(uid)
-        val title = if (manualBlank || isRealPhotoWithoutOcrYet) "Receipt" else sample.merchantTitle
+        val title = when {
+            manualBlank || isRealPhotoWithoutOcr -> "Receipt"
+            mapped != null -> mapped.title
+            else -> sample.merchantTitle
+        }
+        val detectedCurr = mapped?.detectedCurrency?.takeIf { !it.equals(groupCurrency, ignoreCase = true) }
+        val resolvedOrigCurr: String?
+        val resolvedFxRate: Double
+        if (detectedCurr != null) {
+            val rateRes = api.getExchangeRate(detectedCurr, groupCurrency)
+            if (rateRes.isSuccess) {
+                resolvedOrigCurr = detectedCurr
+                resolvedFxRate = rateRes.getOrThrow().rate
+            } else {
+                resolvedOrigCurr = null
+                resolvedFxRate = 1.0
+            }
+        } else {
+            resolvedOrigCurr = null
+            resolvedFxRate = 1.0
+        }
+
         preselectedReceiptGroupId = preselectedGroupId?.takeIf { groupById(it) != null }
 
         receiptDraft = ReceiptDraft(
             groupId = boundGroup?.groupId.orEmpty(),
             newGroupName = title,
-            newGroupCurrency = boundGroup?.currency ?: "USD",
+            newGroupCurrency = groupCurrency,
             newGroupPeople = listOf(meParticipant),
             title = title,
-            occurredAt = "Today",
-            currency = boundGroup?.currency ?: "USD",
+            occurredAt = mapped?.occurredAt ?: "Today",
+            currency = groupCurrency,
+            originalCurrency = resolvedOrigCurr,
+            exchangeRate = resolvedFxRate,
             payerId = uid,
             participantIds = initialParticipants,
             items = items,
-            taxMinor = if (manualBlank || isRealPhotoWithoutOcrYet) 0L else sample.taxMinor,
-            tipMinor = if (manualBlank || isRealPhotoWithoutOcrYet) 0L else sample.tipMinor,
+            taxMinor = when {
+                manualBlank || isRealPhotoWithoutOcr -> 0L
+                mapped != null -> mapped.taxMinor
+                else -> sample.taxMinor
+            },
+            tipMinor = when {
+                manualBlank || isRealPhotoWithoutOcr -> 0L
+                mapped != null -> mapped.tipMinor
+                else -> sample.tipMinor
+            },
+            discountMinor = mapped?.discountMinor ?: 0L,
             hasReceiptImage = !manualBlank,
             receiptImageBytes = effectiveImage?.jpegBytes,
             receiptImageSource = effectiveImage?.source,
+            extractionMeta = mapped?.meta,
         )
         navigateTo(Screen.ReceiptExtractionReview, pushBackStack = false)
     }

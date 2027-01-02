@@ -60,20 +60,27 @@ These just mount the shared `App()` composable on each platform:
 | Path | Lines | Purpose |
 | --- | ---: | --- |
 | `App.kt` | ~160 | Root router (`when (screen)`), global modal bottom sheets, alert dialog, and toast pill. |
-| `theme/CashBalancerTheme.kt` | ~154 | Brand colors (`CBColors`), typography, `MonoFamily` / `ReceiptMonoFamily`, and `CashBalancerTheme`. |
+| `theme/CashBalancerTheme.kt` | ~171 | Brand colors (`CBColors`), camera & thermal tokens, typography, `MonoFamily` / `ReceiptMonoFamily`, and `CashBalancerTheme`. |
 | `model/Models.kt` | ~486 | All domain types (`Profile`, `Participant`, `Group`, `Transaction`, `Split`, `ReceiptDraft`, `SupportedCurrency`, `Screen`, etc.). |
 | `math/AllocationEngine.kt` | ~518 | Integer minor-unit money parsing/formatting, item + tax/tip allocation, odd-cent rotation, and pairwise vs. simplified debt obligations. |
 | `data/CashBalancerApi.kt` | ~245 | Interface contract matching OpenAPI v0.2.0 (including receipt image upload/delete/download), plus `generateClientUuid()` and `normalizePhoneE164()`. |
 | `data/MockRepository.kt` | ~1,940 | In-memory `MockCashBalancerApi` + sample receipts, demo accounts, and validated JPEG blob storage. **Tip:** skip reading top-to-bottom at first; search for the method name you care about. |
-| `scanner/ReceiptImageSpec.kt` | ~275 | Backend-aligned JPEG validation (`<= 500 KB`, `SOI`/`SOF`/`EOI`), EXIF orientation parsing, and `APPn`/`COM` metadata stripping. |
-| `scanner/ReceiptMediaPlatform.kt` | ~70 | Multiplatform `expect` camera session, live preview surface, gallery/photo picker, and JPEG bitmap decoder (`actual`s in `desktopMain`, `iosMain`, `androidMain`). |
+| `scanner/ReceiptImageSpec.kt` | ~308 | Backend-aligned JPEG validation (`<= 500 KB`, `SOI`/`SOF`/`EOI`), `ImageDimensions`, EXIF orientation parsing, and `APPn`/`COM` metadata stripping. |
+| `scanner/ReceiptMediaPlatform.kt` | ~71 | Multiplatform `expect` camera session, live preview surface, gallery/photo picker, and JPEG bitmap decoder (`actual`s in `desktopMain`, `iosMain`, `androidMain`; Desktop splits out `DesktopReceiptImageNormalizer.kt` ~198L and `DesktopCameraBackends.kt` ~346L). |
+| `scanner/ReceiptOcrModels.kt` | ~213 | Normalized OCR token (`NormalizedPoint`), scanline, extracted draft, adjustment, repair log, and review metadata types (`Int64` minor units). |
+| `scanner/ReceiptOcrPlatform.kt` | ~28 | Multiplatform `expect` on-device OCR (`VNRecognizeTextRequest` on iOS/macOS, ML Kit v2 on Android, `tesseract` fallback) and line crop-strip slicer. |
+| `scanner/ReceiptScanlineLayout.kt` | ~381 | Multi-page `K=12` shingle overlap deduplicator, Theil-Sen/RANSAC pitch-fan baseline deskew, and non-overlap scanline clustering. |
+| `scanner/ReceiptPreParser.kt` | ~411 | Minor-unit currency tokenizer (tax flags, negative formats, leading-`$` misread & digit confusions), `qty @ price`, trap-zone filter, and `HEADER`/`BODY`/`SUMMARY`/`FOOTER` zoning. |
+| `scanner/ReceiptTier2Parser.kt` | ~594 | Zero-LLM deterministic FSM parser (fuzzy Levenshtein keyword lattice, pre-tender protection, 100% comps, indented modifiers, handwritten tip detection). |
+| `scanner/ReceiptReconciler.kt` | ~429 | Integer-cent reconciliation solver with Passes 1, 1b, 2, 3, 4a, 4b, and 4 self-healing repairs. |
+| `scanner/ReceiptFallbackPipeline.kt` | ~267 | Orchestrates Stages 1–5 (with Tier 3 manual fallback) and maps results to OpenAPI-compatible `ReceiptDraft` fields (fees promoted to line items). |
 | `state/AppStateHolder.kt` | ~1,270 | Single state container, navigation back stack, modal flags, receipt draft flow, and wrappers around `CashBalancerApi`. |
 
 ### Reusable UI (`composeApp/src/commonMain/kotlin/com/cashbalancer/app/components/`)
 
 | File | Lines | What's inside |
 | --- | ---: | --- |
-| `ReceiptSurfaceComponents.kt` | ~273 | `MintScreenContainer`, `CreamCard`, `SerratedReceiptCard`, `SerratedReceiptShape`, `DashedDivider`, `ZigzagPerforationDivider` |
+| `ReceiptSurfaceComponents.kt` | ~306 | `MintScreenContainer`, `CreamCard`, `SerratedReceiptCard`, `SerratedReceiptShape`, `DashedDivider`, `ZigzagPerforationDivider`, `ReceiptRowCropStrip` |
 | `AvatarAndArtworkComponents.kt` | ~610 | `BalanceScaleLogo`, `GroupArtworkAvatar`, `GroupArtworkPickerRow`, `StatusPill`, `PersonAvatar`, `AvatarStack`, `AvatarColorSwatchRow` |
 | `FormAndActionComponents.kt` | ~582 | Text/currency inputs, buttons, `BottomDock`, `InfoBanner`, `SegmentedControl`, `LiquidGlassPill`, `AmountSummaryRow` |
 | `NavigationAndSheetComponents.kt` | ~322 | `PillBackButton`, `CircleIconButton`, `BottomSheetOverlay`, `SheetHeader`, `StepHeaderBar`, `CenteredNavBar`, `ScreenTitleHeader` |
@@ -94,12 +101,14 @@ These just mount the shared `App()` composable on each platform:
 | `SettleUpAndHistorySheets.kt` | ~416 | `SettleUpSheet`, `GroupActivityHistorySheet` |
 | `GroupSettingsScreens.kt` | ~747 | `GroupSettingsScreen`, `EditGroupDetailsScreen`, `GroupMembersScreen`, `InvitationLinkSheet` |
 | `AppSettingsAndCreateGroup.kt` | ~502 | `AppSettingsScreen`, `CreateGroupModal`, `EditProfileSheet`, `LinkPhoneSheet` |
-| `ReceiptCaptureScreens.kt` | ~595 | `ReceiptCaptureScreen`, `ReceiptProcessingScreen` (live camera capture + gallery import + sample fallback) |
-| `ReceiptExtractionScreen.kt` | ~492 | `ReceiptExtractionReviewScreen` (step 1: verify parsed items, tax, tip) |
+| `ReceiptCaptureScreens.kt` | ~617 | `ReceiptCaptureScreen` (live camera capture + gallery import + sample fallback) |
+| `ReceiptProcessingScreen.kt` | ~248 | `ReceiptProcessingScreen` (on-device OCR & reconciliation progress stages) |
+| `ReceiptExtractionScreen.kt` | ~644 | `ReceiptExtractionReviewScreen` (step 1: verify parsed items, tax, tip) |
 | `ReceiptPeopleScreens.kt` | ~557 | `ReceiptCreateGroupScreen`, `ReceiptChooseGroupScreen`, `EditParticipantsSheet` (step 2: pick who's splitting) |
 | `ReceiptAssignAndConfirmScreens.kt` | ~545 | `ReceiptAssignScreen`, `ReceiptConfirmationScreen` (step 3: assign/split + animated checkmark confirmation) |
 | `ReceiptDetailScreens.kt` | ~675 | `TransactionDetailScreen` (itemized receipts, simple expenses, and settlements) |
-| `ReceiptDetailSheets.kt` | ~525 | `AssignItemSheet`, `ShareReceiptSheet`, `EditReceiptItemSheet`, `ReceiptPhotoPreviewSheet` |
+| `ReceiptDetailSheets.kt` | ~542 | `AssignItemSheet`, `ShareReceiptSheet`, `EditReceiptItemSheet` |
+| `ReceiptPhotoPreviewSheet.kt` | ~203 | `ReceiptPhotoPreviewSheet` (attached JPEG photo viewer with thermal fallback) |
 
 ### Tests
 - `composeApp/src/commonTest/kotlin/com/cashbalancer/app/AllocationEngineTest.kt` — Math, odd-cent rotation, simplify payments, archiving, review rules, invitations, mock Alice account assertions, and onboarding tear state tests.

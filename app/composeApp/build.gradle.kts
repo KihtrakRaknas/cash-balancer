@@ -65,6 +65,7 @@ kotlin {
         if (enableAndroid) {
             androidMain.dependencies {
                 implementation(libs.androidx.activity.compose)
+                implementation(libs.mlkit.text.recognition)
             }
         }
     }

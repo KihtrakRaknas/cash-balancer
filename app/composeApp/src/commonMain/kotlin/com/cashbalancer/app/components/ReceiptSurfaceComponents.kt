@@ -2,20 +2,27 @@ package com.cashbalancer.app.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -28,11 +35,16 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cashbalancer.app.scanner.BoundingRegion
+import com.cashbalancer.app.scanner.extractRowCropBitmap
 import com.cashbalancer.app.theme.CBColors
+import com.cashbalancer.app.theme.ReceiptMonoFamily
 
 /** Core mint canvas, cream/serrated receipt cards, and dashed perforation dividers. */
 
@@ -225,6 +237,70 @@ fun ZigzagPerforationDivider(
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f),
             ),
         )
+    }
+}
+
+/**
+ * Shows a zoomed horizontal crop strip from the captured receipt photo for a parsed line item,
+ * falling back to a thermal monospace text snippet when no image crop is available.
+ * Returns whether anything was rendered so callers can omit trailing spacing if desired.
+ */
+@Composable
+fun ReceiptRowCropStrip(
+    imageBytes: ByteArray?,
+    cropRegion: BoundingRegion?,
+    rawOcrLine: String?,
+    rawOcrPrice: String?,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    maxHeight: Dp = 72.dp,
+    cornerRadius: Dp = 8.dp,
+    horizontalPadding: Dp = 11.dp,
+    verticalPadding: Dp = 7.dp,
+) {
+    val cropBitmap = remember(imageBytes, cropRegion) {
+        if (imageBytes != null && cropRegion != null) {
+            extractRowCropBitmap(imageBytes, cropRegion)
+        } else {
+            null
+        }
+    }
+    if (cropBitmap != null) {
+        Image(
+            bitmap = cropBitmap,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .clip(RoundedCornerShape(cornerRadius))
+                .border(1.dp, CBColors.ThermalBorder, RoundedCornerShape(cornerRadius)),
+        )
+    } else if (rawOcrLine != null) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(cornerRadius),
+            color = CBColors.ThermalBottom,
+            border = BorderStroke(1.dp, CBColors.ThermalBorder),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = rawOcrLine,
+                    fontFamily = ReceiptMonoFamily,
+                    fontSize = 12.sp,
+                    color = CBColors.ThermalText,
+                )
+                Text(
+                    text = rawOcrPrice.orEmpty(),
+                    fontFamily = ReceiptMonoFamily,
+                    fontSize = 12.sp,
+                    color = CBColors.ThermalText,
+                )
+            }
+        }
     }
 }
 
