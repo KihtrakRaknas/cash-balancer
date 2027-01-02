@@ -2,6 +2,7 @@ package com.cashbalancer.app.model
 
 import androidx.compose.ui.graphics.Color
 import com.cashbalancer.app.math.AllocationEngine
+import com.cashbalancer.app.scanner.ReceiptImageSource
 import com.cashbalancer.app.theme.CBColors
 
 /**
@@ -332,6 +333,8 @@ sealed class Transaction {
         val resolved: Boolean = true,
         val reviewedBy: Set<String> = emptySet(),
         val hasReceiptImage: Boolean = false,
+        val imageUrl: String? = null,
+        val imageUrlExpiresAt: String? = null,
         val rotationSlot: Int = 0,
     ) : Transaction() {
         override val type: String = "expense"
@@ -455,6 +458,8 @@ data class ReceiptDraft(
     val ratioWeights: Map<String, Long> = emptyMap(),
     val customAmountsMinor: Map<String, Long> = emptyMap(),
     val hasReceiptImage: Boolean = true,
+    val receiptImageBytes: ByteArray? = null,
+    val receiptImageSource: ReceiptImageSource? = null,
 ) {
     val itemsSubtotalMinor: Long
         get() = items.sumOf { it.amountMinor }

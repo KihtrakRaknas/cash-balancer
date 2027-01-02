@@ -6,6 +6,7 @@ import com.cashbalancer.app.model.FullBillMode
 import com.cashbalancer.app.model.OnboardingStep
 import com.cashbalancer.app.model.Screen
 import com.cashbalancer.app.model.SplitTab
+import com.cashbalancer.app.scanner.ReceiptScannerConfig
 import com.cashbalancer.app.state.AppStateHolder
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
@@ -63,6 +64,7 @@ class LiveScreenSnapshotTest {
 
     @Test
     fun renderAllKeyScreensForVisualInspection() {
+        ReceiptScannerConfig.enableHardwareCamera = false
         // 1. Welcome (resting + mid-print emerging from slot)
         val sWelcome = AppStateHolder()
         renderScreenToPng("01_welcome", sWelcome)
@@ -437,5 +439,75 @@ class LiveScreenSnapshotTest {
             bistroTx as com.cashbalancer.app.model.Transaction.Expense,
         )
         renderScreenToPng("37_edit_saved_receipt_screen", sEditSavedReceipt)
+
+        // 38. Real Camera / Gallery JPEG Normalization + Photo Preview Snapshots
+        verifyDesktopImageNormalizerAndPhotoSnapshots()
+    }
+
+    private fun verifyDesktopImageNormalizerAndPhotoSnapshots() {
+        // 1. Large noisy 2400x3200 image compresses cleanly under 500,000 bytes with valid SOI/EOI
+        val noisyImg = java.awt.image.BufferedImage(2400, 3200, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = noisyImg.createGraphics()
+        try {
+            g.color = java.awt.Color(0xFD, 0xFB, 0xF6)
+            g.fillRect(0, 0, 2400, 3200)
+            g.color = java.awt.Color(0x06, 0x1D, 0x13)
+            g.font = java.awt.Font("Monospaced", java.awt.Font.BOLD, 64)
+            g.drawString("TRADER JOE'S #142", 320, 360)
+            g.font = java.awt.Font("Monospaced", java.awt.Font.PLAIN, 48)
+            for (row in 0 until 24) {
+                g.drawString("ORGANIC ITEM ${row + 1}           12.49", 240, 520 + row * 95)
+            }
+            g.font = java.awt.Font("Monospaced", java.awt.Font.BOLD, 58)
+            g.drawString("TOTAL                  299.76", 240, 2940)
+        } finally {
+            g.dispose()
+        }
+        val rawPngOut = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(noisyImg, "png", rawPngOut)
+        val normalized = com.cashbalancer.app.scanner.DesktopReceiptImageNormalizer.normalize(
+            rawBytes = rawPngOut.toByteArray(),
+            source = com.cashbalancer.app.scanner.ReceiptImageSource.GALLERY,
+        ).getOrThrow()
+        assertTrue(normalized.jpegBytes.size <= com.cashbalancer.app.scanner.ReceiptImageSpec.MAX_RECEIPT_JPEG_BYTES)
+        val (normW, normH) = com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(normalized.jpegBytes).getOrThrow()
+        assertTrue(normW in 1..1600 && normH in 1..1600)
+        assertTrue(normH > normW) // Portrait aspect preserved
+
+        // 2. Sideways 800x400 JPEG with EXIF Orientation = 6 (90 CW) rotates pixels upright to 400x800 and strips EXIF
+        val sideways = java.awt.image.BufferedImage(800, 400, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val rawSidewaysJpeg = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(sideways, "jpg", it) }.toByteArray()
+        val exifOrientation6App1 = byteArrayOf(
+            0xFF.toByte(), 0xE1.toByte(), 0x00, 0x1E,
+            'E'.code.toByte(), 'x'.code.toByte(), 'i'.code.toByte(), 'f'.code.toByte(), 0x00, 0x00,
+            'I'.code.toByte(), 'I'.code.toByte(), 0x2A, 0x00,
+            0x08, 0x00, 0x00, 0x00,
+            0x01, 0x00,
+            0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
+        )
+        val jpegWithExif6 = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) +
+            exifOrientation6App1 +
+            rawSidewaysJpeg.copyOfRange(2, rawSidewaysJpeg.size)
+        val rotated = com.cashbalancer.app.scanner.DesktopReceiptImageNormalizer.normalize(
+            rawBytes = jpegWithExif6,
+            source = com.cashbalancer.app.scanner.ReceiptImageSource.CAMERA,
+        ).getOrThrow()
+        assertTrue(rotated.widthPx == 400 && rotated.heightPx == 800)
+        assertTrue(com.cashbalancer.app.scanner.ReceiptImageSpec.readJpegExifOrientation(rotated.jpegBytes) == 1)
+
+        // 3. Render Step 1 (ReceiptExtractionReview) and ReceiptPhotoPreviewSheet with actual captured JPEG
+        val sRealScan = signedInAliceState()
+        sRealScan.onReceiptPhotoCaptured(normalized, null)
+        renderScreenToPng("24b_receipt_processing_with_photo", sRealScan)
+
+        sRealScan.startScannedReceiptDraft(
+            preselectedGroupId = null,
+            manualBlank = false,
+            capturedImage = normalized,
+        )
+        renderScreenToPng("13b_receipt_extraction_with_photo", sRealScan)
+
+        sRealScan.showReceiptImagePreviewForTitle = "Receipt"
+        renderScreenToPng("23b_receipt_real_photo_preview", sRealScan)
     }
 }

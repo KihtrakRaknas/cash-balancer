@@ -2,6 +2,7 @@ package com.cashbalancer.app.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -28,11 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +61,8 @@ import com.cashbalancer.app.math.AllocationEngine
 import com.cashbalancer.app.model.ReceiptDraft
 import com.cashbalancer.app.model.Screen
 import com.cashbalancer.app.model.SupportedCurrency
+import com.cashbalancer.app.scanner.ReceiptImageSource
+import com.cashbalancer.app.scanner.decodeJpegToImageBitmap
 import com.cashbalancer.app.state.AppStateHolder
 import com.cashbalancer.app.theme.CBColors
 import com.cashbalancer.app.theme.MonoFamily
@@ -72,6 +79,11 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
     val billCurrency = draft.originalCurrency ?: draft.currency
     var showChargesSheet by remember { mutableStateOf(false) }
     var editingTitleInline by remember { mutableStateOf(false) }
+    val draftThumbBitmap = remember(draft.receiptImageBytes) {
+        draft.receiptImageBytes?.let(::decodeJpegToImageBitmap)
+    }
+    val hasCustomCapturedPhoto =
+        draft.receiptImageBytes != null && draft.receiptImageSource != ReceiptImageSource.SAMPLE
 
     MintScreenContainer {
         Column(
@@ -138,18 +150,74 @@ fun ReceiptExtractionReviewScreen(state: AppStateHolder) {
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Double-check items and totals.",
+                        text = if (hasCustomCapturedPhoto) {
+                            "Tap items to enter names and prices from your photo."
+                        } else {
+                            "Double-check items and totals."
+                        },
                         fontSize = 13.sp,
                         color = CBColors.TextMuted,
                     )
                 }
 
-                CurrencyPicker(
-                    selectedCurrency = billCurrency,
-                    onSelectCurrency = { state.setDraftOriginalCurrency(it) },
-                    style = CurrencyPickerStyle.PILL,
-                    tinted = false,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    if (draft.receiptImageBytes != null) {
+                        Surface(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    state.showReceiptImagePreviewForTitle = draft.title.ifBlank { "Receipt" }
+                                },
+                            shape = CircleShape,
+                            color = CBColors.Canvas,
+                            border = BorderStroke(1.dp, CBColors.CardBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (draftThumbBitmap != null) {
+                                    Image(
+                                        bitmap = draftThumbBitmap,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                        contentDescription = null,
+                                        tint = CBColors.Action,
+                                        modifier = Modifier.size(13.5.dp),
+                                    )
+                                }
+                                Text(
+                                    text = "Photo",
+                                    fontSize = 12.sp,
+                                    lineHeight = 13.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CBColors.Ink,
+                                )
+                            }
+                        }
+                    }
+
+                    CurrencyPicker(
+                        selectedCurrency = billCurrency,
+                        onSelectCurrency = { state.setDraftOriginalCurrency(it) },
+                        style = CurrencyPickerStyle.PILL,
+                        tinted = false,
+                    )
+                }
             }
 
             SerratedReceiptCard(contentPadding = 16.dp) {

@@ -773,4 +773,105 @@ class AllocationEngineTest {
         assertFalse(state.reviewSuccessOverlayActive)
         assertEquals(com.cashbalancer.app.model.Screen.Dashboard, state.currentScreen)
     }
+
+    @Test
+    fun receiptImageSpecAndApiEnforceBackendJpegAndEtagRules() {
+        // Minimal valid JPEG structure with SOI, APP1 EXIF Orientation=6, COM comment, SOF0 (640x960), SOS, and EOI
+        val exifApp1 = byteArrayOf(
+            0xFF.toByte(), 0xE1.toByte(), 0x00, 0x1E, // APP1 length = 30
+            'E'.code.toByte(), 'x'.code.toByte(), 'i'.code.toByte(), 'f'.code.toByte(), 0x00, 0x00,
+            'M'.code.toByte(), 'M'.code.toByte(), 0x00, 0x2A, // Big-endian TIFF
+            0x00, 0x00, 0x00, 0x08, // IFD0 offset = 8
+            0x00, 0x01, // 1 entry
+            0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00, // Tag 0x0112 = 6 (90 CW)
+        )
+        val commentSeg = byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 0x00, 0x05, 'g'.code.toByte(), 'p'.code.toByte(), 's'.code.toByte())
+        val sof0 = byteArrayOf(
+            0xFF.toByte(), 0xC0.toByte(), 0x00, 0x0B, 0x08,
+            0x03, 0xC0.toByte(), // height = 960
+            0x02, 0x80.toByte(), // width = 640
+            0x01, 0x01, 0x11, 0x00,
+        )
+        val sosAndEoi = byteArrayOf(
+            0xFF.toByte(), 0xDA.toByte(), 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+            0x12, 0x34,
+            0xFF.toByte(), 0xD9.toByte(),
+        )
+        val validJpegWithExif = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + exifApp1 + commentSeg + sof0 + sosAndEoi
+
+        assertEquals(6, com.cashbalancer.app.scanner.ReceiptImageSpec.readJpegExifOrientation(validJpegWithExif))
+        assertEquals(640 to 960, com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(validJpegWithExif).getOrThrow())
+
+        // Stripping metadata removes EXIF/COM while preserving SOI, SOF dimensions, and EOI
+        val stripped = com.cashbalancer.app.scanner.ReceiptImageSpec.stripJpegMetadataSegments(validJpegWithExif)
+        assertTrue(stripped.size < validJpegWithExif.size)
+        assertEquals(1, com.cashbalancer.app.scanner.ReceiptImageSpec.readJpegExifOrientation(stripped))
+        assertEquals(640 to 960, com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(stripped).getOrThrow())
+
+        // Rejects oversized (> 500,000 bytes) with 413 IMAGE_TOO_LARGE and non-JPEG / missing EOI with 422 VALIDATION_ERROR
+        val oversized = ByteArray(500_001) { 0xFF.toByte() }
+        val oversizeErr = com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(oversized).exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(413, oversizeErr.status)
+        assertEquals("IMAGE_TOO_LARGE", oversizeErr.code)
+
+        val pngBytes = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte())
+        val invalidErr = com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(pngBytes).exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(422, invalidErr.status)
+        assertEquals("VALIDATION_ERROR", invalidErr.code)
+
+        val truncatedJpeg = stripped.copyOf(stripped.size - 1)
+        assertEquals(422, (com.cashbalancer.app.scanner.ReceiptImageSpec.validateBackendJpeg(truncatedJpeg).exceptionOrNull() as com.cashbalancer.app.model.ApiError).status)
+
+        // End-to-end receipt capture -> draft -> save -> putReceiptImage -> signed URL download -> deleteReceiptImage
+        val mockApi = MockCashBalancerApi()
+        val state = com.cashbalancer.app.state.AppStateHolder(api = mockApi)
+        state.requestOnboardingCode("+1", "(555) 123-4567")
+        state.submitOnboardingCode("482190")
+        val bistroGroup = state.activeGroups().first { it.name == "Bistro Dinner" }
+
+        val captured = com.cashbalancer.app.scanner.CapturedReceiptImage(
+            jpegBytes = validJpegWithExif,
+            widthPx = 640,
+            heightPx = 960,
+            source = com.cashbalancer.app.scanner.ReceiptImageSource.CAMERA,
+        )
+        state.onReceiptPhotoCaptured(captured, bistroGroup.groupId)
+        state.startScannedReceiptDraft(
+            preselectedGroupId = bistroGroup.groupId,
+            manualBlank = false,
+            capturedImage = state.pendingCapturedReceiptImage,
+        )
+        assertEquals(com.cashbalancer.app.scanner.ReceiptImageSource.CAMERA, state.receiptDraft!!.receiptImageSource)
+        state.saveReceiptDraft()
+
+        val (savedGroupId, savedTxId) = state.lastSavedReceiptContext!!
+        val savedExp = state.transactionById(savedGroupId, savedTxId) as Transaction.Expense
+        assertTrue(savedExp.hasReceiptImage)
+        assertTrue(savedExp.imageUrl!!.startsWith("https://"))
+        assertTrue(!savedExp.imageUrlExpiresAt.isNullOrBlank())
+        assertTrue(state.currentUserId in savedExp.reviewedBy)
+
+        val downloaded = state.downloadReceiptImageBytes(savedExp.imageUrl)!!
+        assertTrue(downloaded.contentEquals(stripped))
+        assertTrue(state.activityForGroup(savedGroupId).any { it.action == "transactionImageUpdated" && it.transactionId == savedTxId })
+
+        // Settlements reject receipt images with 409 CONFLICT; stale ETag rejects with 412 STALE_VERSION
+        val lakeGroup = state.activeGroups().first { it.name == "Lake weekend" }
+        val settlement = state.transactionsForGroup(lakeGroup.groupId).filterIsInstance<Transaction.Settlement>().first()
+        val settleImgErr = mockApi.putReceiptImage(lakeGroup.groupId, settlement.transactionId, settlement.etag, stripped).exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(409, settleImgErr.status)
+
+        val staleImgErr = mockApi.putReceiptImage(savedGroupId, savedTxId, "v0-stale", stripped).exceptionOrNull() as com.cashbalancer.app.model.ApiError
+        assertEquals(412, staleImgErr.status)
+
+        // Deleting the receipt image clears both imageUrl & imageUrlExpiresAt, preserves reviewedBy, and revokes download URL
+        val oldUrl = savedExp.imageUrl
+        val afterDelete = state.removeReceiptImageFromExpense(savedGroupId, savedTxId).getOrThrow()
+        assertFalse(afterDelete.hasReceiptImage)
+        assertEquals(null, afterDelete.imageUrl)
+        assertEquals(null, afterDelete.imageUrlExpiresAt)
+        assertTrue(state.currentUserId in afterDelete.reviewedBy)
+        assertEquals(null, state.downloadReceiptImageBytes(oldUrl))
+        assertTrue(state.activityForGroup(savedGroupId).any { it.action == "transactionImageRemoved" && it.transactionId == savedTxId })
+    }
 }

@@ -20,6 +20,7 @@ import com.cashbalancer.app.model.Split
 import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.model.VerificationOutcome
 import com.cashbalancer.app.model.validateUsernameFormat
+import com.cashbalancer.app.scanner.ReceiptImageSpec
 
 data class ScannedReceiptSample(
     val merchantTitle: String,
@@ -143,6 +144,9 @@ class MockCashBalancerApi : CashBalancerApi {
     private val pendingInboxInvites = LinkedHashMap<String, MutableList<PendingGroupInviteRecord>>()
     private val activitiesByGroup = LinkedHashMap<String, MutableList<ActivityRecord>>()
     private val challenges = LinkedHashMap<String, PhoneVerificationChallenge>()
+    private val storedImageBlobsByKey = LinkedHashMap<String, ByteArray>()
+    private val transactionImageKeyByTxId = LinkedHashMap<String, String>()
+    private val signedImageLinks = LinkedHashMap<String, String>()
 
     override var currentUserId: String? = null
         private set
@@ -178,6 +182,9 @@ class MockCashBalancerApi : CashBalancerApi {
         pendingInboxInvites.clear()
         activitiesByGroup.clear()
         challenges.clear()
+        storedImageBlobsByKey.clear()
+        transactionImageKeyByTxId.clear()
+        signedImageLinks.clear()
 
         val aliceId = "00000000-0000-4000-8000-000000000001"
         val jimmyId = "00000000-0000-4000-8000-000000000002"
@@ -1868,6 +1875,9 @@ class MockCashBalancerApi : CashBalancerApi {
         )
 
         val nextVersionNum = (existing.etag.removePrefix("v").toIntOrNull() ?: 1) + 1
+        if (!hasReceiptImage) {
+            removeStoredReceiptImage(transactionId)
+        }
         val updated = existing.copy(
             totalMinor = totalMinor,
             updatedAt = "Just now",
@@ -1885,6 +1895,8 @@ class MockCashBalancerApi : CashBalancerApi {
             resolved = isResolved,
             reviewedBy = nextReviewedBy,
             hasReceiptImage = hasReceiptImage,
+            imageUrl = if (hasReceiptImage) existing.imageUrl else null,
+            imageUrlExpiresAt = if (hasReceiptImage) existing.imageUrlExpiresAt else null,
         )
 
         val candidateList = list.toMutableList().also { it[idx] = updated }
@@ -2069,6 +2081,7 @@ class MockCashBalancerApi : CashBalancerApi {
         ensureInactiveMembersUnburdened(sg, candidateList)?.let { return Result.failure(it) }
 
         list.removeAll { it.transactionId == transactionId }
+        removeStoredReceiptImage(transactionId)
         autoUnarchiveNonzeroMembers(groupId)
         val label = when (target) {
             is Transaction.Expense -> target.title
@@ -2081,8 +2094,125 @@ class MockCashBalancerApi : CashBalancerApi {
             summary = "${actorName(uid)} deleted $label",
             amountMinor = target.totalMinor,
             currency = sg.currency,
+            transactionId = transactionId,
         )
         return Result.success(Unit)
+    }
+
+    override fun putReceiptImage(
+        groupId: String,
+        transactionId: String,
+        ifMatchEtag: String,
+        jpegBytes: ByteArray,
+    ): Result<String> {
+        val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
+        if (ifMatchEtag.isBlank()) {
+            return Result.failure(ApiError(428, "PRECONDITION_REQUIRED", "Missing version header."))
+        }
+        val list = transactionsByGroup[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
+        val idx = list.indexOfFirst { it.transactionId == transactionId }
+        if (idx < 0) return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
+        val existing = list[idx] as? Transaction.Expense
+            ?: return Result.failure(ApiError(409, "CONFLICT", "Only expenses can have receipt images."))
+        if (existing.etag != ifMatchEtag) {
+            return Result.failure(ApiError(412, "STALE_VERSION", "This receipt changed recently. Refreshed to latest."))
+        }
+
+        if (jpegBytes.size > ReceiptImageSpec.MAX_RECEIPT_JPEG_BYTES) {
+            return Result.failure(ApiError(413, "IMAGE_TOO_LARGE", "Image exceeds 500000 bytes"))
+        }
+        val sanitized = ReceiptImageSpec.stripJpegMetadataSegments(jpegBytes, keepJfifApp0 = false)
+        ReceiptImageSpec.validateBackendJpeg(sanitized).getOrElse { return Result.failure(it) }
+
+        removeStoredReceiptImage(transactionId)
+        val objectKey = "transactions/${nextUuid()}.jpg"
+        val signedUrl = "https://images.invalid/${nextUuid()}"
+        val expiresAt = "2027-01-01T21:00:00Z"
+        storedImageBlobsByKey[objectKey] = sanitized.copyOf()
+        transactionImageKeyByTxId[transactionId] = objectKey
+        signedImageLinks[signedUrl] = objectKey
+
+        val nextVersion = (existing.etag.removePrefix("v").toIntOrNull() ?: 1) + 1
+        val newEtag = "v$nextVersion"
+        // Per OpenAPI: image changes preserve reviewedBy
+        list[idx] = existing.copy(
+            etag = newEtag,
+            updatedAt = "Just now",
+            hasReceiptImage = true,
+            imageUrl = signedUrl,
+            imageUrlExpiresAt = expiresAt,
+        )
+        rawGroupsById[groupId] = sg.copy(lastActivityAt = "Just now")
+        recordActivity(
+            groupId = groupId,
+            actorId = uid,
+            action = "transactionImageUpdated",
+            summary = "${actorName(uid)} attached a receipt photo to ${existing.title}",
+            detail = sg.name,
+            currency = sg.currency,
+            transactionId = existing.transactionId,
+        )
+        return Result.success(newEtag)
+    }
+
+    override fun deleteReceiptImage(
+        groupId: String,
+        transactionId: String,
+        ifMatchEtag: String,
+    ): Result<String> {
+        val uid = currentUserId ?: return Result.failure(ApiError(401, "UNAUTHENTICATED", "Not signed in."))
+        val sg = requireActiveGroupMember(groupId, uid).getOrElse { return Result.failure(it) }
+        if (ifMatchEtag.isBlank()) {
+            return Result.failure(ApiError(428, "PRECONDITION_REQUIRED", "Missing version header."))
+        }
+        val list = transactionsByGroup[groupId] ?: return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
+        val idx = list.indexOfFirst { it.transactionId == transactionId }
+        if (idx < 0) return Result.failure(ApiError(404, "NOT_FOUND", "Transaction not found."))
+        val existing = list[idx] as? Transaction.Expense
+            ?: return Result.failure(ApiError(409, "CONFLICT", "Only expenses can have receipt images."))
+        if (existing.etag != ifMatchEtag) {
+            return Result.failure(ApiError(412, "STALE_VERSION", "This receipt changed recently. Refreshed to latest."))
+        }
+
+        removeStoredReceiptImage(transactionId)
+        val nextVersion = (existing.etag.removePrefix("v").toIntOrNull() ?: 1) + 1
+        val newEtag = "v$nextVersion"
+        list[idx] = existing.copy(
+            etag = newEtag,
+            updatedAt = "Just now",
+            hasReceiptImage = false,
+            imageUrl = null,
+            imageUrlExpiresAt = null,
+        )
+        rawGroupsById[groupId] = sg.copy(lastActivityAt = "Just now")
+        recordActivity(
+            groupId = groupId,
+            actorId = uid,
+            action = "transactionImageRemoved",
+            summary = "${actorName(uid)} removed the receipt photo from ${existing.title}",
+            detail = sg.name,
+            currency = sg.currency,
+            transactionId = existing.transactionId,
+        )
+        return Result.success(newEtag)
+    }
+
+    override fun downloadImage(imageUrl: String): Result<ByteArray> {
+        val key = signedImageLinks[imageUrl]
+            ?: return Result.failure(ApiError(404, "NOT_FOUND", "Image URL expired or not found."))
+        val blob = storedImageBlobsByKey[key]
+            ?: return Result.failure(ApiError(404, "NOT_FOUND", "Stored image not found."))
+        return Result.success(blob.copyOf())
+    }
+
+    private fun removeStoredReceiptImage(transactionId: String) {
+        val prevKey = transactionImageKeyByTxId.remove(transactionId) ?: return
+        storedImageBlobsByKey.remove(prevKey)
+        val linksToRemove = signedImageLinks.entries.filter { it.value == prevKey }.map { it.key }
+        for (link in linksToRemove) {
+            signedImageLinks.remove(link)
+        }
     }
 
     // --- Activity & Exchange Rates ---

@@ -197,6 +197,35 @@ interface CashBalancerApi {
         ifMatchEtag: String,
     ): Result<Unit>
 
+    /**
+     * `PUT /api/v1/groups/{groupId}/transactions/{transactionId}/image`
+     * Uploads or replaces an expense's receipt image (`multipart/form-data`, field `image`,
+     * JPEG <= 500,000 bytes) guarded by `If-Match`. Preserves `reviewedBy` and returns the
+     * updated strong transaction `ETag`.
+     */
+    fun putReceiptImage(
+        groupId: String,
+        transactionId: String,
+        ifMatchEtag: String,
+        jpegBytes: ByteArray,
+    ): Result<String>
+
+    /**
+     * `DELETE /api/v1/groups/{groupId}/transactions/{transactionId}/image`
+     * Removes an expense's receipt image guarded by `If-Match`. Preserves `reviewedBy` and
+     * returns the updated strong transaction `ETag`.
+     */
+    fun deleteReceiptImage(
+        groupId: String,
+        transactionId: String,
+        ifMatchEtag: String,
+    ): Result<String>
+
+    /**
+     * Downloads raw JPEG bytes from a temporary signed `https://` `imageUrl` issued on a resource.
+     */
+    fun downloadImage(imageUrl: String): Result<ByteArray>
+
     fun listGroupActivity(groupId: String): List<ActivityRecord>
 
     fun listAllVisibleTransactions(): List<Pair<Group, Transaction>>

@@ -2,6 +2,7 @@ package com.cashbalancer.app.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -36,6 +38,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -551,8 +554,14 @@ fun EditReceiptItemSheet(state: AppStateHolder) {
 @Composable
 fun ReceiptPhotoPreviewSheet(state: AppStateHolder) {
     val receiptTitle = state.showReceiptImagePreviewForTitle
-    val matchedPair = remember(receiptTitle, state.revision) {
-        if (receiptTitle == null) null
+    val isInDraftFlow = state.currentScreen is Screen.ReceiptExtractionReview ||
+        state.currentScreen is Screen.ReceiptChooseGroup ||
+        state.currentScreen is Screen.ReceiptCreateGroup ||
+        state.currentScreen is Screen.ReceiptAssign
+    val draftImageBytes = if (isInDraftFlow) state.receiptDraft?.receiptImageBytes else null
+
+    val matchedPair = remember(receiptTitle, state.revision, isInDraftFlow) {
+        if (receiptTitle == null || draftImageBytes != null) null
         else {
             val currentDetail = state.currentScreen as? Screen.TransactionDetail
             val fromDetail = currentDetail?.let { d ->
@@ -566,22 +575,51 @@ fun ReceiptPhotoPreviewSheet(state: AppStateHolder) {
         }
     }
 
+    val realJpegBytes = remember(draftImageBytes, matchedPair, state.revision) {
+        draftImageBytes ?: matchedPair?.second?.imageUrl?.let { state.downloadReceiptImageBytes(it) }
+    }
+    val realPhotoBitmap = remember(realJpegBytes) {
+        realJpegBytes?.let { com.cashbalancer.app.scanner.decodeJpegToImageBitmap(it) }
+    }
+
     BottomSheetOverlay(
         visible = receiptTitle != null,
         onDismiss = { state.showReceiptImagePreviewForTitle = null },
     ) {
         if (receiptTitle != null) {
+            val subtitle = when {
+                draftImageBytes != null -> "JPEG \u00b7 ${com.cashbalancer.app.scanner.ReceiptImageSpec.formatByteSize(draftImageBytes.size)}"
+                matchedPair != null -> "${matchedPair.first.name} \u00b7 ${matchedPair.second.occurredAt}"
+                else -> null
+            }
             SheetHeader(
                 title = "Receipt Photo",
-                subtitle = matchedPair?.let { (g, exp) -> "${g.name} \u00b7 ${exp.occurredAt}" },
+                subtitle = subtitle,
                 onClose = { state.showReceiptImagePreviewForTitle = null },
             )
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFFAF7F0),
-                border = BorderStroke(1.dp, CBColors.ThermalBorder),
-            ) {
+            if (realPhotoBitmap != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF101613),
+                    border = BorderStroke(1.dp, CBColors.CardBorder),
+                ) {
+                    Image(
+                        bitmap = realPhotoBitmap,
+                        contentDescription = "Receipt photo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFFAF7F0),
+                    border = BorderStroke(1.dp, CBColors.ThermalBorder),
+                ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -673,6 +711,7 @@ fun ReceiptPhotoPreviewSheet(state: AppStateHolder) {
                         )
                     }
                 }
+            }
             }
         }
     }

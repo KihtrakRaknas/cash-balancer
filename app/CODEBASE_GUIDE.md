@@ -63,9 +63,11 @@ These just mount the shared `App()` composable on each platform:
 | `theme/CashBalancerTheme.kt` | ~154 | Brand colors (`CBColors`), typography, `MonoFamily` / `ReceiptMonoFamily`, and `CashBalancerTheme`. |
 | `model/Models.kt` | ~486 | All domain types (`Profile`, `Participant`, `Group`, `Transaction`, `Split`, `ReceiptDraft`, `SupportedCurrency`, `Screen`, etc.). |
 | `math/AllocationEngine.kt` | ~518 | Integer minor-unit money parsing/formatting, item + tax/tip allocation, odd-cent rotation, and pairwise vs. simplified debt obligations. |
-| `data/CashBalancerApi.kt` | ~215 | Interface contract matching OpenAPI v0.2.0, plus `generateClientUuid()` and `normalizePhoneE164()`. |
-| `data/MockRepository.kt` | ~1,812 | In-memory `MockCashBalancerApi` + sample receipts and demo accounts. **Tip:** skip reading top-to-bottom at first; search for the method name you care about. |
-| `state/AppStateHolder.kt` | ~1,186 | Single state container, navigation back stack, modal flags, receipt draft flow, and wrappers around `CashBalancerApi`. |
+| `data/CashBalancerApi.kt` | ~245 | Interface contract matching OpenAPI v0.2.0 (including receipt image upload/delete/download), plus `generateClientUuid()` and `normalizePhoneE164()`. |
+| `data/MockRepository.kt` | ~1,940 | In-memory `MockCashBalancerApi` + sample receipts, demo accounts, and validated JPEG blob storage. **Tip:** skip reading top-to-bottom at first; search for the method name you care about. |
+| `scanner/ReceiptImageSpec.kt` | ~275 | Backend-aligned JPEG validation (`<= 500 KB`, `SOI`/`SOF`/`EOI`), EXIF orientation parsing, and `APPn`/`COM` metadata stripping. |
+| `scanner/ReceiptMediaPlatform.kt` | ~70 | Multiplatform `expect` camera session, live preview surface, gallery/photo picker, and JPEG bitmap decoder (`actual`s in `desktopMain`, `iosMain`, `androidMain`). |
+| `state/AppStateHolder.kt` | ~1,270 | Single state container, navigation back stack, modal flags, receipt draft flow, and wrappers around `CashBalancerApi`. |
 
 ### Reusable UI (`composeApp/src/commonMain/kotlin/com/cashbalancer/app/components/`)
 
@@ -92,7 +94,7 @@ These just mount the shared `App()` composable on each platform:
 | `SettleUpAndHistorySheets.kt` | ~416 | `SettleUpSheet`, `GroupActivityHistorySheet` |
 | `GroupSettingsScreens.kt` | ~747 | `GroupSettingsScreen`, `EditGroupDetailsScreen`, `GroupMembersScreen`, `InvitationLinkSheet` |
 | `AppSettingsAndCreateGroup.kt` | ~502 | `AppSettingsScreen`, `CreateGroupModal`, `EditProfileSheet`, `LinkPhoneSheet` |
-| `ReceiptCaptureScreens.kt` | ~420 | `ReceiptCaptureScreen`, `ReceiptProcessingScreen` (simulated camera + OCR scan) |
+| `ReceiptCaptureScreens.kt` | ~595 | `ReceiptCaptureScreen`, `ReceiptProcessingScreen` (live camera capture + gallery import + sample fallback) |
 | `ReceiptExtractionScreen.kt` | ~492 | `ReceiptExtractionReviewScreen` (step 1: verify parsed items, tax, tip) |
 | `ReceiptPeopleScreens.kt` | ~557 | `ReceiptCreateGroupScreen`, `ReceiptChooseGroupScreen`, `EditParticipantsSheet` (step 2: pick who's splitting) |
 | `ReceiptAssignAndConfirmScreens.kt` | ~545 | `ReceiptAssignScreen`, `ReceiptConfirmationScreen` (step 3: assign/split + animated checkmark confirmation) |

@@ -109,6 +109,14 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "CashBalancer"
             packageVersion = "2.0.0"
+            macOS {
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSCameraUsageDescription</key>
+                        <string>Cash Balancer uses your camera to scan paper receipts on your device.</string>
+                    """.trimIndent()
+                }
+            }
         }
     }
 }

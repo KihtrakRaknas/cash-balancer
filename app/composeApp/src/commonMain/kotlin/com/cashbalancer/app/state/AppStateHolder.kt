@@ -33,6 +33,8 @@ import com.cashbalancer.app.model.SplitTab
 import com.cashbalancer.app.model.Transaction
 import com.cashbalancer.app.model.VerificationOutcome
 import com.cashbalancer.app.model.formatE164ForDisplay
+import com.cashbalancer.app.scanner.CapturedReceiptImage
+import com.cashbalancer.app.scanner.ReceiptImageSource
 
 data class SettleUpPrefill(
     val groupId: String,
@@ -103,6 +105,7 @@ class AppStateHolder(
     // 3-step receipt flow state
     var receiptDraft by mutableStateOf<ReceiptDraft?>(null)
     var preselectedReceiptGroupId by mutableStateOf<String?>(null)
+    var pendingCapturedReceiptImage by mutableStateOf<CapturedReceiptImage?>(null)
     var lastSavedReceiptContext by mutableStateOf<Pair<String, String>?>(null) // groupId to txId
     var shouldAnimateCheckmark by mutableStateOf(false)
 
@@ -925,7 +928,51 @@ class AppStateHolder(
         selectedSampleIndex = (selectedSampleIndex + 1) % OnDeviceReceiptSamples.samples.size
     }
 
-    fun startScannedReceiptDraft(preselectedGroupId: String?, manualBlank: Boolean = false) {
+    fun onReceiptPhotoCaptured(image: CapturedReceiptImage, preselectedGroupId: String?) {
+        pendingCapturedReceiptImage = image
+        navigateTo(Screen.ReceiptProcessing(preselectedGroupId), pushBackStack = false)
+    }
+
+    fun downloadReceiptImageBytes(imageUrl: String?): ByteArray? {
+        if (imageUrl.isNullOrBlank()) return null
+        return api.downloadImage(imageUrl).getOrNull()
+    }
+
+    fun uploadReceiptImageForExpense(
+        groupId: String,
+        transactionId: String,
+        jpegBytes: ByteArray,
+    ): Result<Transaction.Expense> {
+        val current = api.getTransaction(groupId, transactionId) as? Transaction.Expense
+            ?: return Result.failure(com.cashbalancer.app.model.ApiError(404, "NOT_FOUND", "Expense not found."))
+        return api.putReceiptImage(groupId, transactionId, current.etag, jpegBytes).mapCatching {
+            bump()
+            api.getTransaction(groupId, transactionId) as? Transaction.Expense
+                ?: throw com.cashbalancer.app.model.ApiError(404, "NOT_FOUND", "Expense not found after upload.")
+        }
+    }
+
+    fun removeReceiptImageFromExpense(
+        groupId: String,
+        transactionId: String,
+    ): Result<Transaction.Expense> {
+        val current = api.getTransaction(groupId, transactionId) as? Transaction.Expense
+            ?: return Result.failure(com.cashbalancer.app.model.ApiError(404, "NOT_FOUND", "Expense not found."))
+        return api.deleteReceiptImage(groupId, transactionId, current.etag).mapCatching {
+            bump()
+            api.getTransaction(groupId, transactionId) as? Transaction.Expense
+                ?: throw com.cashbalancer.app.model.ApiError(404, "NOT_FOUND", "Expense not found after delete.")
+        }
+    }
+
+    fun startScannedReceiptDraft(
+        preselectedGroupId: String?,
+        manualBlank: Boolean = false,
+        capturedImage: CapturedReceiptImage? = null,
+    ) {
+        val effectiveImage = if (manualBlank) null else capturedImage
+        pendingCapturedReceiptImage = null
+
         val uid = currentUserId
         val meProfile = profile
         val meParticipant = Participant(
@@ -939,21 +986,30 @@ class AppStateHolder(
         val existingGroups = activeGroups()
         val boundGroup = preselectedGroupId?.let { groupById(it) } ?: existingGroups.firstOrNull()
         val sample = currentScannerSample()
+        val isRealPhotoWithoutOcrYet =
+            effectiveImage != null && effectiveImage.source != ReceiptImageSource.SAMPLE
 
-        val items = if (manualBlank) {
-            listOf(
+        val items = when {
+            manualBlank -> listOf(
                 ExpenseItem(
                     itemId = generateClientUuid(),
                     title = "Item 1",
                     amountMinor = 1500L,
                 )
             )
-        } else {
-            sample.items.map { it.copy(itemId = generateClientUuid(), ratios = emptyMap()) }
+            isRealPhotoWithoutOcrYet -> listOf(
+                ExpenseItem(
+                    itemId = generateClientUuid(),
+                    title = "Item 1",
+                    amountMinor = 1500L,
+                    needsCheck = true,
+                )
+            )
+            else -> sample.items.map { it.copy(itemId = generateClientUuid(), ratios = emptyMap()) }
         }
 
         val initialParticipants = boundGroup?.activeMemberIds ?: listOf(uid)
-        val title = if (manualBlank) "Receipt" else sample.merchantTitle
+        val title = if (manualBlank || isRealPhotoWithoutOcrYet) "Receipt" else sample.merchantTitle
         preselectedReceiptGroupId = preselectedGroupId?.takeIf { groupById(it) != null }
 
         receiptDraft = ReceiptDraft(
@@ -967,9 +1023,11 @@ class AppStateHolder(
             payerId = uid,
             participantIds = initialParticipants,
             items = items,
-            taxMinor = if (manualBlank) 0L else sample.taxMinor,
-            tipMinor = if (manualBlank) 0L else sample.tipMinor,
+            taxMinor = if (manualBlank || isRealPhotoWithoutOcrYet) 0L else sample.taxMinor,
+            tipMinor = if (manualBlank || isRealPhotoWithoutOcrYet) 0L else sample.tipMinor,
             hasReceiptImage = !manualBlank,
+            receiptImageBytes = effectiveImage?.jpegBytes,
+            receiptImageSource = effectiveImage?.source,
         )
         navigateTo(Screen.ReceiptExtractionReview, pushBackStack = false)
     }
@@ -1380,7 +1438,19 @@ class AppStateHolder(
                 items = remappedItems,
                 adjustments = adjustments,
                 hasReceiptImage = draft.hasReceiptImage,
-            )
+            ).mapCatching { updated ->
+                if (draft.receiptImageBytes != null) {
+                    api.putReceiptImage(
+                        groupId = targetGroup.groupId,
+                        transactionId = updated.transactionId,
+                        ifMatchEtag = updated.etag,
+                        jpegBytes = draft.receiptImageBytes,
+                    ).getOrThrow()
+                    (api.getTransaction(targetGroup.groupId, updated.transactionId) as? Transaction.Expense) ?: updated
+                } else {
+                    updated
+                }
+            }
         } else {
             api.createExpense(
                 groupId = targetGroup.groupId,
@@ -1395,15 +1465,27 @@ class AppStateHolder(
                 split = topSplit,
                 items = remappedItems,
                 adjustments = adjustments,
-                hasReceiptImage = draft.hasReceiptImage,
+                hasReceiptImage = draft.hasReceiptImage && draft.receiptImageBytes == null,
                 transactionId = generateClientUuid(),
-            ).map { created ->
+            ).mapCatching { created ->
+                val etagAfterImage = if (draft.receiptImageBytes != null) {
+                    api.putReceiptImage(
+                        groupId = targetGroup.groupId,
+                        transactionId = created.transactionId,
+                        ifMatchEtag = created.etag,
+                        jpegBytes = draft.receiptImageBytes,
+                    ).getOrThrow()
+                } else {
+                    created.etag
+                }
+                val latestCreated = (api.getTransaction(targetGroup.groupId, created.transactionId) as? Transaction.Expense)
+                    ?: created.copy(etag = etagAfterImage)
                 // Per OpenAPI, createExpense leaves reviewedBy empty; explicitly mark the creator reviewed.
                 if (mode == ItemizationMode.ALLOCATED && uid in resolvedParticipantIds) {
-                    api.markReviewed(targetGroup.groupId, created.transactionId, created.etag)
-                        .getOrDefault(created)
+                    api.markReviewed(targetGroup.groupId, latestCreated.transactionId, latestCreated.etag)
+                        .getOrDefault(latestCreated)
                 } else {
-                    created
+                    latestCreated
                 }
             }
         }
